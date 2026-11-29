@@ -223,7 +223,16 @@ async function seedPersonas() {
   // are synthetic portraits generated for this project (no real
   // person depicted), embedded as data URLs in personas.json so the
   // app needs no external photo host. All 500 personas have a photo
-  // (v4's 5% no-photo / 10% non-headshot variety is gone). A refresh
+  // (v4's 5% no-photo / 10% non-headshot variety is gone).
+  // v212 item 14 (Jeff, Nov 28, 2026): the LIVE persona Elos were
+  // rescaled to ~50–1550 (order-preserving linear rescale, migration
+  // scripts/migrate-persona-elo-50-1550.js). The seed file
+  // (data/personas.json) still carries the v11 200–1500 Elos and
+  // server.js still stamps seed v11 — do NOT bump the seed version
+  // to 12 until personas.json is regenerated to 50–1550, or the
+  // next deploy re-seeds 200–1500 and undoes the migration. The
+  // generator (duello-personas/build_personas_500.py) already
+  // produces 50–1550 for the next regeneration (seed v12). A refresh
   // is a full delete + re-insert, which is safe because personas are
   // fake players: finished games keep their stats in state, and an
   // in-progress persona game's end-of-game persona update simply
@@ -569,7 +578,7 @@ function sendResendEmail(to, subject, text) {
 // per-side stat below is read from that player's own side.
 async function profileStatsFor(userId) {
   const rows = (await q("SELECT id, state, bot_type FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='finished'", [userId])).rows;
-  function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, uniqueWords: 0, wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0 }; }
+  function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, uniqueWords: 0, wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0 }; }
   // Record-word provenance (v128, item 6): which game and which move
   // a record word came from, so tapping it can open that board at
   // that move. The replay index is 1-based (moveLog[i] is replay
@@ -632,7 +641,13 @@ async function profileStatsFor(userId) {
         st.gamesPlayed++;
         if (g.winner === mySide) st.wins++; else if (g.winner === oppSide) st.losses++; else if (g.winner === 'draw') st.draws++;
         else if (g.reason === 'By forfeit') st.losses++; else if (g.scores[mySide] > g.scores[oppSide]) st.wins++; else if (g.scores[oppSide] > g.scores[mySide]) st.losses++; else st.draws++;
-        st.highestGameScore = Math.max(st.highestGameScore, (g.scores && g.scores[mySide]) || 0);
+        // v212 item 15: track WHICH game the highest score came
+        // from, so the profile row can open it in review. Same
+        // population as the stat itself (non-Fishstick only — the
+        // !isFish gate above); g.id is the canonical row id (set
+        // from r.id above, never a client 'offline-...' placeholder).
+        const myScore = (g.scores && g.scores[mySide]) || 0;
+        if (myScore > st.highestGameScore) { st.highestGameScore = myScore; st.highestGameScoreGameId = g.id; }
       }
       const moves = (g.moves && g.moves[mySide]) || [];
       for (const m of moves) {
@@ -1334,11 +1349,21 @@ function applyMove(game, side, move, bestScoreBefore) {
   if (isHuman) {
     // Remove used letters from the rack by matching placements, then refill
     // the exact vacated indices (unplayed tiles never move).
+    // v212 (item 8): the played tile's own rack slot, when the client
+    // sent it — indexOf by letter grabs the FIRST twin, so with a
+    // duplicated letter the wrong slot went blank, the played tile
+    // popped back into the rack, and the reply refilled the twin's
+    // slot instead. Fall back to indexOf for old clients that send
+    // no rackIndex (and when the index does not hold the letter,
+    // which a stale rack order would cause) — never remove a letter
+    // the placement did not name.
     const rack = game.humanRack.slice();
     const usedIndices = [];
     const remaining = rack.slice();
     for (const p of move.placements) {
-      const idx = remaining.indexOf(p.letter);
+      let idx = -1;
+      if (Number.isInteger(p.rackIndex) && p.rackIndex >= 0 && p.rackIndex < rack.length && remaining[p.rackIndex] === p.letter) idx = p.rackIndex;
+      else idx = remaining.indexOf(p.letter);
       if (idx >= 0) { usedIndices.push(idx); remaining[idx] = null; }
     }
     game.humanRack = refillRack(rack, usedIndices);
@@ -1836,6 +1861,18 @@ function stemCandidates(w) {
   const out = [];
   const push = (c) => { if (c && c.length >= 2 && !out.includes(c)) out.push(c); };
   if (w.endsWith('IES') && w.length > 4) push(w.slice(0, -3) + 'Y');
+  // v212: comparative/superlative of a -Y adjective (LINIER -> LINY,
+  // LINIEST -> LINY) — tried before the generic -ER/-EST strip, so
+  // the -Y base wins over the bare stem. The build script's
+  // deriveOrphans still prefers "more/most + base" for these; this
+  // is the runtime fallback for any word missing from the bundle.
+  if (w.endsWith('IER') && w.length > 4) push(w.slice(0, -3) + 'Y');
+  if (w.endsWith('IEST') && w.length > 5) push(w.slice(0, -4) + 'Y');
+  // v212: Latin plurals (LARVAE -> LARVA, FUNGI -> FUNGUS, ALUMNI ->
+  // ALUMNUS). Only resolves when the singular is defined, so a
+  // non-plural word ending in -AE/-I simply misses.
+  if (w.endsWith('AE') && w.length > 3) push(w.slice(0, -2) + 'A');
+  if (w.endsWith('I') && w.length > 3) push(w.slice(0, -1) + 'US');
   if (w.endsWith('ING') && w.length > 5) { push(w.slice(0, -3)); push(w.slice(0, -3) + 'E'); }
   if (w.endsWith('NESS') && w.length > 6) push(w.slice(0, -4));
   if (w.endsWith('MENT') && w.length > 6) push(w.slice(0, -4));
@@ -2129,13 +2166,14 @@ async function getDefinition(word) {
     DEF_CACHE.set(w, out);
     return out;
   }
-  // Last resort, not a dead end: every word in the list is a valid
-  // Duello word, so say so rather than leaving the popover empty. In
-  // practice the bundled + live chain above covers the published
-  // glosses; this is for letter combinations with no published gloss.
-  const fallback = { word: w, pos: '', definition: 'A valid Duello word.' };
-  DEF_CACHE.set(w, fallback);
-  return fallback;
+  // v212 (LINIER case, Jeff, Nov 28, 2026): no placeholder any
+  // more. The curated bundle now covers every playable word, so a
+  // miss here means the word has no published gloss anywhere the
+  // chain above could reach — say so (null; the endpoint answers
+  // 404 and the client shows "Could not load definition.") instead
+  // of dressing it up as "A valid Duello word.", which is what
+  // LINIER showed until the rewrite closed its gap.
+  return null;
 }
 
 // ---------- HTTP API ----------
@@ -2242,6 +2280,26 @@ function startPersonaSim() {
   const t = setInterval(() => { runPersonaSimTick(); }, PERSONA_SIM_EVERY_MS);
   if (t.unref) t.unref();
   return t;
+}
+
+// v212 (item 7, Jeff, Nov 28, 2026): Play Online persona pick.
+// Widen the band gradually — 40, 50, 60, ... in steps of 10, no
+// cap — and take a random persona from the first band that has
+// anyone. A dominant #1 player (say 2000, pool tops at 1550) gets
+// the closest available band with the usual random-within-band
+// variety instead of the same nearest persona every time, and never
+// ends up with no opponent. The pool is finite, so the widening
+// always terminates with a match; the band cap only fires on an
+// empty table (personas live ~50–1550 since v212 item 14; no real
+// player is 10000 away from the whole pool), returning null so the
+// caller can answer 503 as before. The background persona-vs-persona
+// sim (pickSimPair) keeps its own ±40 window — this is Play Online only.
+async function pickOnlinePersona(userElo) {
+  for (let band = 40; band <= 10000; band += 10) {
+    const r = await q('SELECT * FROM personas WHERE elo BETWEEN $1 AND $2 ORDER BY RANDOM() LIMIT 1', [userElo - band, userElo + band]);
+    if (r.rows[0]) return r.rows[0];
+  }
+  return null;
 }
 
 const server = http.createServer(async (req, res) => {
@@ -3246,7 +3304,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, gameId: game.id, challengeId: Number(ins.rows[0].id) });
     }
     if (pathname === '/api/define' && req.method === 'GET') {
-      return sendJson(res, 200, await getDefinition(url.searchParams.get('word') || ''));
+      const def = await getDefinition(url.searchParams.get('word') || '');
+      if (!def) return sendJson(res, 404, { error: 'No definition found.' });
+      return sendJson(res, 200, def);
     }
     if (pathname === '/api/games' && req.method === 'POST') {
       const user = await authUser(req);
@@ -3263,13 +3323,11 @@ const server = http.createServer(async (req, res) => {
           persona = pr.rows[0] || null;
           if (!persona) return sendJson(res, 400, { error: 'That player is not available.' });
         } else {
-          // Play Online: a random persona within 40 Elo of the player,
-          // so every matchup is close. If nobody is in range (a high
-          // or low Elo with no nearby personas), fall back to the
-          // nearest persona rather than failing to make a match.
-          const near = await q('SELECT * FROM personas WHERE elo BETWEEN $1 AND $2 ORDER BY RANDOM() LIMIT 1', [user.elo - 40, user.elo + 40]);
-          const any = near.rows[0] ? near : await q('SELECT * FROM personas ORDER BY ABS(elo - $1) LIMIT 1', [user.elo]);
-          persona = any.rows[0] || null;
+          // v212 (item 7): widen the band gradually — 40, 50, 60,
+          // ... — instead of jumping from ±40 straight to the single
+          // nearest persona, so a dominant #1 player gets the closest
+          // available band with random-within-band variety.
+          persona = await pickOnlinePersona(user.elo);
           if (!persona) return sendJson(res, 503, { error: 'No online players are available yet.' });
         }
       }
@@ -3663,10 +3721,29 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 200, { ...out, timedOut: true });
         }
         const b = b0;
-        const placements = (b.placements || []).map(p => ({ row: Number(p.row), col: Number(p.col), letter: String(p.letter || '').toUpperCase() }));
+        const placements = (b.placements || []).map(p => {
+          const pl = { row: Number(p.row), col: Number(p.col), letter: String(p.letter || '').toUpperCase() };
+          if (Number.isInteger(p.rackIndex) && p.rackIndex >= 0 && p.rackIndex < 6) pl.rackIndex = p.rackIndex;
+          return pl;
+        });
         const isFirst = boardIsEmpty(game.board);
         const v = validatePlay(game.board, myRack(), placements, game.premiums, isFirst);
         if (!v.valid) return sendJson(res, 400, v);
+        // v212 (item 8): the client plays from its own rack order
+        // (drag reorder / shuffle), which the server only learns via
+        // the /shuffle sync — a reorder whose sync is still in flight
+        // (or failed) leaves the server on the old order, and the
+        // refill would then land on the wrong slots. The play carries
+        // the client's pre-play rack; adopt it (same multiset check
+        // as the shuffle endpoint) so the refill lands on the exact
+        // slots the player vacated. A mismatched rack is ignored —
+        // applyMove's rackIndex validation + indexOf fallback still
+        // apply — so an old client (no rack field) behaves as before.
+        if (Array.isArray(b.rack) && b.rack.length === 6) {
+          const a = [...myRack()].sort().join('');
+          const c = [...b.rack].map(String).sort().join('');
+          if (a === c) game[mySide === 'human' ? 'humanRack' : 'botRack'] = b.rack.map(String);
+        }
         // The exhaustive best-move scan is what made the Play reply slow:
         // the rack sat blank (played slots emptied at the tap, refilled
         // only by the reply) until the scan finished. So the scan now runs

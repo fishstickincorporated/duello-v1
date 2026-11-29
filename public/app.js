@@ -39,10 +39,23 @@ let selectedRack = null, armed = {}, currentBot = 'competitive';
 // leave a drag alive with pointer capture held, so every later tap went to
 // the captured tile instead of the button underneath — the frozen screen
 // in Jeff's screenshot, and the "tap elsewhere, then Play works" pattern.
-let activeDragCleanup = null;
-function registerDragCleanup(fn) { if (activeDragCleanup && activeDragCleanup !== fn) { try { activeDragCleanup(); } catch {} } activeDragCleanup = fn; }
-function clearDragCleanup(fn) { if (activeDragCleanup === fn) activeDragCleanup = null; }
-function cleanupStuckDrag() { if (activeDragCleanup) { const fn = activeDragCleanup; activeDragCleanup = null; try { fn(); } catch {} } }
+let activeDragCleanup = null, dragRegisteredAt = 0;
+function registerDragCleanup(fn) { if (activeDragCleanup && activeDragCleanup !== fn) { try { activeDragCleanup(); } catch {} } activeDragCleanup = fn; dragRegisteredAt = Date.now(); }
+function clearDragCleanup(fn) { if (activeDragCleanup === fn) { activeDragCleanup = null; dragRegisteredAt = 0; } }
+function cleanupStuckDrag() { if (activeDragCleanup) { const fn = activeDragCleanup; activeDragCleanup = null; dragRegisteredAt = 0; try { fn(); } catch {} } }
+// v212 (item 9): a drag whose pointerup never arrives (pointer capture
+// lost/failed on iOS, finger lifted off-element, app backgrounded
+// mid-drag) leaves activeDragCleanup set, and renderGame() then
+// returns early at its head forever — while the 100ms tick keeps
+// writing the live clocks and pollBotTurn keeps assigning new game
+// states. That is the exact split in Jeff's George game: George
+// moved, the poll assigned turn='human', the render never ran, so
+// the display stayed on George while Jeff's (live, correct) clock
+// ticked — and Shuffle, which calls cleanupStuckDrag() first,
+// unfroze the display. dragRegisteredAt bounds any such freeze:
+// tickClocks unsticks a drag idle for over 3s (a real drag moves
+// the pointer continuously; a held-still drag snapping back is the
+// price of never lying about the turn for longer).
 const $ = id => document.getElementById(id);
 // Optimistic rack refill (mirrors server refillRack/drawLetter exactly,
 // including the >=2 vowels / >=2 consonants floor). Used only so new
@@ -67,6 +80,30 @@ function optRefillRack(rack, usedIndices) {
   return next;
 }
 let optimisticPlay = false;
+// v212 (item 8): the rack order after a Shuffle tapped while a Play is
+// in flight. The shuffle then is local-only (blanks in the rack, so a
+// server shuffle would 400) and the Play reply adopts the server rack
+// wholesale, snapping the tiles back to pre-shuffle order. The
+// recorded rack is merged onto the reply instead: recorded unplayed
+// letters keep their shuffled slots, reply letters fill only the
+// played (null) slots. Cleared on every play resolution.
+let pendingShuffleRack = null;
+// v212 (item 8): one shared reorder sync with a single retry. The old
+// fire-and-forget .catch(()=>{}) dropped a reorder whose POST was
+// lost, leaving the server on the old order; the retry re-sends once
+// after ~1.5s. The adoption is sequence-guarded: a reply that lands
+// after a newer state (a play reply, a poll that moved the game on)
+// is dropped instead of reverting the board/turn to the pre-play
+// snapshot. Adopting a reply also invalidates in-flight GETs, like
+// the play reply does.
+function syncRackOrder(rack) {
+  if (!game || game.offline) return;
+  const gameId = game.id, seqAtSend = gameAppliedSeq;
+  const send = (attempt) => api(`/api/games/${gameId}/shuffle`, { method: 'POST', body: JSON.stringify({ rack }) })
+    .then(d => { if (!game || game.id !== gameId || gameAppliedSeq > seqAtSend) return; game = d; gameAppliedSeq = gameFetchSeq; gameFetchAt = Date.now(); renderGame(); })
+    .catch(() => { if (attempt === 0) setTimeout(() => send(1), 1500); });
+  send(0);
+}
 // Display rounding is CEIL, not floor: with floor, 4:00 dropped to 3:59
 // within ~100ms of starting (299500ms remaining floors to 4:59), so
 // the timer never sat on 4:00 for a full second. With ceil, 4:00 shows
@@ -92,7 +129,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 211;
+const APP_VERSION = 212;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -1743,7 +1780,11 @@ function show(id) {
   if (id === 'friendsScreen' && $('tabFriends')) $('tabFriends').classList.add('active');
   if ((id === 'profileScreen' || id === 'profileEditScreen' || id === 'pastGamesScreen') && $('tabProfile')) $('tabProfile').classList.add('active');
   // First Home render warms the Profile + Leaderboard caches (below).
-  if (id === 'homeScreen') { preloadHomeTabs(); refreshOnlineButtons(); renderHomeHeader(); }
+  // v212 (item 1): Home is also where the definitions bundle preloads
+  // — the boot IIFE lands here, sign-in/sign-up land here, and every
+  // tab return lands here, so one hook covers all of them. Guarded
+  // and idempotent inside preloadDefinitions; fire and forget.
+  if (id === 'homeScreen') { preloadHomeTabs(); refreshOnlineButtons(); renderHomeHeader(); try { preloadDefinitions(); } catch {} }
   // A tab always opens at the top (v124): the window scroll position
   // used to carry over from the tab you came from, so the new tab
   // opened halfway down.
@@ -3897,14 +3938,24 @@ function replayCanStep() {
 // logged either, so the change is only recorded in the next mover's
 // snapshot — and the replay froze the dead clock at its last move's
 // value (0:02) for the whole trailing stretch instead of 0:00.
-// Step 0 is the start, the final step is the game's actual final
-// clocks, and a log with no clocks at all (pre-v126) falls back to
-// the final clocks.
+// Step 0 is the start, the final step is the board right after the
+// last move — so it shows the clocks recorded ON that move, not the
+// game's actual final clocks. v212 (Jeff, Nov 28): his last move
+// was played with ~10s left, then his shot clock expired while he
+// thought about the next move, and the recap read the end-of-game
+// clocks (0:00) for that move. A log with no clocks at all
+// (pre-v126) falls back to the final clocks.
 function replayClocksAt(n) {
   const log = (game && game.moveLog) || [];
   const total = log.length;
   if (n === 0) return { human: 240000, bot: 240000 };
-  if (n >= total) return { human: game.clocks.human, bot: game.clocks.bot };
+  if (n >= total) {
+    for (let i = total - 1; i >= 0; i--) {
+      const e = log[i];
+      if (e && e.clocks) return { human: e.clocks.human, bot: e.clocks.bot };
+    }
+    return { human: game.clocks.human, bot: game.clocks.bot };
+  }
   for (let i = n - 1; i >= 0; i--) {
     const e = log[i];
     if (e && e.clocks) return { human: e.clocks.human, bot: e.clocks.bot };
@@ -4014,8 +4065,10 @@ function renderReplay() {
   // per-side walk — each entry carries both clocks as of right after
   // that move, so the nearest entry's snapshot is the true time at
   // the viewed step, including a clock that ran to 0 without its
-  // owner moving). Step 0 is the start (4:00 each); the final board
-  // shows the game's actual final clocks. Entries logged before
+  // owner moving). Step 0 is the start (4:00 each); the final step
+  // shows the clocks recorded on the last move (v212: the game's
+  // final clocks would show 0:00 for a move played with time left
+  // if the shot clock expired afterwards). Entries logged before
   // v126 carry no clocks — if no entry up to step n has clocks,
   // fall back to the final clocks rather than a wrong time.
   const rc = replayClocksAt(n);
@@ -4459,15 +4512,30 @@ async function handleTimeoutFetch() {
     // check catches it when the play has already finished.
     if (playInFlight) return;
     if (mySeq <= gameAppliedSeq) return;
+    const prevTurn = game ? game.clocks.turn : null;
     game = next; gameAppliedSeq = mySeq; gameFetchAt = Date.now(); pending = []; selectedRack = null; timeoutFlipUnconfirmed = false;
     // v204: a successful fetch means the connection is back — clear
     // the dropped state BEFORE renderGame, so updateStatus shows the
     // resumed state instead of "Connection lost."
+    // v212 (item 9): a turn change must always render, even mid-drag
+    // (same freeze as pollBotTurn).
+    if (next.clocks.turn !== prevTurn || next.status !== 'active') cleanupStuckDrag();
     clearDroppedOnlineGame(); renderGame();
     if (game.status === 'active' && game.clocks.turn === 'bot') { botTurnTapTime = 0; beginBotTurn(); }
   } catch {} finally { timeoutFetching = false; }
 }
 function tickClocks() {
+  // v212 (item 9): unstick a stranded drag (see registerDragCleanup).
+  // A render frozen by a lost pointerup must not outlive a few
+  // seconds — the tick is the only loop still running while the
+  // display is frozen, so it is the watchdog. Runs even with no live
+  // game: a stranded puzzle drag freezes renderPuzzleBoard the same
+  // way, and the same shared cleanup unsticks it.
+  if (activeDragCleanup && dragRegisteredAt && Date.now() - dragRegisteredAt > 3000) {
+    cleanupStuckDrag();
+    if (game) renderGame();
+    else { try { renderPuzzleBoard(); } catch {} }
+  }
   if (!game) return;
   // v157: a finished game carries no countdown — clear the state so
   // it cannot leak into the next game.
@@ -4800,7 +4868,11 @@ function openGameStream() {
     // This state is newer than any fetch sent: invalidate every
     // in-flight GET so a stale poll response can never overwrite it.
     gameAppliedSeq = gameFetchSeq;
+    const prevTurn = game.clocks.turn;
     game = state; gameFetchAt = Date.now();
+    // v212 (item 9): a turn change must always render, even mid-drag
+    // (same freeze as pollBotTurn).
+    if (state.clocks.turn !== prevTurn || state.status !== 'active') cleanupStuckDrag();
     // v194: the server voided this game while it was open — send
     // the player home with a reason instead of leaving a dead board.
     if (state.status === 'void') { exitVoidGame(state); return; }
@@ -4846,6 +4918,12 @@ async function pollBotTurn() {
     clearDroppedOnlineGame();
     // v194: the server voided this game while it was open.
     if (next.status === 'void') { exitVoidGame(next); return; }
+    // v212 (item 9): a turn change must ALWAYS render, even mid-drag.
+    // The drag freeze is what left Jeff's display on George after
+    // George had already moved (live turn 'human', frozen render
+    // still showing 'bot', tick draining Jeff's clock). A stale drag
+    // is worth less than a true turn.
+    if (next.clocks.turn !== 'bot' || next.status !== 'active') cleanupStuckDrag();
     // v154: start the runoff BEFORE the render — renderGame's tick
     // would otherwise snap the bot clock straight to the stepped
     // value, and the animation would then jump it back up to
@@ -5044,7 +5122,7 @@ let localProfileStats = null; // {aggregate, vsBots, vsHumans} | null
 
 function localScopeStats(records) {
   function empty() {
-    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, uniqueWords: 0, wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
+    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, uniqueWords: 0, wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
   }
   function scope(mode) {
     const st = empty();
@@ -5068,7 +5146,13 @@ function localScopeStats(records) {
         else if (((g.scores && g.scores[mySide]) || 0) > ((g.scores && g.scores[oppSide]) || 0)) st.wins++;
         else if (((g.scores && g.scores[oppSide]) || 0) > ((g.scores && g.scores[mySide]) || 0)) st.losses++;
         else st.draws++;
-        st.highestGameScore = Math.max(st.highestGameScore, (g.scores && g.scores[mySide]) || 0);
+        // v212 item 15: the best game here is a local (unsynced)
+        // bot game — not loadable, so its game id stays null and
+        // the row stays plain text until the game syncs and the
+        // server stats carry the real id. Same as the record words
+        // above. Population is non-Fishstick only (the !isFish gate).
+        const myScore = (g.scores && g.scores[mySide]) || 0;
+        if (myScore > st.highestGameScore) { st.highestGameScore = myScore; st.highestGameScoreGameId = null; }
       }
       const moves = (g.moves && g.moves[mySide]) || [];
       for (const m of moves) {
@@ -5121,6 +5205,11 @@ function mergeProfileStats(server, local) {
   st.losses = (server.losses || 0) + (local.losses || 0);
   st.draws = (server.draws || 0) + (local.draws || 0);
   st.highestGameScore = Math.max(server.highestGameScore || 0, local.highestGameScore || 0);
+  // v212 item 15: the game id follows the winning score. A local
+  // win means the best game is unsynced and not loadable, so the
+  // id is null and the row stays plain text; a server win keeps the
+  // server's id (already copied by the spread above).
+  if ((local.highestGameScore || 0) > (server.highestGameScore || 0)) st.highestGameScoreGameId = local.highestGameScoreGameId;
   st.totalMoves = (server.totalMoves || 0) + (local.totalMoves || 0);
   st.optimalMoves = (server.optimalMoves || 0) + (local.optimalMoves || 0);
   st.bingos = (server.bingos || 0) + (local.bingos || 0);
@@ -5547,7 +5636,12 @@ function applyLocalMove(side, move, bestScore) {
   const applyRack = (rack) => {
     const usedIndices = [];
     const remaining = rack.slice();
-    for (const p of move.placements) { const idx = remaining.indexOf(p.letter); if (idx >= 0) { usedIndices.push(idx); remaining[idx] = null; } }
+    // v212 (item 8): use the played tile's own rack slot when the
+    // placement carries it — indexOf by letter grabs the FIRST twin,
+    // so with a duplicated letter the wrong slot went blank and the
+    // refill landed on the twin's slot instead. Fall back to indexOf
+    // when the index is missing or does not hold the letter.
+    for (const p of move.placements) { let idx = -1; if (Number.isInteger(p.rackIndex) && p.rackIndex >= 0 && p.rackIndex < rack.length && remaining[p.rackIndex] === p.letter) idx = p.rackIndex; else idx = remaining.indexOf(p.letter); if (idx >= 0) { usedIndices.push(idx); remaining[idx] = null; } }
     return localEngine.refillRack(rack, usedIndices);
   };
   if (isHuman) game.humanRack = applyRack(game.humanRack);
@@ -5625,7 +5719,7 @@ async function doLocalPlay() {
   if (!localEngine || !localWords) { $('status').textContent = 'Offline play needs the dictionary — connect once to download it.'; return; }
   playInFlight = true;
   try {
-    const placements = pending.map((p) => ({ row: p.row, col: p.col, letter: p.letter }));
+    const placements = pending.map((p) => ({ row: p.row, col: p.col, letter: p.letter, rackIndex: p.rackIndex }));
     const rackBefore = game.humanRack.slice();
     const preBoard = game.board.map((row) => row.slice());
     preBoard.__premiums = game.premiums;
@@ -6512,6 +6606,11 @@ $('shuffleBtn').onclick = async () => {
     for (let i = letters.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [letters[i], letters[j]] = [letters[j], letters[i]]; }
     let k = 0;
     game.humanRack = game.humanRack.map(l => (l ? letters[k++] : null));
+    // v212 (item 8): record the shuffled rack (blanks where the
+    // played tiles were) — the Play reply adopts the server rack
+    // wholesale, so without this the tiles snap back to pre-shuffle
+    // order. doPlay merges this onto the reply instead.
+    pendingShuffleRack = game.humanRack.slice();
     renderGame();
     return;
   }
@@ -6536,8 +6635,17 @@ $('shuffleBtn').onclick = async () => {
   // Offline games shuffle locally: the rack is the player's own, and
   // there is no server rack to agree with.
   if (game.offline) { game.humanRack = rack; renderGame(); shuffling = false; return; }
+  const shuffleSeqAtSend = gameAppliedSeq;
   try {
-    game = await api(`/api/games/${game.id}/shuffle`, { method: 'POST', body: JSON.stringify({ rack }) }); gameFetchAt = Date.now(); renderGame();
+    const sh = await api(`/api/games/${game.id}/shuffle`, { method: 'POST', body: JSON.stringify({ rack }) });
+    // v212 (items 8+9): adopt the reply only if no newer state
+    // applied while it was in flight (a play reply, a poll that
+    // moved the game on) — adopting a stale reply would revert the
+    // board and the turn to the pre-play snapshot. The server still
+    // holds the shuffled rack; the play-handler rack adoption
+    // reconciles it on the next play.
+    if (gameAppliedSeq === shuffleSeqAtSend) { game = sh; gameAppliedSeq = gameFetchSeq; gameFetchAt = Date.now(); }
+    renderGame();
     // Fold out: new tiles start collapsed at the centre and expand to
     // their new slots, so the new order is revealed by the unfold.
     const newTiles = [...$('rack').querySelectorAll('.tile')];
@@ -6729,12 +6837,15 @@ async function doPlay() {
   // — not as random replacement letters. The old code drew a client-side
   // refill at the tap, which the server reply then replaced with
   // different letters: the visible flicker Jeff reported. The slots the
-  // server will refill are the indexOf-matched ones (same as applyMove);
-  // they stay blank until the server reply fills them with its
-  // authoritative letters, so no letter ever changes into another one.
+  // server will refill are the rackIndex-matched ones (v212, item 8:
+  // indexOf grabbed the FIRST twin, so with a duplicated letter the
+  // dragged tile popped back into the rack and the twin's slot went
+  // blank instead); they stay blank until the server reply fills them
+  // with its authoritative letters, so no letter ever changes into
+  // another one.
   {
     const remaining = game.humanRack.slice(); const usedSet = new Set();
-    for (const pl of pending) { const idx = remaining.indexOf(pl.letter); if (idx >= 0) { usedSet.add(idx); remaining[idx] = null; } }
+    for (const pl of pending) { let idx = -1; if (Number.isInteger(pl.rackIndex) && pl.rackIndex >= 0 && pl.rackIndex < remaining.length && remaining[pl.rackIndex] === pl.letter) idx = pl.rackIndex; else idx = remaining.indexOf(pl.letter); if (idx >= 0) { usedSet.add(idx); remaining[idx] = null; } }
     game.humanRack = game.humanRack.map((l, i) => usedSet.has(i) ? null : l);
     optimisticPlay = true;
   }
@@ -6746,7 +6857,7 @@ async function doPlay() {
   $('status').textContent = botHasTime ? waitingStatus() : 'Your move.'; tickClocks();
   try {
     botTurnTapTime = tapAt;
-    game = await api(`/api/games/${game.id}/play`, { method: 'POST', body: JSON.stringify({ placements: pending.map(p => ({ row: p.row, col: p.col, letter: p.letter })), clientElapsedMs }) });
+    game = await api(`/api/games/${game.id}/play`, { method: 'POST', body: JSON.stringify({ placements: pending.map(p => ({ row: p.row, col: p.col, letter: p.letter, rackIndex: p.rackIndex })), rack: prevRack, clientElapsedMs }) });
     // This reply is the newest state: invalidate every fetch sent
     // before it, so a slow pre-play GET landing after the reply can
     // no longer overwrite the board with the pre-play snapshot.
@@ -6754,12 +6865,31 @@ async function doPlay() {
     // Keep the bot clock ticking from the tap, not from the reply:
     // gameFetchAt stays at tapAt, so the bot display does not jump
     // back up by the POST duration when the reply lands.
+    // v212 (item 8): a Shuffle tapped while this Play was in flight
+    // shuffled the unplayed letters locally — merge that order onto
+    // the reply instead of letting the reply snap the tiles back to
+    // pre-shuffle order. Recorded non-null slots keep their shuffled
+    // letters; the recorded null slots (the played tiles) take the
+    // reply's new letters. The multiset guard falls back to the reply
+    // rack wholesale if the two disagree, so a merge can never
+    // duplicate or lose a letter.
+    if (pendingShuffleRack) {
+      const rec = pendingShuffleRack; pendingShuffleRack = null;
+      const kept = rec.filter(l => l);
+      const replyAtKept = rec.map((l, i) => (l ? game.humanRack[i] : null)).filter(l => l);
+      if (kept.length === replyAtKept.length && [...kept].sort().join('') === [...replyAtKept].sort().join('')) {
+        game.humanRack = game.humanRack.map((l, i) => (rec[i] ? rec[i] : l));
+        // The server still holds the pre-shuffle order: sync the
+        // merged rack so a later shuffle does not 400 on a mismatch.
+        syncRackOrder(game.humanRack.slice());
+      }
+    }
     gameFetchAt = tapAt; pending = []; optimisticPlay = false; cleanupStuckDrag(); $('rack').classList.add('instant'); renderGame(); setTimeout(() => $('rack').classList.remove('instant'), 100); beginBotTurn(); loadMe();
   } catch (e) {
     // Play failed: restore the human turn, its pre-tap clock, and the
     // pre-tap score / last play (undoing the optimistic score above).
     game.clocks.turn = 'human'; game.clocks.human = prevHuman; gameFetchAt = prevFetchAt;
-    game.scores.human = prevScore; game.lastHuman = prevLastHuman; game.humanRack = prevRack; optimisticPlay = false;
+    game.scores.human = prevScore; game.lastHuman = prevLastHuman; game.humanRack = prevRack; optimisticPlay = false; pendingShuffleRack = null; // v212 (item 8): a failed play restores the pre-tap rack, so the in-flight shuffle is lost with it — the record must not merge onto a later play's reply.
     $('status').textContent = (e.invalidWords && e.invalidWords.length) ? invalidWordsStatus(e.invalidWords) : sentence(String(e.message || '').slice(0, 48)); renderGame();
   }
   finally { playInFlight = false; }
@@ -7074,6 +7204,67 @@ async function localDefinition(word) {
     return entries[w] || null;
   } catch { return null; }
 }
+// v212 (item 1): boot preload of the whole definitions bundle.
+// localDefinition fetches one chunk on demand, so the first tap on a
+// word paid a manifest + chunk fetch (and the popover showed
+// "Loading…" lines). show('homeScreen') fires this once, guarded and
+// idempotent: all 14 chunks land in defChunkCache in parallel, and
+// defsPreloaded flips true when they are all in. A failed preload
+// (offline at boot, a bad chunk) clears the in-flight promise so a
+// later Home visit retries — a tap never depends on it, because
+// localDefinition still fetches on demand and localDefinitionSync
+// below falls back to the async path on any miss. Fire and forget:
+// a slow bundle must never stall boot or Home.
+let defsPreloaded = false, defsPreloadPromise = null;
+function preloadDefinitions() {
+  if (defsPreloaded) return Promise.resolve(true);
+  if (defsPreloadPromise) return defsPreloadPromise;
+  defsPreloadPromise = (async () => {
+    try {
+      if (!defManifest) {
+        if (!defManifestPromise) {
+          defManifestPromise = fetch('definitions/manifest.json?v=' + APP_VERSION)
+            .then(r => { if (!r.ok) throw new Error('no manifest'); return r.json(); })
+            .then(m => { defManifest = m; return m; })
+            .catch(() => { defManifestPromise = null; return null; });
+        }
+        await defManifestPromise;
+      }
+      if (!defManifest || !Array.isArray(defManifest.chunks)) { defsPreloadPromise = null; return false; }
+      await Promise.all(defManifest.chunks.map(async (c) => {
+        if (defChunkCache.has(c.file)) return;
+        try {
+          const r = await fetch('definitions/' + c.file + '?v=' + APP_VERSION);
+          if (!r.ok) return;
+          defChunkCache.set(c.file, await r.json());
+        } catch {}
+      }));
+      defsPreloaded = true;
+      return true;
+    } catch { defsPreloadPromise = null; return false; }
+  })();
+  return defsPreloadPromise;
+}
+// v212 (item 1): the synchronous twin of localDefinition — manifest +
+// cache only, never a fetch. After the boot preload every word in the
+// bundle resolves here at once, so showDefinition renders the tap
+// with no "Loading…" lines; a miss returns null and the caller falls
+// back to the async path.
+function localDefinitionSync(word) {
+  const w = String(word || '').toUpperCase();
+  if (!w || !defManifest || !Array.isArray(defManifest.chunks)) return null;
+  let lo = 0, hi = defManifest.chunks.length - 1, chunk = null;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1, c = defManifest.chunks[mid];
+    if (w < c.first) hi = mid - 1;
+    else if (w > c.last) lo = mid + 1;
+    else { chunk = c; break; }
+  }
+  if (!chunk) return null;
+  const entries = defChunkCache.get(chunk.file);
+  if (!entries) return null;
+  return entries[w] || null;
+}
 function hideDefinition() { const pop = $('defPopover'); if (pop) { pop.classList.add('hidden'); pop.style.top = ''; pop.style.bottom = ''; } }
 // The first tap anywhere else only hides the definition — including a
 // tap on another played word. A second tap on a word opens that word's
@@ -7131,16 +7322,26 @@ async function showDefinition(r, c) {
     try {
       let d = defCache.get(w);
       if (!d) {
-        // Local bundle first (v115): instant and offline. A curated
-        // entry is final (v118) — no background refresh from the
-        // server; /api/define is only a fallback for words the bundle
-        // does not hold.
-        const local = await localDefinition(w);
-        if (local) {
-          d = { word: w, pos: local.pos || '', definition: local.def };
+        // v212 (item 1): the boot preload fills defChunkCache, so a
+        // tap reads the bundle synchronously — no "Loading…" flash.
+        // A miss (preload still in flight, or a word the bundle does
+        // not hold) falls back to the async path below.
+        const syncLocal = localDefinitionSync(w);
+        if (syncLocal) {
+          d = { word: w, pos: syncLocal.pos || '', definition: syncLocal.def };
           defCache.set(w, d);
         } else {
-          d = await api('/api/define?word=' + encodeURIComponent(w)); defCache.set(w, d);
+          // Local bundle first (v115): instant and offline. A curated
+          // entry is final (v118) — no background refresh from the
+          // server; /api/define is only a fallback for words the bundle
+          // does not hold.
+          const local = await localDefinition(w);
+          if (local) {
+            d = { word: w, pos: local.pos || '', definition: local.def };
+            defCache.set(w, d);
+          } else {
+            d = await api('/api/define?word=' + encodeURIComponent(w)); defCache.set(w, d);
+          }
         }
       }
       const el = pop.querySelector(`[data-def-word="${w}"]`);
@@ -7321,9 +7522,7 @@ function enableRackDrag(el, idx) {
         else if (idx > myDrop.hoverIdx && p.rackIndex < idx && p.rackIndex >= myDrop.hoverIdx) p.rackIndex++;
       });
       game.humanRack = rack; renderGame();
-      api(`/api/games/${game.id}/shuffle`, { method: 'POST', body: JSON.stringify({ rack }) })
-        .then(d => { game = d; gameFetchAt = Date.now(); renderGame(); })
-        .catch(() => {});
+      syncRackOrder(rack);
     }
     // Dropped elsewhere: cancel, keep the tile where it was. No render
     // needed — the shift was only a transform, clearing it restores order.
@@ -7413,9 +7612,7 @@ function enablePlacedDrag(el, pend) {
         owner.rackIndex = orig;
         pending = pending.filter(q => q !== pend);
         game.humanRack = rack; renderGame();
-        api(`/api/games/${game.id}/shuffle`, { method: 'POST', body: JSON.stringify({ rack }) })
-          .then(d => { game = d; gameFetchAt = Date.now(); renderGame(); })
-          .catch(() => {});
+        syncRackOrder(rack);
         return;
       }
       // Occupied deck tile: insert like a rack reorder — the letter
@@ -7430,9 +7627,7 @@ function enablePlacedDrag(el, pend) {
       });
       pending = pending.filter(q => q !== pend);
       game.humanRack = rack; renderGame();
-      api(`/api/games/${game.id}/shuffle`, { method: 'POST', body: JSON.stringify({ rack }) })
-        .then(d => { game = d; gameFetchAt = Date.now(); renderGame(); })
-        .catch(() => {});
+      syncRackOrder(rack);
       return;
     }
     if (myDrop) { if (!canPlaceTiles()) return; pend.row = myDrop.row; pend.col = myDrop.col; renderGame(); }
@@ -7688,7 +7883,7 @@ function renderStatsList() {
   // the background when they don't; the stats above already count
   // unsynced games through the local merge, so the user sees no
   // difference either way.
-  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10 letter words' ? ' data-ten-letter="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
+  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10 letter words' ? ' data-ten-letter="1"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
   const tenRow = $('statsList').querySelector('[data-ten-letter]');
   if (tenRow) tenRow.onclick = () => openTenLetterModal(st.tenLetterWords || []);
   // Click a record word to open its board (v128, item 6): the stats
@@ -7697,6 +7892,19 @@ function renderStatsList() {
   // History review. A word with a stored game but no move (v169)
   // still opens its game, at the start. A word with no stored game
   // at all (pre-v128 games) stays plain text — never a dead tap.
+  // v212 item 15: tap the Highest Game Score row to open that
+  // game in review — the same replay UI Game History opens, at the
+  // final board. The stats know which game the number came from
+  // (highestGameScoreGameId, server-side; null when the best game
+  // is an unsynced local game or a pre-v212 game with no stored
+  // id), so a row with no stored game stays plain text — never a
+  // dead tap. Only this row is tappable; the other stat rows are
+  // unchanged.
+  const hgRow = $('statsList').querySelector('[data-highest-game]');
+  if (hgRow && st.highestGameScoreGameId) {
+    hgRow.classList.add('stat-line-clickable');
+    hgRow.onclick = () => openStatGameBoard(st.highestGameScoreGameId);
+  }
   const hiRow = $('statsList').querySelector('[data-highest-word]');
   if (hiRow && st.highestWordGameId) {
     hiRow.classList.add('stat-line-clickable');
@@ -7709,7 +7917,8 @@ function renderStatsList() {
   }
   // v175: warm the cache for both record games now, while the user
   // is still reading the stats — the tap then opens the review with
-  // no network wait (see openStatWordBoard).
+  // no network wait (see openStatWordBoard). Same for the best game.
+  prefetchStatWordGame(st.highestGameScoreGameId);
   prefetchStatWordGame(st.highestWordGameId);
   prefetchStatWordGame(st.longestWordGameId);
 }
@@ -7788,6 +7997,36 @@ async function openStatWordBoard(gameId, moveIndex, word) {
   replayIndex = (g.moveLog && g.moveLog.length) ? (moveIndex ? Math.min(moveIndex, g.moveLog.length) : 0) : null;
   statShownGameId = g.id;
   reviewOrigin = 'profile'; // v182: a record word from the Profile tab — Exit goes back there.
+  enterReviewScreen();
+}
+// v212 item 15: open the Highest Game Score game in review. Same
+// replay UI as Game History (openPastGameDetail) — the finished
+// game at its final board, with the replay arrows — but entered
+// from the Profile tab, so Exit goes back there (reviewOrigin
+// 'profile', like the record words). A game with no moveLog has no
+// replay; the index stays null so the board shows the final state
+// as-is. Offline it works when the game is cached (prefetched in
+// renderStatsList); otherwise it says so instead of a dead tap.
+async function openStatGameBoard(gameId) {
+  if (!gameId) return;
+  let g = null;
+  const prefetched = statWordGameCache[gameId];
+  if (prefetched) g = await prefetched.catch(() => null);
+  if (!g) {
+    if (isOffline()) { $('status').textContent = 'Game History needs a connection.'; return; }
+    try {
+      g = await api(`/api/games/${gameId}`);
+    } catch (e) {
+      openPastGames();
+      return;
+    }
+  }
+  if (!g) { openPastGames(); return; }
+  game = JSON.parse(JSON.stringify(g)); gameFetchAt = Date.now(); pending = []; selectedRack = null;
+  reviewMode = true;
+  replayIndex = (g.moveLog && g.moveLog.length) ? g.moveLog.length : null;
+  statShownGameId = g.id;
+  reviewOrigin = 'profile';
   enterReviewScreen();
 }
 function closeTenLetterModal() { $('tenLetterModal').classList.add('hidden'); }
@@ -8766,6 +9005,10 @@ function setAuthMode(mode) {
   authMode = mode;
   $('authHeading').textContent = mode === 'signup' ? 'Sign up' : mode === 'reset' ? 'Reset password' : 'Sign in';
   $('authForm').classList.toggle('hidden', mode !== 'signin');
+  // v212 (item 10): Forgot password? moved out of the form (below
+  // the mode-switch button), so its signin-only visibility — which
+  // it used to inherit from being inside authForm — is explicit now.
+  $('forgotPasswordBtn').classList.toggle('hidden', mode !== 'signin');
   $('signupSteps').classList.toggle('hidden', mode !== 'signup');
   $('resetSteps').classList.toggle('hidden', mode !== 'reset');
   // v199 (ADD-ON 4): the toggle is a full-size secondary button,

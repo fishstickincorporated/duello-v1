@@ -1695,8 +1695,18 @@ body.duo-open-p{--bw:min(var(--cw), calc((100svh - 16px - var(--sat)) / 1.703))}
    bottom inset on each side, which centres the 40px button in the
    dock at any inset (headless the button moves 2px up, 802 -> 800
    at the 16 — the only 16 change in v210). The larger 32px icons
-   stay Duo-only (open-p + closed, above). */
-body.duo-open-p .tab-bar,body.duo-closed .tab-bar{padding:0}
+   stay Duo-only (open-p + closed, above).
+   (Note: the base rule above still carries the asymmetric 1px/23px
+   padding — that 1/3-from-top layout is PINNED by the harness
+   (duello-v212-client-test.js:1010, 1347) and must not be changed;
+   non-Duo docks keep it, and the iPad-landscape block below fixes
+   its own dock instead of touching the base.)
+   v213 item 3 (Jeff, Nov 29, 2026): open landscape joins the
+   padding:0 treatment — its dock is the same 39px band + bottom
+   inset, so the 40px button was centred in the 39px band only and
+   the icon sat 10.5px above the visible dock centre (probe). The
+   32px icons stay open-p + closed only; open-l keeps 28px. */
+body.duo-open-p .tab-bar,body.duo-closed .tab-bar,body.duo-open-l .tab-bar{padding:0}
 body.duo-open-p .tab-btn,body.duo-closed .tab-btn{padding:4px 18px}
 body.duo-open-p .tab-btn svg,body.duo-open-p .tab-btn img,body.duo-closed .tab-btn svg,body.duo-closed .tab-btn img{width:32px;height:32px}
 
@@ -1741,9 +1751,13 @@ body.duo .panel .clock-row .clock{width:calc(var(--gs) * 66px)}
    931x65.2 single column, bot opts 931x70.7 stacked, Invite
    931x50, game board 370.5 (controls 632.6), puzzle board 323.6
    (controls 613.7). --hs here is 0.79 (height-capped). */
-/* Logo 60% smaller on home + bot selector: 0.72 * 0.4 = 0.288. */
+/* Logo 60% smaller on home + bot selector: 0.72 * 0.4 = 0.288.
+   v213 item 3 (Jeff, Nov 29, 2026): bigger again, 0.40 of --cw
+   (268 -> 372px wide, 69 -> 96 tall) to match the 451.5x114.5
+   buttons' presence; the bot logo stays paired with home. The
+   three .home-spacer strips absorb the growth (69.8 -> ~54.5). */
 body.duo-open-l #homeScreen .logo-img.home-logo,
-body.duo-open-l #botScreen .logo-img.home-logo{width:calc(var(--cw) * 0.288)}
+body.duo-open-l #botScreen .logo-img.home-logo{width:calc(var(--cw) * 0.40)}
 /* Header: each half centres over its button column. The
    .home-head-group wrappers are display:contents everywhere else,
    so this changes nothing outside open landscape. */
@@ -1754,14 +1768,19 @@ body.duo-open-l #homeScreen .home-head-stats{flex:0 0 auto}
 body.duo-open-l #homeScreen .home-pro{margin-left:0}
 body.duo-open-l #homeScreen .home-upgrade-pill{margin-left:0}
 /* Header slightly larger: pfp 41 -> 47.4, stat value 15.8 -> 18.2,
-   label 9.5 -> 11.1, pill text 9.5 -> 11.9, Pro badge 40 -> 45.8. */
-body.duo-open-l .home-pfp{width:calc(var(--hs) * 60);height:calc(var(--hs) * 60);flex:0 0 calc(var(--hs) * 60);font-size:calc(var(--hs) * 30)}
-body.duo-open-l .home-pfp svg{width:calc(var(--hs) * 60);height:calc(var(--hs) * 60)}
-body.duo-open-l .home-stat-value{font-size:calc(var(--hs) * 23)}
-body.duo-open-l .home-stat-label{font-size:calc(var(--hs) * 14)}
-body.duo-open-l .home-pro{flex-basis:calc(var(--hs) * 58);width:calc(var(--hs) * 58);height:calc(var(--hs) * 58)}
-body.duo-open-l .home-pro svg{width:calc(var(--hs) * 58);height:calc(var(--hs) * 58)}
-body.duo-open-l .home-upgrade-pill{padding:10px 16px;font-size:calc(var(--hs) * 15)}
+   label 9.5 -> 11.1, pill text 9.5 -> 11.9, Pro badge 40 -> 45.8.
+   v213 item 3: bigger again to match the buttons — pfp 47.4 ->
+   66.4, stat value 18.2 -> 23.7, label 11.1 -> 13.4, pill text
+   11.9 -> 15.0, Pro badge 45.8 -> 63.2, star/flame 18 -> 19px. */
+body.duo-open-l .home-pfp{width:calc(var(--hs) * 84);height:calc(var(--hs) * 84);flex:0 0 calc(var(--hs) * 84);font-size:calc(var(--hs) * 42)}
+body.duo-open-l .home-pfp svg{width:calc(var(--hs) * 84);height:calc(var(--hs) * 84)}
+body.duo-open-l .home-stat-value{font-size:calc(var(--hs) * 30)}
+body.duo-open-l .home-stat-label{font-size:calc(var(--hs) * 17)}
+body.duo-open-l .home-stat-icon{width:calc(var(--hs) * 24);flex:0 0 calc(var(--hs) * 24)}
+body.duo-open-l .home-stat-icon svg{width:calc(var(--hs) * 24);height:calc(var(--hs) * 24)}
+body.duo-open-l .home-pro{flex-basis:calc(var(--hs) * 80);width:calc(var(--hs) * 80);height:calc(var(--hs) * 80)}
+body.duo-open-l .home-pro svg{width:calc(var(--hs) * 80);height:calc(var(--hs) * 80)}
+body.duo-open-l .home-upgrade-pill{padding:12px 20px;font-size:calc(var(--hs) * 19)}
 /* Home buttons: two columns, same 28px gaps, taller (65.2 -> 114.6)
    and narrower (931 -> 451.5). 145hs is the tallest that keeps the
    three .home-spacer strips at/below their 70px max-height. */
@@ -1772,13 +1791,14 @@ body.duo-open-l #homeScreen .mode{height:calc(var(--hs) * 145);flex:none;min-hei
    centre the row). */
 body.duo-open-l #botScreen .bot-options{flex-direction:row;gap:28px;align-items:center;justify-content:center}
 body.duo-open-l #botScreen .bot-opt{flex:0 0 calc((100% - 28px) / 2);height:calc(var(--hs) * 145);min-height:0}
-/* Invite Friends: same height as the home buttons, 1/3 screen wide,
-   centred (the fixed left:50% + translateX(-50%) is the base rule).
-   The mask + friends padding grow with the button (tab 39 + gaps
-   24/12 + fade 16). */
-body.duo-open-l #challengeTextBtn{width:calc(100vw / 3);height:calc(var(--hs) * 145);max-width:none}
-body.duo-open-l .ct-mask{height:calc(52px + var(--hs) * 145);background-position:0 calc(-100vh + 90px + var(--hs) * 145 + env(safe-area-inset-bottom))}
-body.duo-open-l #friendsScreen.ct-visible{padding-bottom:calc(91px + var(--hs) * 145 + env(safe-area-inset-bottom))}
+/* Invite Friends: HALF the home-button height (v213 item 3:
+   145hs -> 72.5hs, 114.5 -> 57.3px), 1/3 screen wide, centred
+   (the fixed left:50% + translateX(-50%) is the base rule).
+   The mask + friends padding follow the new height (tab 39 +
+   gaps 24/12 + fade 16). */
+body.duo-open-l #challengeTextBtn{width:calc(100vw / 3);height:calc(var(--hs) * 72.5);max-width:none}
+body.duo-open-l .ct-mask{height:calc(52px + var(--hs) * 72.5);background-position:0 calc(-100vh + 90px + var(--hs) * 72.5 + env(safe-area-inset-bottom))}
+body.duo-open-l #friendsScreen.ct-visible{padding-bottom:calc(91px + var(--hs) * 72.5 + env(safe-area-inset-bottom))}
 /* Gear/share further from the corners (open-p v210 nudge values). */
 body.duo-open-l .gear-btn,body.duo-open-l .share-btn{top:calc(22px + var(--sat))}
 body.duo-open-l .gear-btn{right:30px}
@@ -1827,9 +1847,15 @@ body.duo-open-l{--pbw:min(var(--cw), calc((100svh - 16px - var(--sat)) / 1.82))}
     --bw:min(var(--cw), calc((100svh - 206px - max(0px, var(--sat) + env(safe-area-inset-bottom) - 29px)) / 1.426));
     --pbw:min(var(--cw), calc((100svh - 317px - max(0px, var(--sat) + env(safe-area-inset-bottom) - 24px)) / 1.167));
   }
-  /* Logo 60% smaller on home + bot selector. */
+  /* Logo 60% smaller on home + bot selector.
+     v213 item 3: bigger again, 0.40 of --cw (334 -> 464px wide,
+     86 -> 120 tall), paired home + bot as before. The --hs
+     formula below still prices the logo at 0.288 on purpose:
+     feeding 0.40 in would shrink --hs and the 196.6px buttons;
+     the three .home-spacer strips absorb the growth instead
+     (47.3 -> ~25.2 at 1180x820, still above their 8px floor). */
   #homeScreen .logo-img.home-logo,
-  #botScreen .logo-img.home-logo{width:calc(var(--cw) * 0.288)}
+  #botScreen .logo-img.home-logo{width:calc(var(--cw) * 0.40)}
   /* Header halves centred over their button columns. */
   #homeScreen .home-head{display:grid;grid-template-columns:1fr 1fr;column-gap:28px}
   .home-head-group{display:flex;align-items:center;justify-content:center;flex:1 1 0;min-width:0}
@@ -1837,14 +1863,19 @@ body.duo-open-l{--pbw:min(var(--cw), calc((100svh - 16px - var(--sat)) / 1.82))}
   #homeScreen .home-head-stats{flex:0 0 auto}
   #homeScreen .home-pro{margin-left:0}
   #homeScreen .home-upgrade-pill{margin-left:0}
-  /* Header slightly larger (same --hs proportions as Duo open-l). */
-  .home-pfp{width:calc(var(--hs) * 60);height:calc(var(--hs) * 60);flex:0 0 calc(var(--hs) * 60);font-size:calc(var(--hs) * 30)}
-  .home-pfp svg{width:calc(var(--hs) * 60);height:calc(var(--hs) * 60)}
-  .home-stat-value{font-size:calc(var(--hs) * 23)}
-  .home-stat-label{font-size:calc(var(--hs) * 14)}
-  .home-pro{flex-basis:calc(var(--hs) * 58);width:calc(var(--hs) * 58);height:calc(var(--hs) * 58)}
-  .home-pro svg{width:calc(var(--hs) * 58);height:calc(var(--hs) * 58)}
-  .home-upgrade-pill{padding:10px 16px;font-size:calc(var(--hs) * 15)}
+  /* Header slightly larger (same --hs proportions as Duo open-l).
+     v213 item 3: bigger again — pfp 81.4 -> 114.0, stat value
+     31.2 -> 40.7, label 19.0 -> 23.1, pill text 20.4 -> 25.8,
+     Pro badge 78.7 -> 108.5, star/flame 18 -> 32.5px. */
+  .home-pfp{width:calc(var(--hs) * 84);height:calc(var(--hs) * 84);flex:0 0 calc(var(--hs) * 84);font-size:calc(var(--hs) * 42)}
+  .home-pfp svg{width:calc(var(--hs) * 84);height:calc(var(--hs) * 84)}
+  .home-stat-value{font-size:calc(var(--hs) * 30)}
+  .home-stat-label{font-size:calc(var(--hs) * 17)}
+  .home-stat-icon{width:calc(var(--hs) * 24);flex:0 0 calc(var(--hs) * 24)}
+  .home-stat-icon svg{width:calc(var(--hs) * 24);height:calc(var(--hs) * 24)}
+  .home-pro{flex-basis:calc(var(--hs) * 80);width:calc(var(--hs) * 80);height:calc(var(--hs) * 80)}
+  .home-pro svg{width:calc(var(--hs) * 80);height:calc(var(--hs) * 80)}
+  .home-upgrade-pill{padding:12px 20px;font-size:calc(var(--hs) * 19)}
   /* Home buttons: two columns, same 28px gaps, taller + narrower. */
   #homeScreen .modes{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(2, auto);grid-auto-flow:column;gap:28px;min-height:0;justify-content:normal}
   #homeScreen .mode{height:calc(var(--hs) * 145);flex:none;min-height:0}
@@ -1855,12 +1886,21 @@ body.duo-open-l{--pbw:min(var(--cw), calc((100svh - 16px - var(--sat)) / 1.82))}
   #botScreen{padding-left:10px;padding-right:10px}
   #botScreen .bot-options{flex-direction:row;gap:28px;align-items:center;justify-content:center}
   #botScreen .bot-opt{flex:0 0 calc((100% - 28px) / 2);height:calc(var(--hs) * 145);min-height:0}
-  /* Invite Friends: same height as the home buttons, 1/3 screen
-     wide, centred. Mask + friends padding grow with the button
-     (tab 65 + gaps 24/12 + fade 16). */
-  #challengeTextBtn{width:calc(100vw / 3);height:calc(var(--hs) * 145);max-width:none}
-  .ct-mask{height:calc(52px + var(--hs) * 145);background-position:0 calc(-100vh + 117px + var(--hs) * 145 + env(safe-area-inset-bottom))}
-  #friendsScreen.ct-visible{padding-bottom:calc(117px + var(--hs) * 145 + env(safe-area-inset-bottom))}
+  /* Invite Friends: HALF the home-button height (v213 item 3:
+     145hs -> 72.5hs, 196.6 -> 98.3px), 1/3 screen wide, centred.
+     Mask + friends padding follow the new height (tab 65 + gaps
+     24/12 + fade 16). */
+  #challengeTextBtn{width:calc(100vw / 3);height:calc(var(--hs) * 72.5);max-width:none}
+  .ct-mask{height:calc(52px + var(--hs) * 72.5);background-position:0 calc(-100vh + 117px + var(--hs) * 72.5 + env(safe-area-inset-bottom))}
+  #friendsScreen.ct-visible{padding-bottom:calc(117px + var(--hs) * 72.5 + env(safe-area-inset-bottom))}
+  /* v213 item 3: the dock's base padding is asymmetric (1px top /
+     23px bottom + the inset split 1/3-2/3), so the 40px button
+     sat 13.8px above the visible dock centre (probe). Symmetric
+     padding — 12px + half the bottom inset each side — centres it
+     at any inset. Scoped to this media query only because the base
+     1/3 layout is pinned (duello-v212-client-test.js:1010, 1347);
+     the iPhone 16 keeps its base dock. */
+  .tab-bar{padding:calc(12px + env(safe-area-inset-bottom) / 2) 0 calc(12px + env(safe-area-inset-bottom) / 2)}
   /* Gear/share further from the corners. */
   .gear-btn,.share-btn{top:calc(16px + var(--sat))}
   .gear-btn{right:30px}

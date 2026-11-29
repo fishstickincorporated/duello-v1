@@ -151,13 +151,16 @@
   // The v211 curve plateaued at 1200 (bad 24 / avg 50 / good 26 flat
   // to 2000), so 1200–2000 all averaged ~215–220 and a 1500 persona
   // scored no more than a 1300. Jeff's anchors: a 1300 persona /
-  // Doppelganger averages ~200 pts/game, a 1500 averages MUCH more
+  // Doppelganger averages ~210 pts/game (v213 item 2, Nov 29, 2026;
+  // was ~200 in v212), a 1500 averages MUCH more
   // (at least +50, so >=250), and a ~185-average player sits just
   // under 1300 (his 1256). The curve is now steep and monotonic:
-  // the low end drops (so 1300 can sit at ~200 without inverting
-  // 1200) and the top end climbs hard to 1500/2000. Measured
+  // the low end drops (so 1300 can sit at ~210 without inverting
+  // 1200) and the top end climbs hard to 1500/2000. Measured in v212
   // (persona-vs-persona, N=100, mean own-score): 1200 ~190,
-  // 1300 ~200, 1400 ~225, 1500 ~250+ — see calibrate-elo.js.
+  // 1300 ~200, 1400 ~225, 1500 ~250+; v213 re-measured 1300 ~211,
+  // 1400 ~232, 1500 ~257 — see the v213 item 2 block above
+  // personaReach and calibrate-elo.js.
   // Round 2 (v212 item 13): the persona picker steepened (reach /
   // common-bias), so the Dopp must steepen to match it head-to-head.
   // Measured h2h gaps (N=30, dopp-persona): +21 at 1188, +30 at
@@ -378,23 +381,27 @@
     'YET', 'YIELD', 'YOURS', 'YOURSELF', 'YOUTH', 'ZERO', 'ZONE',
   ]);
 
-  // v212 item 13 (Jeff, Nov 28, 2026): Elo-to-score calibration.
-  // A persona at Elo E must average ~200 at 1300, ~225 at 1400 and
-  // ~250+ at 1500 (measured, persona-vs-persona sims — see
-  // calibrate-elo.js, reach-probe.js, bias-probe.js). Two levers,
-  // both interpolated from anchors the same way botSkillRates is:
-  // REACH — the fraction of the (score-sorted) pool the persona
-  // picks from; COMMON BIAS — how often the pool is everyday words
-  // only. Reach alone cannot reach 250: even the best everyday
-  // word caps ~235, so the top end must also open the pool to the
-  // best overall moves (bias falls to 0.20 at 1500, 0 at 2000).
-  // Measured anchors (N=40 games each): 1300 reach .50 / bias .85
-  // -> 200.1; 1400 reach .20 / bias .60 -> 225.2; 1500 reach .05 /
-  // bias .20 -> 253.3. The low end is compressed by the game's
-  // score floor (a random common word is ~185), so 800/1000/1200
-  // sit ~185/187/190 — monotonic, just tightly spaced.
+  // v213 item 2 (Nov 29, 2026): Elo-to-score recalibration.
+  // A persona at Elo E must average ~210 at 1300 (Jeff's stated
+  // recent average), ~230 at 1400 and ~255 at 1500 (measured,
+  // persona-vs-persona sims — see calibrate-elo.js, reach-probe.js,
+  // bias-probe.js). Two levers, both interpolated from anchors the
+  // same way botSkillRates is: REACH — the fraction of the
+  // (score-sorted) pool the persona picks from; COMMON BIAS — how
+  // often the pool is everyday words only. Reach alone cannot reach
+  // 250: even the best everyday word caps ~235, so the top end must
+  // also open the pool to the best overall moves (bias falls to 0.20
+  // at 1500, 0 at 2000). v212 had 1300 reach .50 -> 202.2 (N=100);
+  // the reach probe showed 0.40-0.50 flat (~203-205) and 0.30 ->
+  // ~214, so v213 tightened the 1300 reach anchor to .35.
+  // Measured (N=100 games each, v213): 800 -> 183.1, 1000 -> 195.3,
+  // 1200 -> 196.6, 1300 reach .35 / bias .85 -> 210.8, 1400 reach
+  // .20 / bias .60 -> 231.7, 1500 reach .05 / bias .20 -> 256.9,
+  // 2000 -> 268.0. The low end is compressed by the game's score
+  // floor (a random common word is ~185), so 800/1000/1200 sit
+  // ~183/195/197 — monotonic, just tightly spaced.
   function personaReach(elo) {
-    const anchors = [[0, 1.00], [800, 0.80], [1000, 0.80], [1200, 0.65], [1300, 0.50], [1400, 0.20], [1500, 0.05], [2000, 0.03], [3000, 0.03]];
+    const anchors = [[0, 1.00], [800, 0.80], [1000, 0.80], [1200, 0.65], [1300, 0.35], [1400, 0.20], [1500, 0.05], [2000, 0.03], [3000, 0.03]];
     const e = Math.max(0, Math.min(3000, elo));
     for (let i = 0; i < anchors.length - 1; i++) {
       const [e0, r0] = anchors[i]; const [e1, r1] = anchors[i + 1];
@@ -421,7 +428,7 @@
     // best plays are ever candidates. Above 1300 the everyday-only
     // share falls (60% at 1400, 20% at 1500, 0 at 2000) so a top
     // persona reaches the best overall moves — that is what makes
-    // the top end steep (v212 item 13). Within the pool the pick is
+    // the top end steep (v213 item 2). Within the pool the pick is
     // spread over a wider slice than before, so the single best move
     // is picked far less often: the old reach let a ~1130 persona pick
     // the optimal move about half the time. The reach still tightens
@@ -436,7 +443,7 @@
     // first few are the best plays on the board.
     const topN = Math.max(0, Math.min(3, Math.floor((elo - 900) / 100)));
     const top = moves.slice(0, topN);
-    // Common-word bias (v212 item 13): personaCommonBias(elo) of
+    // Common-word bias (v213 item 2): personaCommonBias(elo) of
     // the time the pool is everyday words only — 85% up to 1300,
     // falling to 20% at 1500 and 0 at 2000, so a top persona
     // reaches the best overall moves instead of only the best
@@ -452,7 +459,7 @@
     pool.sort((a, b) => b.score - a.score);
     // Reach is rounded to three decimals so a floating-point hair above
     // a round number cannot push the pool depth up by a whole move.
-    // personaReach(elo): 0.80 at 800, 0.70 at 1200, 0.50 at 1300,
+    // personaReach(elo): 0.80 at 800, 0.65 at 1200, 0.35 at 1300,
     // 0.20 at 1400, 0.05 at 1500, 0.03 at 2000+ — the old formula
     // floored at 0.20 for Elo >= 1200, which is why 1200-2000 all
     // scored ~215 and a 1500 scored no more than a 1300.

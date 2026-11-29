@@ -129,7 +129,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 212;
+const APP_VERSION = 213;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -1983,9 +1983,20 @@ let homeTabsPreloaded = false;
 function preloadHomeTabs() {
   if (homeTabsPreloaded || !token || !me) return;
   homeTabsPreloaded = true;
-  // Sequential on purpose: loadServerFriends pulls the Global rows
-  // in first, so a parallel ensureGlobalRows would see the cache
-  // still empty and fetch /api/leaderboard twice.
+  // v213 (item 1): start the friends fetch at once, in parallel
+  // with the rest of the preload — it used to wait behind /api/me,
+  // the profile render, the photo decode and the leaderboard fetch,
+  // so a Friends tap in the first seconds saw a blank list for the
+  // whole chain. Shared (see loadServerFriends): the tab tap joins
+  // this in-flight fetch instead of starting a second one, and
+  // renders from the cache once it lands. Fire-and-forget here;
+  // run() awaits it below before warming the rank cache.
+  try { loadServerFriends(); } catch {}
+  // The friends fetch already pulls the Global rows in first, and
+  // the in-flight fetch is shared (see ensureGlobalRows), so a
+  // parallel ensureGlobalRows below joins the same fetch instead
+  // of fetching /api/leaderboard twice — the old "sequential on
+  // purpose" ordering is no longer needed.
   const run = async () => {
     // Warm the offline dictionary first (v112): it needs no network,
     // so it must not wait behind the /api/me call below — in airplane
@@ -2119,9 +2130,39 @@ function setRank(username, rank) { if (!username || typeof rank !== 'number') re
 // username, so switching accounts never shows the old account's
 // friends or requests.
 let serverFriends = null, serverFriendsLoadedFor = null, friendMigrationDone = false;
+// v213 (item 1): the in-flight friends fetch, shared by every caller
+// (same pattern as personasVersionCheckInFlight below). The boot
+// preload starts it, and a Friends-tab tap while it is running joins
+// it instead of starting a second fetch — the old code had no sharing,
+// so the tab tap paid the whole leaderboard + friends chain a second
+// time, which is the blank list Jeff saw for a few seconds. A forced
+// reload (after a mutation) must see post-mutation data, so it chains
+// AFTER the in-flight fetch instead of joining it.
+let serverFriendsPromise = null;
 async function loadServerFriends(force) {
   if (force) friendsStale = true;
   if (serverFriends && !force && serverFriendsLoadedFor === (me && me.username)) return serverFriends;
+  // A fetch already running: join it, unless this call is forced —
+  // then queue a fresh fetch behind it so the mutation is visible.
+  if (serverFriendsPromise) {
+    if (!force) return serverFriendsPromise;
+    const run = serverFriendsPromise.then(() => startFriendsFetch(), () => startFriendsFetch());
+    serverFriendsPromise = run;
+    return run;
+  }
+  return startFriendsFetch();
+}
+function startFriendsFetch() {
+  const p = fetchServerFriends();
+  serverFriendsPromise = p;
+  // Clear only if this fetch is still the current one: a forced
+  // reload chained behind it replaces the slot, and this finally
+  // must not clear the newer fetch.
+  p.then(() => { if (serverFriendsPromise === p) serverFriendsPromise = null; },
+         () => { if (serverFriendsPromise === p) serverFriendsPromise = null; });
+  return p;
+}
+async function fetchServerFriends() {
   await ensureGlobalRows();
   // One-time migration: requests made before v53 lived only in
   // this device's localStorage. Real-player ones move to the
@@ -2212,9 +2253,24 @@ function unrequestFriend(username) {
     localStorage.setItem('duello_friend_requests', JSON.stringify(v));
   } catch {}
 }
+// v213 (item 1): the in-flight leaderboard fetch, shared by every
+// caller (same pattern as personasVersionCheckInFlight). The boot
+// preload and the friends preload both need the rows, and without
+// sharing each started its own /api/leaderboard fetch — the old
+// comment in preloadHomeTabs ("sequential on purpose") existed
+// exactly because of that. The epoch guards the invalidation sites
+// (refreshLeaderboards, rewarmProfile, checkPersonasVersion): an
+// invalidation bumps it, so a fetch that started before it can
+// neither be joined nor overwrite the rows when it lands late —
+// the stale fetch retries against the fresh epoch instead.
+let globalRowsPromise = null, globalRowsPromiseEpoch = -1, globalRowsEpoch = 0;
 async function ensureGlobalRows() {
-  if (!globalRows) {
-    try { const d = await api('/api/leaderboard'); globalRows = d.users || []; globalRowsVersion = (d && typeof d.personasVersion === 'number') ? d.personasVersion : null; globalRowsFromCache = false; cacheGlobalRows(globalRows, globalRowsVersion); }
+  if (globalRows) return globalRows;
+  if (globalRowsPromise && globalRowsPromiseEpoch === globalRowsEpoch) return globalRowsPromise;
+  const epoch = globalRowsEpoch;
+  const p = (async () => {
+    let rows = null, version = null, fromCache = false;
+    try { const d = await api('/api/leaderboard'); rows = d.users || []; version = (d && typeof d.personasVersion === 'number') ? d.personasVersion : null; fromCache = false; cacheGlobalRows(rows, version); }
     catch (err) {
       deadSession(err);
       // Offline (v107): fall back to the last-known rows instead of
@@ -2223,14 +2279,25 @@ async function ensureGlobalRows() {
       // to (v176), so a later version check can tell they predate
       // a deploy even though they came from disk, not the network.
       const cached = loadCachedGlobalRows();
-      globalRows = (cached && cached.users) || []; globalRowsVersion = (cached && typeof cached.personasVersion === 'number') ? cached.personasVersion : null; globalRowsFromCache = !!cached;
+      rows = (cached && cached.users) || []; version = (cached && typeof cached.personasVersion === 'number') ? cached.personasVersion : null; fromCache = !!cached;
     }
+    // An invalidation landed while this fetch was in flight (a
+    // profile change, a roster-version change): these rows predate
+    // it, so retry against the fresh epoch instead of serving or
+    // storing them — the retry joins the fresh fetch the
+    // invalidation already started, or starts one.
+    if (epoch !== globalRowsEpoch) return ensureGlobalRows();
+    globalRows = rows; globalRowsVersion = version; globalRowsFromCache = fromCache;
     // Cache every row's Global Rank (v114): the leaderboard is the
     // one place the server hands out true ranks for everyone at
     // once, so this covers me and every friend on it, for offline.
     for (const u of globalRows) if (u && u.username && typeof u.rank === 'number') setRank(u.username, u.rank);
-  }
-  return globalRows;
+    return globalRows;
+  })();
+  globalRowsPromise = p; globalRowsPromiseEpoch = epoch;
+  p.then(() => { if (globalRowsPromise === p) globalRowsPromise = null; },
+         () => { if (globalRowsPromise === p) globalRowsPromise = null; });
+  return p;
 }
 // v176: the roster-version check. ensureGlobalRows only fetches
 // when globalRows is null, so rows cached before a deploy keep
@@ -2262,7 +2329,7 @@ async function checkPersonasVersion() {
       // persisted cache that recorded no version): refetch once so
       // the stored version is real instead of adopting the served
       // one over rows that may predate it.
-      globalRows = null; globalRowsVersion = null; friendsStale = true;
+      globalRows = null; globalRowsVersion = null; globalRowsEpoch++; friendsStale = true;
       try { await ensureGlobalRows(); } catch {}
       if (!$('friendsScreen').classList.contains('hidden')) { try { await renderFriendsUI(); } catch {} }
       return true;
@@ -2272,7 +2339,7 @@ async function checkPersonasVersion() {
       // refetch. The check above already succeeded, so we are
       // online; a failed refetch falls back to the persisted
       // cache inside ensureGlobalRows, never to a blank board.
-      globalRows = null; globalRowsVersion = null; friendsStale = true;
+      globalRows = null; globalRowsVersion = null; globalRowsEpoch++; friendsStale = true;
       try { await ensureGlobalRows(); } catch {}
       if (!$('friendsScreen').classList.contains('hidden')) { try { await renderFriendsUI(); } catch {} }
       return true;
@@ -7125,7 +7192,7 @@ async function refreshLeaderboards() {
   // profile would never re-warm. Caught by the v149 harness (W1b).
   let d = null;
   try { d = await api('/api/me'); me = d.user; persistMe(); } catch (err) { deadSession(err); return; }
-  globalRows = null; globalRowsVersion = null;
+  globalRows = null; globalRowsVersion = null; globalRowsEpoch++;
   // v149: re-warm the profile with the fresh payload. The invalidation
   // above used to leave the next Profile tap blanking the screen and
   // waiting on a fresh /api/me fetch — the tab looked like it never
@@ -7830,7 +7897,7 @@ function rewarmProfile() {
   // already shows the new name. When the lists were never rendered
   // this session there is nothing to re-render; the invalidation
   // alone makes the next visit fetch fresh.
-  try { globalRows = null; globalRowsVersion = null; friendsStale = true; } catch {}
+  try { globalRows = null; globalRowsVersion = null; globalRowsEpoch++; friendsStale = true; } catch {}
   try { if (friendsRenderedScope !== null) renderFriendsUI().catch(() => {}); } catch {}
 }
 // v205: light profile refresh after a live online game ends (see the

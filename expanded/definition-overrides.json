@@ -9412,10 +9412,10 @@
     "src": "dictapi-fetch"
   },
   "HYPHEN": {
-    "def": "The symbol \"\u2010\".",
+    "def": "a short dash joining words",
     "pos": "noun",
-    "reason": "refetch",
-    "src": "dictapi-fetch"
+    "reason": "v212-trailing-punct",
+    "src": "manual"
   },
   "HYPOCRITE": {
     "def": "Someone who practices hypocrisy, who pretends to hold beliefs.",
@@ -13094,10 +13094,10 @@
     "src": "manual"
   },
   "OZONIDE": {
-    "def": "The univalent anion, O3-.",
+    "def": "the univalent anion, o3",
     "pos": "noun",
-    "reason": "refetch",
-    "src": "dictapi-fetch"
+    "reason": "v212-trailing-punct",
+    "src": "manual"
   },
   "PACA": {
     "def": "A large rodent.",
@@ -20142,10 +20142,10 @@
     "src": "dictapi-fetch"
   },
   "WHOA": {
-    "def": "To attempt to slow by crying \"whoa\".",
+    "def": "to attempt to slow by crying whoa",
     "pos": "verb",
-    "reason": "refetch",
-    "src": "dictapi-fetch"
+    "reason": "v212-trailing-punct",
+    "src": "manual"
   },
   "WHOLESALER": {
     "def": "A person or company that buys merchandise from manufacturers, importers.",
@@ -20632,5 +20632,929 @@
     "pos": "noun",
     "reason": "latin",
     "src": "latin-strip"
+  },
+  "DUELLO": {
+    "pos": "noun",
+    "def": "\ud83e\udd3a"
+  },
+  "DUELLOS": {
+    "pos": "noun",
+    "def": "\ud83e\udd3a"
+  },
+  "FINE": {
+    "pos": "adjective",
+    "def": "excellent"
+  },
+  "ANATOMIST": {
+    "pos": "noun",
+    "def": "an expert in anatomy"
+  },
+  "GEOLOGIST": {
+    "pos": "noun",
+    "def": "a specialist in geology"
+  },
+  "PHYSICIST": {
+    "pos": "noun",
+    "def": "a scientist trained in physics"
+  },
+  "AAH": {
+    "def": "express admiration and pleasure by uttering ooh or aah",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "AAHED": {
+    "def": "express admiration and pleasure by uttering ooh or aah",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "AAHING": {
+    "def": "express admiration and pleasure by uttering ooh or aah",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "AAHS": {
+    "def": "express admiration and pleasure by uttering ooh or aah",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ALKOXY": {
+    "def": "any univalent radical r-o",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ALTHO": {
+    "def": "although",
+    "pos": "",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "AMEN": {
+    "def": "an instance of saying amen",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "AMENS": {
+    "def": "an instance of saying amen",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "APHAERESES": {
+    "def": "omission at the beginning of a word as in coon for raccoon or till for until",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "APHAERESIS": {
+    "def": "omission at the beginning of a word as in coon for raccoon or till for until",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "APHERESES": {
+    "def": "omission at the beginning of a word as in coon for raccoon or till for until",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "APHERESIS": {
+    "def": "omission at the beginning of a word as in coon for raccoon or till for until",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "APHESES": {
+    "def": "the gradual disappearance of an initial vowel or syllable as in squire for esquire",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "APHESIS": {
+    "def": "the gradual disappearance of an initial vowel or syllable as in squire for esquire",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "AR": {
+    "def": "the letter r",
+    "pos": "",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ARS": {
+    "def": "the letter r",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "BURTHEN": {
+    "def": "a variant of burden",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "BURTHENED": {
+    "def": "a variant of burden",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "BURTHENING": {
+    "def": "a variant of burden",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "BURTHENS": {
+    "def": "a variant of burden",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "BUTS": {
+    "def": "an instance or example of using the word but",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "COLON": {
+    "def": "the punctuation mark",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "COLONES": {
+    "def": "the punctuation mark",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "COLONS": {
+    "def": "the punctuation mark",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "CRITTER": {
+    "def": "a regional term for creature",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "CRITTERS": {
+    "def": "a regional term for creature",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "CURVEBALL": {
+    "def": "a forespin pitch thrown by rotating the index and middle fingers down and resulting in motion down curve",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "CURVEBALLS": {
+    "def": "a forespin pitch thrown by rotating the index and middle fingers down and resulting in motion down curve",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "CYME": {
+    "def": "a head",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "CYMES": {
+    "def": "a head",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "DINGDONG": {
+    "def": "go ding dong",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "DINGDONGED": {
+    "def": "go ding dong",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "DINGDONGS": {
+    "def": "go ding dong",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "EF": {
+    "def": "the letter f",
+    "pos": "",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "EFS": {
+    "def": "the letter f",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "EM": {
+    "def": "the letter m",
+    "pos": "",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "EN": {
+    "def": "the letter n",
+    "pos": "",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ENAMINE": {
+    "def": "an amine containing the double bond linkage -c=c-n",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ENAMINES": {
+    "def": "an amine containing the double bond linkage -c=c-n",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ES": {
+    "def": "the letter s",
+    "pos": "",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ESSES": {
+    "def": "the letter s",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ETHINYL": {
+    "def": "the univalent radical hc\u2261c",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ETHINYLS": {
+    "def": "the univalent radical hc\u2261c",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ETHOXIES": {
+    "def": "the univalent radical ch\u2083ch\u2082o",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ETHOXY": {
+    "def": "the univalent radical ch\u2083ch\u2082o",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ETHOXYL": {
+    "def": "the radical ch\u2083-ch\u2082-o",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ETHOXYLS": {
+    "def": "the radical ch\u2083-ch\u2082-o",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ETHYNYL": {
+    "def": "the univalent radical hc\u2261c",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ETHYNYLS": {
+    "def": "the univalent radical hc\u2261c",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "EX": {
+    "def": "the letter x",
+    "pos": "",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "EXES": {
+    "def": "the letter x",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "GIBSON": {
+    "def": "united states illustrator remembered for his creation of the gibson girl",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "GIBSONS": {
+    "def": "united states illustrator remembered for his creation of the gibson girl",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "GONFANON": {
+    "def": "a banner with three tails",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "GUARDSMAN": {
+    "def": "a soldier who is a member of a unit called the guard or guards",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "GUARDSMEN": {
+    "def": "a soldier who is a member of a unit called the guard or guards",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "HEMS": {
+    "def": "an utterance or sound of the voice like hem",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "HI": {
+    "def": "the word hi",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "HOLLA": {
+    "def": "to cry hollo",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "HOLLAED": {
+    "def": "to cry hollo",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "HOLLAING": {
+    "def": "to cry hollo",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "HOLLAS": {
+    "def": "to cry hollo",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "HYPHENED": {
+    "def": "joined with a hyphen",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "HYPHENIC": {
+    "def": "relating to a hyphen",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "HYPHENING": {
+    "def": "joining with a hyphen",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "HYPHENLESS": {
+    "def": "without a hyphen",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "HYPHENS": {
+    "def": "short dashes joining words",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "IS": {
+    "def": "form of to be",
+    "pos": "",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ISOPROPYL": {
+    "def": "the univalent organic radical \u2082ch",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ISOPROPYLS": {
+    "def": "the univalent organic radical \u2082ch",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "LALLATION": {
+    "def": "defective articulation of the l phoneme or the phoneme r is pronounced as l",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "LALLATIONS": {
+    "def": "defective articulation of the l phoneme or the phoneme r is pronounced as l",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "MEG": {
+    "def": "any unit having the si prefix mega",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "MEGS": {
+    "def": "any unit having the si prefix mega",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "METHOXY": {
+    "def": "the univalent radical ch\u2083-o",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "METHYL": {
+    "def": "the univalent radical ch3",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "METHYLAL": {
+    "def": "the univalent radical ch3",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "METHYLALS": {
+    "def": "the univalent radical ch3",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "METHYLIC": {
+    "def": "the univalent radical ch3",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "METHYLS": {
+    "def": "the univalent radical ch3",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "MUTTONFISH": {
+    "def": "similar to and often marketed as red snapper",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "OOTS": {
+    "def": "a once-only technical system",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "OYEZ": {
+    "def": "a cry of oyez",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "OZONIDES": {
+    "def": "the univalent anion, o3",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PEARLIER": {
+    "def": "informal terms for a human tooth",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PEARLIES": {
+    "def": "informal terms for a human tooth",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PEARLIEST": {
+    "def": "informal terms for a human tooth",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PEARLY": {
+    "def": "informal terms for a human tooth",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PEROXY": {
+    "def": "the divalent radical -o-o",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PHENOXY": {
+    "def": "the univalent radical c\u2086h\u2085o",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PHIS": {
+    "def": "\u03c6, the 21st letter of the euclidean and modern greek alphabet, usually romanized as ph",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PIX": {
+    "def": "plural form of pic in the sense of picture",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PIXES": {
+    "def": "plural form of pic in the sense of picture",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PORTLIER": {
+    "def": "euphemisms for fat",
+    "pos": "adjective",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PORTLIEST": {
+    "def": "euphemisms for fat",
+    "pos": "adjective",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PORTLY": {
+    "def": "euphemisms for fat",
+    "pos": "adjective",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PROPYL": {
+    "def": "the monovalent organic group c3h7",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PROPYLIC": {
+    "def": "the monovalent organic group c3h7",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PROPYLS": {
+    "def": "the monovalent organic group c3h7",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SEMICOLON": {
+    "def": "a punctuation mark for separating clauses",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SEMICOLONS": {
+    "def": "punctuation marks for separating clauses",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SHOO": {
+    "def": "drive away by crying shoo",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SHOOED": {
+    "def": "drive away by crying shoo",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SHOOING": {
+    "def": "drive away by crying shoo",
+    "pos": "verb",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SULFONYL": {
+    "def": "the bivalent radical or functional group -so\u2082",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SULFONYLS": {
+    "def": "the bivalent radical or functional group -so\u2082",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SUPEROXIDE": {
+    "def": "a metallic oxide containing the univalent anion o2",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "VARSITIES": {
+    "def": "a british abbreviation of university",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "VARSITY": {
+    "def": "a british abbreviation of university",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ASTERISK": {
+    "def": "a star-shaped mark",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ASTERISKS": {
+    "def": "star-shaped marks",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "BACKSLASH": {
+    "def": "a backward slash mark",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "BISULFATE": {
+    "def": "the univalent anion hso\u2084",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "BISULFATES": {
+    "def": "the univalent anion hso\u2084",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "BISULFIDE": {
+    "def": "the anion hs",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "BISULFIDES": {
+    "def": "the anion hs",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "CARBACHOL": {
+    "def": "a synthetic parasympathomimetic drug c\u2086h\u2081\u2085n\u2082o\u2082",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "CARBACHOLS": {
+    "def": "a synthetic parasympathomimetic drug c\u2086h\u2081\u2085n\u2082o\u2082",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "CARBANION": {
+    "def": "any organic anion of general formula r\u2083c",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "CARBANIONS": {
+    "def": "any organic anion of general formula r\u2083c",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "DASH": {
+    "def": "a short line used as punctuation",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "DASHER": {
+    "def": "a short line used as punctuation",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "DASHERS": {
+    "def": "a short line used as punctuation",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "DASHES": {
+    "def": "a short line used as punctuation",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "DEL": {
+    "def": "a mathematical symbol",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "DELS": {
+    "def": "a mathematical symbol",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "INTERABANG": {
+    "def": "a nonstandard punctuation mark",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ISOMETRICS": {
+    "def": "muscle-building exercises against resistance without movement",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "KAOLIANG": {
+    "def": "sorghums of china and manchuria having small white or brown grains and dry pithy stalks",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "KAOLIANGS": {
+    "def": "sorghums of china and manchuria having small white or brown grains and dry pithy stalks",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "KOPPA": {
+    "def": "an ancient greek letter representing k",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "KOPPAS": {
+    "def": "an ancient greek letter representing k",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "PIROZHOK": {
+    "def": "singular of pirozhki",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SAN": {
+    "def": "an ancient greek letter representing s",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SANED": {
+    "def": "an ancient greek letter representing s",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SANES": {
+    "def": "an ancient greek letter representing s",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SANING": {
+    "def": "an ancient greek letter representing s",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SHARP": {
+    "def": "a musical symbol",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SHARPED": {
+    "def": "a musical symbol",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SHARPEST": {
+    "def": "a musical symbol",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SHARPING": {
+    "def": "a musical symbol",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SHARPS": {
+    "def": "a musical symbol",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SULFURYL": {
+    "def": "the divalent radical and functional group so\u2082",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SULFURYLS": {
+    "def": "the divalent radical and functional group so\u2082",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "SYN": {
+    "def": "having a torsion angle under 90 degrees",
+    "pos": "adjective",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "TILDE": {
+    "def": "a wavy mark over a letter",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "TILDES": {
+    "def": "wavy marks over letters",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "VINYL": {
+    "def": "the univalent radical ch2=ch",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "VINYLIC": {
+    "def": "the univalent radical ch2=ch",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "VINYLS": {
+    "def": "the univalent radical ch2=ch",
+    "pos": "noun",
+    "reason": "v212-trailing-punct",
+    "src": "manual"
   }
 }

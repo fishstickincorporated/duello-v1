@@ -129,7 +129,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 213;
+const APP_VERSION = 214;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -395,6 +395,11 @@ function puzzleLockTimer() {
   const pill = $('puzzleTimerPill'); if (pill) pill.classList.add('hidden');
   const fin = $('puzzleFinalScore');
   if (fin) { fin.textContent = st.lockedPct + '%'; fin.classList.remove('hidden'); }
+  // v214: the final-score row (score + Share beside it) is the
+  // layout unit that swaps with the pill — it un-hides with the
+  // score, so the row and the score never disagree.
+  const finRow = $('puzzleFinalRow');
+  if (finRow) finRow.classList.remove('hidden');
   // v198: "Final score." sits under the finalized score (grey,
   // small, centered) — only once the score is final, never while
   // the timed pill is showing. v200: the label keeps its space
@@ -577,7 +582,10 @@ function renderPuzzleBoard() {
     const prem = st.puzzle.premiums[`${r},${c}`];
     const fixed = st.board[r][c];
     const placed = placedByCell[r + ',' + c];
-    cell.className = 'cell' + (prem ? ' ' + prem : '') + (fixed ? ' fixed-tile' : '');
+    // v214: a Hinted cell carries the gold outline (the optimal
+    // word's cells, from st.hintCells) — it survives re-renders
+    // because the set lives in state, like the placed tiles.
+    cell.className = 'cell' + (prem ? ' ' + prem : '') + (fixed ? ' fixed-tile' : '') + (st.hintCells && st.hintCells.has(r + ',' + c) ? ' hint' : '');
     cell.dataset.r = r; cell.dataset.c = c;
     cell.textContent = fixed ? '' : (prem || '');
     if (fixed) { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = tileSVG(fixed); cell.appendChild(t); }
@@ -618,7 +626,9 @@ function renderPuzzleBoard() {
   // the timed window is over or the optimal word has landed (today's
   // puzzle only; a past puzzle never shows Share). There is no Replay
   // and no solved screen any more: the board stays playable after a
-  // word, and Share is solid blue (.share-ready) whenever it shows.
+  // word. v214: Share moved beside the final score (grey with a blue
+  // border, never solid blue), and Hint took its place as the 4th
+  // bottom button, under exactly the same done condition as Share.
   // v154: the controls row itself must be visible — a finished real
   // game used to hide it (renderGame toggled the first .controls in
   // the document, which was this row), so reopening a solved puzzle
@@ -641,15 +651,21 @@ function renderPuzzleBoard() {
   // v195: Share exists ONLY on today's puzzle, and only once the
   // timed window is over or the optimal word has landed. Before
   // that the row is exactly Exit, Recall, Shuffle — no placeholder,
-  // no greyed Share.
+  // no greyed Share. v214: Share is grey with a blue border now
+  // (beside the final score), so the solid-blue .share-ready
+  // toggle is gone; Hint takes Share's old 4th-button spot under
+  // exactly the same done condition, so the bottom row is Exit,
+  // Recall, Shuffle, Hint once the puzzle is done.
   const hitOptimal = st.lastScore != null && st.lastScore >= st.puzzle.optimalScore;
   const shareVisible = st.isToday && (st.timerDone || hitOptimal);
-  if (share) { share.classList.toggle('hidden', !shareVisible); share.disabled = !shareVisible; share.classList.toggle('share-ready', shareVisible); }
+  if (share) { share.classList.toggle('hidden', !shareVisible); share.disabled = !shareVisible; }
+  const hint = $('puzzleBoardHintBtn');
+  if (hint) { hint.classList.toggle('hidden', !shareVisible); hint.disabled = !shareVisible; hint.textContent = st.hintStage === 'hinted' ? 'Reveal' : st.hintStage === 'revealed' ? 'Hide' : 'Hint'; }
   // v195: the timer pill (today, window running) vs the locked score
   // (today, window over — or a past puzzle, whose window is long
   // over). The pill shows the live clock + the best % so far; the
   // final score is the posted % centered at the top.
-  const pill = $('puzzleTimerPill'), fin = $('puzzleFinalScore');
+  const pill = $('puzzleTimerPill'), fin = $('puzzleFinalScore'), finRow = $('puzzleFinalRow');
   // v198: the "Final score." label rides with the final score —
   // shown exactly when the score is, hidden exactly when it is.
   // v200: hidden means label-hidden (visibility, space reserved),
@@ -658,11 +674,13 @@ function renderPuzzleBoard() {
   if (st.isToday && !st.timerDone) {
     if (pill) pill.classList.remove('hidden');
     if (fin) fin.classList.add('hidden');
+    if (finRow) finRow.classList.add('hidden');
     if (finLabel) finLabel.classList.add('label-hidden');
     puzzleUpdateTimerPill();
   } else {
     if (pill) pill.classList.add('hidden');
     if (fin) { fin.textContent = puzzlePostedPct(st) + '%'; fin.classList.remove('hidden'); }
+    if (finRow) finRow.classList.remove('hidden');
     if (finLabel) finLabel.classList.remove('label-hidden');
   }
   // v196: the puzzle board uses the shared .board sizing, exactly
@@ -1303,6 +1321,91 @@ function puzzleBoardRecall() {
   const st = puzzleBoardState; if (!st) return;
   for (const p of st.placed) st.rack[p.rackIndex].used = false;
   st.placed = []; st.selected = null; st.msg = '';
+  // v214: recalling clears any Hint/Reveal review state — the
+  // highlight goes away and the button reads Hint again, so a
+  // Recall after Reveal leaves a clean board.
+  st.hintStage = null; st.hintCells = null;
+  renderPuzzleBoard();
+  puzzleLiveValidate();
+}
+// v214 (Jeff, Nov 30, 2026): Hint / Reveal — post-game review aids
+// for seeing the day's optimal solution. They appear only once the
+// puzzle is done, under exactly the same condition as Share, so the
+// final % is already locked and neither can move the score.
+// The optimal comes from the real solver (solveMovesLocal, the same
+// findMoves the Daily Puzzle generator uses): the board's fixed
+// tiles + the day's original rack, premiums attached, isFirst=false
+// (the puzzle validates plays the same way). The recorded
+// optimalScore/optimalWord are authoritative — the move whose score
+// and main word match them is the 100% solution; the top move is
+// the fallback if the solver ever disagrees with the file. Measured
+// on the real dictionary: ~0.2-0.9s per puzzle, cached per open, so
+// the first Hint tap thinks briefly and later taps are instant.
+function puzzleOptimalMove(st) {
+  if (!st || !localEngine) return null;
+  if (st.optimalMove) return st.optimalMove;
+  const board = st.board;
+  board.__premiums = st.puzzle.premiums;
+  let moves = [];
+  try { moves = solveMovesLocal(board, st.puzzle.rack, false, true) || []; } catch { moves = []; }
+  let best = null;
+  for (const m of moves) { if (m && m.score === st.puzzle.optimalScore && m.mainWord === st.puzzle.optimalWord) { best = m; break; } }
+  if (!best) best = moves[0] || null;
+  if (best) st.optimalMove = best;
+  return best;
+}
+// v214: Hint highlights the optimal word's cells (the move's
+// highlightCells — the full main-word span), and the button becomes
+// Reveal. Reveal recalls whatever is on the board, resets the rack
+// to the day's original letters, and places the optimal tiles as
+// ordinary placed tiles — Recall pulls them back, Shuffle reorders
+// around them, and the live validation scores the word exactly as
+// if the player had placed it (the locked % never moves: a locked
+// play never touches the best score). After Reveal the button reads
+// Hide, which recalls the tiles and returns to Hint.
+function puzzleBoardHint() {
+  const st = puzzleBoardState; if (!st) return;
+  // Belt-and-braces: the button is hidden until the puzzle is done,
+  // so a tap before then is a no-op, like Share's guard.
+  const hitOptimal = st.lastScore != null && st.lastScore >= st.puzzle.optimalScore;
+  if (!st.isToday || (!st.timerDone && !hitOptimal)) return;
+  if (st.hintStage === 'revealed') {
+    puzzleBoardRecall();
+    return;
+  }
+  const mv = puzzleOptimalMove(st);
+  if (!mv) return;
+  if (st.hintStage !== 'hinted') {
+    st.hintCells = new Set((mv.highlightCells || mv.mainCells || []).map(([r, c]) => r + ',' + c));
+    st.hintStage = 'hinted';
+    renderPuzzleBoard();
+    return;
+  }
+  // Reveal: match the optimal tiles onto the day's original rack
+  // FIRST (no state touched until the whole move fits — the same
+  // match-then-apply as puzzleRestoreBestMove), then recall the
+  // board, reset the rack to the day's original letters, and place
+  // the optimal tiles as ordinary placed tiles. findMoves
+  // guarantees the letters are a rack subset, so the match cannot
+  // fail — the guard is belt-and-braces, and a failure leaves the
+  // board exactly as it was.
+  const freshRack = st.puzzle.rack.map(ch => ({ ch, used: false }));
+  const taken = new Set();
+  const placed = [];
+  for (const pl of mv.placements) {
+    const idx = freshRack.findIndex((t, i) => !taken.has(i) && !t.used && t.ch === pl.letter);
+    if (idx === -1) return;
+    taken.add(idx);
+    placed.push({ row: pl.row, col: pl.col, letter: pl.letter, rackIndex: idx });
+  }
+  for (const p of st.placed) st.rack[p.rackIndex].used = false;
+  st.placed = [];
+  st.rack = freshRack;
+  st.selected = null; st.msg = '';
+  st.hintCells = null;
+  for (const p of placed) st.rack[p.rackIndex].used = true;
+  st.placed = placed;
+  st.hintStage = 'revealed';
   renderPuzzleBoard();
   puzzleLiveValidate();
 }
@@ -1421,6 +1524,10 @@ async function openDailyPuzzle(dateKey) {
     placed: [], selected: null, played, msg: '',
     lastPct: null, lastScore: null, bubble: null,
     bestScore: null, isToday, timerDone: !isToday, lockedPct: null,
+    // v214: Hint/Reveal review state — hintStage null | 'hinted' |
+    // 'revealed', hintCells the highlighted optimal cells (a Set of
+    // "r,c"), optimalMove the solver's optimal move, cached per open.
+    hintStage: null, hintCells: null, optimalMove: null,
   };
   // v195: today's puzzle runs the 2-minute timed window from its
   // first open (wall-clock — the start is persisted, so leaving or
@@ -3392,6 +3499,7 @@ $('puzzleBoardExitBtn').onclick = closeDailyPuzzle;
 $('puzzleBoardRecallBtn').onclick = puzzleBoardRecall;
 $('puzzleBoardShuffleBtn').onclick = puzzleBoardShuffle;
 $('puzzleBoardShareBtn').onclick = puzzleBoardShare;
+$('puzzleBoardHintBtn').onclick = puzzleBoardHint;
 // v148: the rack has no delegated click any more — rack-tile taps
 // select via the pointerup handler in enablePuzzleRackDrag, and a
 // delegated click would double-toggle after it.

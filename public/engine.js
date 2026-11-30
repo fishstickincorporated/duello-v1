@@ -150,17 +150,19 @@
   // v212 item 13 (Jeff, Nov 28, 2026) — Elo-to-score calibration.
   // The v211 curve plateaued at 1200 (bad 24 / avg 50 / good 26 flat
   // to 2000), so 1200–2000 all averaged ~215–220 and a 1500 persona
-  // scored no more than a 1300. Jeff's anchors: a 1300 persona /
-  // Doppelganger averages ~210 pts/game (v213 item 2, Nov 29, 2026;
-  // was ~200 in v212), a 1500 averages MUCH more
-  // (at least +50, so >=250), and a ~185-average player sits just
-  // under 1300 (his 1256). The curve is now steep and monotonic:
-  // the low end drops (so 1300 can sit at ~210 without inverting
+  // scored no more than a 1300. Jeff's anchors (v214, Nov 30, 2026):
+  // a 1300 persona / Doppelganger averages ~230 pts/game (was ~210
+  // in v213), a 1500 averages MUCH more — as much as the ~268
+  // optimal-play ceiling allows, so ~260 (gap ~30, not the v213
+  // +50, which the ceiling makes impossible now that 1300 sits at
+  // 230), and a ~185-average player sits just under 1300 (his 1256). The curve is now steep and monotonic:
+  // the low end drops (so 1300 can sit at ~230 without inverting
   // 1200) and the top end climbs hard to 1500/2000. Measured in v212
   // (persona-vs-persona, N=100, mean own-score): 1200 ~190,
   // 1300 ~200, 1400 ~225, 1500 ~250+; v213 re-measured 1300 ~211,
-  // 1400 ~232, 1500 ~257 — see the v213 item 2 block above
-  // personaReach and calibrate-elo.js.
+  // 1400 ~232, 1500 ~257; v214 re-measured 1300 ~229, 1400 ~239,
+  // 1500 ~260 — see the v214 item 1 block above personaReach and
+  // calibrate-elo.js.
   // Round 2 (v212 item 13): the persona picker steepened (reach /
   // common-bias), so the Dopp must steepen to match it head-to-head.
   // Measured h2h gaps (N=30, dopp-persona): +21 at 1188, +30 at
@@ -381,27 +383,38 @@
     'YET', 'YIELD', 'YOURS', 'YOURSELF', 'YOUTH', 'ZERO', 'ZONE',
   ]);
 
-  // v213 item 2 (Nov 29, 2026): Elo-to-score recalibration.
-  // A persona at Elo E must average ~210 at 1300 (Jeff's stated
-  // recent average), ~230 at 1400 and ~255 at 1500 (measured,
-  // persona-vs-persona sims — see calibrate-elo.js, reach-probe.js,
-  // bias-probe.js). Two levers, both interpolated from anchors the
-  // same way botSkillRates is: REACH — the fraction of the
-  // (score-sorted) pool the persona picks from; COMMON BIAS — how
-  // often the pool is everyday words only. Reach alone cannot reach
-  // 250: even the best everyday word caps ~235, so the top end must
-  // also open the pool to the best overall moves (bias falls to 0.20
-  // at 1500, 0 at 2000). v212 had 1300 reach .50 -> 202.2 (N=100);
-  // the reach probe showed 0.40-0.50 flat (~203-205) and 0.30 ->
-  // ~214, so v213 tightened the 1300 reach anchor to .35.
-  // Measured (N=100 games each, v213): 800 -> 183.1, 1000 -> 195.3,
-  // 1200 -> 196.6, 1300 reach .35 / bias .85 -> 210.8, 1400 reach
-  // .20 / bias .60 -> 231.7, 1500 reach .05 / bias .20 -> 256.9,
-  // 2000 -> 268.0. The low end is compressed by the game's score
+  // v214 item 1 (Nov 30, 2026): Elo-to-score recalibration.
+  // Jeff is holding ~1430 averaging ~230 and wants a 1300 persona
+  // to average ~230, so his Elo settles to ~1300 naturally. The
+  // v214 sweep (N=40 per combo) showed reach alone cannot get
+  // there: at bias 0.85, reach 0.35 -> 205, 0.25 -> 214, 0.20 ->
+  // 214, 0.15 -> 214, 0.10 -> 221 — the common-only pool caps the
+  // best everyday word near ~235, so tightening reach saturates.
+  // The bias lever is what opens the top end: at reach 0.20, bias
+  // 0.85 -> 214 but bias 0.60 -> 226; at reach 0.25, bias 0.60 ->
+  // 222 and bias 0.70 -> 224. So 1300 moves on BOTH levers
+  // (reach 0.35 -> 0.15, bias 0.85 -> 0.60), 1400 moves to
+  // (reach 0.10, bias 0.50) and 1500 to (reach 0.03, bias 0.20),
+  // keeping the ladder steep: 1300 ~229, 1400 ~239, 1500 ~260
+  // (N=100, calibrate-elo.js). The top compresses toward the
+  // ~268 optimal-play ceiling — the 1300->1500 gap is ~30, not
+  // the v213 ~47 — that is the game's ceiling, not a tuning
+  // choice. Bias stays 0.85 flat through 1200 (new [1200, 0.85]
+  // anchor) so 800/1000/1200 are untouched (~183/195/197).
+  // Measured (N=100 games each, v214): 800 -> 182.4, 1000 -> 197.6,
+  // 1200 -> 197.0, 1300 reach .15 / bias .60 -> 228.8, 1400 reach
+  // .10 / bias .50 -> 239.1, 1500 reach .03 / bias .20 -> 260.0,
+  // 2000 -> 260.7. The low end is compressed by the game's score
+  // floor (a random common word is ~185), so 800/1000/1200 sit
+  // ~182/198/197 — monotonic within noise (1200 is 0.6 below 1000,
+  // se 2.7; v213 was equally flat there). The top is flat too:
+  // 1500 and 2000 both sit ~260 — the picker is already at the
+  // ~268 optimal-play ceiling, so nothing above 1500 can score
+  // materially more. The 1300->1500 gap is 31.2 (v213: ~46).
   // floor (a random common word is ~185), so 800/1000/1200 sit
   // ~183/195/197 — monotonic, just tightly spaced.
   function personaReach(elo) {
-    const anchors = [[0, 1.00], [800, 0.80], [1000, 0.80], [1200, 0.65], [1300, 0.35], [1400, 0.20], [1500, 0.05], [2000, 0.03], [3000, 0.03]];
+    const anchors = [[0, 1.00], [800, 0.80], [1000, 0.80], [1200, 0.65], [1300, 0.15], [1400, 0.10], [1500, 0.03], [2000, 0.03], [3000, 0.03]];
     const e = Math.max(0, Math.min(3000, elo));
     for (let i = 0; i < anchors.length - 1; i++) {
       const [e0, r0] = anchors[i]; const [e1, r1] = anchors[i + 1];
@@ -410,7 +423,7 @@
     return 0.03;
   }
   function personaCommonBias(elo) {
-    const anchors = [[0, 0.85], [1300, 0.85], [1400, 0.60], [1500, 0.20], [2000, 0.00], [3000, 0.00]];
+    const anchors = [[0, 0.85], [1200, 0.85], [1300, 0.60], [1400, 0.50], [1500, 0.20], [2000, 0.00], [3000, 0.00]];
     const e = Math.max(0, Math.min(3000, elo));
     for (let i = 0; i < anchors.length - 1; i++) {
       const [e0, b0] = anchors[i]; const [e1, b1] = anchors[i + 1];
@@ -459,10 +472,11 @@
     pool.sort((a, b) => b.score - a.score);
     // Reach is rounded to three decimals so a floating-point hair above
     // a round number cannot push the pool depth up by a whole move.
-    // personaReach(elo): 0.80 at 800, 0.65 at 1200, 0.35 at 1300,
-    // 0.20 at 1400, 0.05 at 1500, 0.03 at 2000+ — the old formula
-    // floored at 0.20 for Elo >= 1200, which is why 1200-2000 all
-    // scored ~215 and a 1500 scored no more than a 1300.
+    // personaReach(elo): 0.80 at 800, 0.65 at 1200, 0.15 at 1300,
+    // 0.10 at 1400, 0.03 at 1500+ — the v213 values were 0.35 at
+    // 1300, 0.20 at 1400, 0.05 at 1500; the pre-v212 formula floored
+    // at 0.20 for Elo >= 1200, which is why 1200-2000 all scored
+    // ~215 and a 1500 scored no more than a 1300.
     const reach = Math.round(personaReach(elo) * 1000) / 1000;
     const k = Math.max(1, Math.ceil(pool.length * reach));
     return pool[Math.floor(Math.random() * Math.min(k, pool.length))];

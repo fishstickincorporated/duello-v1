@@ -270,11 +270,11 @@ present again; a flex-shared cell previously squeezed them to half width. */
 .controls button.armed-red{background:#ff1303;color:#fff;border-color:transparent}
 .controls button .penalty{display:block;font-size:11px;line-height:1.2;font-weight:700}
 .controls button:disabled{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
-/* v191: the Daily Puzzle Share button is solid Duello blue once a
-   valid word has been made (same treatment as the game's valid
-   Play button: #03eaff fill, dark text); before that it is the
-   grey disabled button above. */
-.controls button.share-ready{background:#03eaff;color:#1a1d24;border-color:#03eaff}
+/* v191: the Daily Puzzle Share button used to go solid Duello blue
+   once a valid word had been made (.share-ready). v214 (Jeff, Nov
+   30, 2026) moved Share beside the final score, grey with a blue
+   border like the other buttons — the solid-blue treatment is gone,
+   and so is the rule. */
 #endButtons #mainMenuBtn,#endButtons #gameStatsBtn,.stat-window #statMainMenu{background:#3a3f4b;color:#e8ecf1}
 #endButtons #playAgainBtn,.stat-window #statPlayAgain{background:#03eaff;color:#1a1d24}
 #playBtn.play-valid{background:#03eaff;color:#1a1d24;border-color:#03eaff}
@@ -1042,6 +1042,25 @@ squares are the premium colours, spread out across the whole screen. */
    strength bar's 12px top margin is the breathing room. */
 .puzzle-final-score-label{text-align:center;font-size:13px;color:#b3b2b1;line-height:1;margin:0 auto}
 .puzzle-final-score-label.label-hidden{visibility:hidden}
+/* v214 (Jeff, Nov 30, 2026): Share sits beside the final score % —
+   vertically centered with it, right-justified with the board's
+   right edge. The row is the layout unit that swaps with the timer
+   pill: it carries no margin or padding of its own, so the score's
+   own margin/padding rules (which collapse through the row) still
+   fix its height at 48px and the swap stays jump-free. Share is the
+   size of one controls button — (100% - 18px)/4 wide (the row is
+   the same width as the controls row, 4 buttons + 3×6px gaps),
+   46px tall — grey with the Duello-blue border like the others,
+   never solid blue; disabled is the plain grey disabled button. */
+.puzzle-final-row{position:relative}
+#puzzleBoardShareBtn{position:absolute;right:0;top:50%;transform:translateY(-50%);width:calc((100% - 18px) / 4);height:46px;padding:4px;background:#3a3f4b;color:#e8ecf1;border:2px solid #03eaff;border-radius:14px;font-size:14px;font-weight:700;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
+#puzzleBoardShareBtn:disabled{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
+body.duo .puzzle-final-row #puzzleBoardShareBtn{width:calc((100% - calc(var(--ps) * 18)) / 4);height:calc(var(--ps) * 46);font-size:calc(var(--ps) * 14);border-radius:calc(var(--ps) * 14)}
+/* v214: Hint highlights the optimal word's cells — the same gold
+   outline as a pending tile, on the cell so it reads on empty
+   cells and fixed tiles alike. (A separate class from
+   .cell.drop-target: that outline is switched off by a later rule.) */
+#puzzleBoard .cell.hint{outline:3px solid #ffd166;outline-offset:-3px}
 /* v195: the past-puzzle log — one row per day (newest first, today
    at the top): date left, recorded % right.
    v196: rows are twice as tall (~104px) and carry a mini
@@ -1081,9 +1100,11 @@ squares are the premium colours, spread out across the whole screen. */
    22px — the same as Load more → Back (the .back-pill's 22px top
    margin). It was 0, so the button sat flush against the last row
    while Back floated 22px below it. */
-/* v191: the old #puzzleBoardShareBtn blue rule is gone — Share is
+/* v191: the old #puzzleBoardShareBtn blue rule is gone — Share was
    grey while disabled (.controls button:disabled) and solid blue
-   only once played (.controls button.share-ready, above). The old
+   only once played (.controls button.share-ready). v214 moved
+   Share beside the final score, grey with a blue border — the
+   solid-blue treatment and its rule are gone with it. The old
    id rule outranked :disabled, so it would have kept Share blue
    from the start. */
 
@@ -1165,7 +1186,7 @@ squares are the premium colours, spread out across the whole screen. */
 #puzzleDim > .puzzle-board-date,
 #puzzleDim > .puzzle-strength,
 #puzzleDim > .puzzle-timer-pill,
-#puzzleDim > .puzzle-final-score,
+#puzzleDim > .puzzle-final-row,
 #puzzleDim > .puzzle-final-score-label{flex-shrink:0}
 /* v161 (Nov 21, 2026) */
 /* (1) Logo up to the game position: the home and bot logos sat at

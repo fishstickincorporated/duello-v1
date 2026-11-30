@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="/assets/app-icon.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=213"></head>
+<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="/assets/app-icon.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=214"></head>
 <body><div id="introOverlay"><div id="introFlicker"></div><div id="introInner"><div id="introLogoZoom"><img id="introLogo" src="/assets/logo.png?v=2" alt="DUELLO"></div></div></div><div id="bootError" style="display:none;position:fixed;top:12px;left:12px;right:12px;z-index:9999;background:#ffd166;color:#1a1d24;padding:12px;border-radius:10px;font-size:14px;line-height:1.4" onclick="this.style.display='none'"></div><div id="app">
   <noscript><p style="color:#e8ecf1;text-align:center;padding:40px 20px">Duello needs JavaScript enabled to run. Turn JavaScript on in your browser settings and reload.</p></noscript>
 
@@ -46,7 +46,15 @@
          goes away when the window ends and the locked score centers
          at the top in its place. -->
     <div id="puzzleTimerPill" class="puzzle-timer-pill hidden"><span id="puzzleTimerClock">2:00</span><span id="puzzleTimerPct">0%</span></div>
-    <div id="puzzleFinalScore" class="puzzle-final-score hidden"></div>
+    <!-- v214 (Jeff, Nov 30, 2026): Share moved out of the bottom
+         row — it sits beside the final score %, vertically centered
+         with it and right-justified with the board's right edge.
+         The row is the layout unit that swaps with the timer pill
+         (same 48px, so the swap stays jump-free); the score keeps
+         its own margin/padding rules, which collapse through the
+         row. Share is grey with a blue border like the other
+         buttons, never solid blue. -->
+    <div id="puzzleFinalRow" class="puzzle-final-row hidden"><div id="puzzleFinalScore" class="puzzle-final-score hidden"></div><button id="puzzleBoardShareBtn" disabled>Share</button></div>
     <!-- v198: "Final score." under the finalized score (grey, small,
          centered) — shown exactly when the score is, never while the
          timed pill is showing. -->
@@ -60,7 +68,7 @@
     <div class="board-wrap"><div id="puzzleBoard" class="board"></div><div id="puzzleCountdownOverlay" class="countdown-overlay hidden"><div class="countdown-num" id="puzzleCountdownNum">5</div></div></div>
     <div class="status puzzle-status" id="puzzleBoardStatus"></div>
     <div id="puzzleRack" class="rack"></div>
-    <div class="controls"><button id="puzzleBoardExitBtn">Exit</button><button id="puzzleBoardRecallBtn">Recall</button><button id="puzzleBoardShuffleBtn">Shuffle</button><button id="puzzleBoardShareBtn" disabled>Share</button></div>
+    <div class="controls"><button id="puzzleBoardExitBtn">Exit</button><button id="puzzleBoardRecallBtn">Recall</button><button id="puzzleBoardShuffleBtn">Shuffle</button><button id="puzzleBoardHintBtn" disabled>Hint</button></div>
     <div class="game-spacer" aria-hidden="true"></div>
     </div>
     <div id="puzzleConfetti" class="puzzle-confetti hidden"></div>
@@ -474,5 +482,5 @@
   } catch (e) {}
 })();
 </script>
-<script src="/engine.js?v=213" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
-<script src="/app.js?v=213" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>
+<script src="/engine.js?v=214" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
+<script src="/app.js?v=214" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>

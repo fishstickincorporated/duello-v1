@@ -21,11 +21,12 @@ let me = null, game = null, gameFetchAt = 0;
 // when the board shows a finished game from the Past Games list
 // (the review buttons replace the end buttons there).
 let replayIndex = null, reviewMode = false;
-// v215 (Jeff, Nov 30, 2026): game-review redesign — Hint/Reveal/
-// Hide state for the review board. The optimal move is cached per
-// replay step (reviewHintStep) so stepping away and back re-solves;
-// any board rebuild (renderReplay) clears it.
-let reviewHintStage = null, reviewHintCells = null, reviewHintMove = null, reviewHintStep = -1;
+// v215 (Jeff, Nov 30, 2026): game-review redesign — Optimal/Hide
+// state for the review board (v216: no Hint stage — the button
+// reads "Optimal" and toggles Optimal <-> Hide). The optimal move
+// is cached per replay step (reviewHintStep) so stepping away and
+// back re-solves; any board rebuild (renderReplay) clears it.
+let reviewHintStage = null, reviewHintMove = null, reviewHintStep = -1;
 // v182: where the review was entered from — 'gamelog' (Game History
 // list) or 'profile' (a longest/best word on the Profile tab).
 // Exit routes back to the same place instead of always the log.
@@ -134,7 +135,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 215;
+const APP_VERSION = 216;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -590,7 +591,10 @@ function renderPuzzleBoard() {
     // v214: a Hinted cell carries the gold outline (the optimal
     // word's cells, from st.hintCells) — it survives re-renders
     // because the set lives in state, like the placed tiles.
-    cell.className = 'cell' + (prem ? ' ' + prem : '') + (fixed ? ' fixed-tile' : '') + (st.hintCells && st.hintCells.has(r + ',' + c) ? ' hint' : '');
+    // v216: the class is 'opt-hint', not 'hint' — the bare 'hint'
+    // class also matched the generic .hint text rule (margin
+    // 2px 0 8px), which blew the grid up on Jeff's phone.
+    cell.className = 'cell' + (prem ? ' ' + prem : '') + (fixed ? ' fixed-tile' : '') + (st.hintCells && st.hintCells.has(r + ',' + c) ? ' opt-hint' : '');
     cell.dataset.r = r; cell.dataset.c = c;
     cell.textContent = fixed ? '' : (prem || '');
     if (fixed) { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = tileSVG(fixed); cell.appendChild(t); }
@@ -646,7 +650,7 @@ function renderPuzzleBoard() {
   // this removes the class here too so a stale hide can never stick.
   const ctrls = document.querySelector('#puzzleBoardScreen .controls');
   if (ctrls) ctrls.classList.remove('hidden');
-  const exit = $('puzzleBoardExitBtn'), recall = $('puzzleBoardRecallBtn'), shuffle = $('puzzleBoardShuffleBtn'), share = $('puzzleBoardShareBtn');
+  const exit = $('puzzleBoardExitBtn'), recall = $('puzzleBoardRecallBtn'), shuffle = $('puzzleBoardShuffleBtn');
   if (exit) exit.classList.remove('hidden');
   // v197: Recall and Shuffle stay disabled (grey, no blue border)
   // during the first-entry countdown, mirroring the game — Shuffle
@@ -676,12 +680,10 @@ function renderPuzzleBoard() {
   // Share stays today-only. Hint lives in the final-score row now
   // (left of the score, Share on the right); the bottom row is
   // always exactly Exit / Recall / Shuffle.
-  const hitOptimal = st.lastScore != null && st.lastScore >= st.puzzle.optimalScore;
-  const shareVisible = st.isToday && (st.timerDone || hitOptimal);
-  const hintVisible = st.timerDone || hitOptimal;
-  if (share) { share.classList.toggle('hidden', !shareVisible); share.disabled = !shareVisible; }
-  const hint = $('puzzleBoardHintBtn');
-  if (hint) { hint.classList.toggle('hidden', !hintVisible); hint.disabled = !hintVisible; hint.textContent = st.hintStage === 'hinted' ? 'Reveal' : st.hintStage === 'revealed' ? 'Hide' : 'Hint'; }
+  // v216: the Hint/Share states live in puzzleUpdateHintShareButtons
+  // (below, beside puzzleLiveValidate) — the live validation changes
+  // lastScore AFTER this render, so it refreshes them too.
+  puzzleUpdateHintShareButtons();
   // v195: the timer pill (today, window running) vs the locked score
   // (today, window over — or a past puzzle, whose window is long
   // over). The pill shows the live clock + the best % so far; the
@@ -902,9 +904,31 @@ function puzzleShowBubble(score, mainCells) {
 // disconnected message (st.msg) — anything else defaults to "Find
 // the best move." in puzzleUpdateStatusEl, and a word that hits the
 // optimal reads "That's it!".
+// v216 (Jeff, Nov 30, 2026): the Hint/Share button states, in one
+// place — renderPuzzleBoard AND puzzleLiveValidate both call it.
+// Hint is disabled — grey, no blue border — once the optimal move
+// has been played (hitOptimal), self-played or via Reveal; there is
+// nothing left to hint at. Share is unaffected (hitting the optimal
+// is when you share). EXCEPT the revealed stage: Hide is the way to
+// undo a reveal, so it stays enabled even though the optimal is
+// played (disabled only when hitOptimal AND the stage is not
+// 'revealed'). The validate call matters: validation runs AFTER
+// the render and clears lastScore on an invalid board, so without
+// it the button stays disabled after a revealed tile is tapped
+// back, even though the optimal is no longer played.
+function puzzleUpdateHintShareButtons() {
+  const st = puzzleBoardState; if (!st || !st.puzzle) return;
+  const hitOptimal = st.lastScore != null && st.lastScore >= st.puzzle.optimalScore;
+  const shareVisible = st.isToday && (st.timerDone || hitOptimal);
+  const hintVisible = st.timerDone || hitOptimal;
+  const share = $('puzzleBoardShareBtn');
+  if (share) { share.classList.toggle('hidden', !shareVisible); share.disabled = !shareVisible; }
+  const hint = $('puzzleBoardHintBtn');
+  if (hint) { hint.classList.toggle('hidden', !hintVisible); hint.disabled = !hintVisible || (hitOptimal && st.hintStage !== 'revealed'); hint.textContent = st.hintStage === 'hinted' ? 'Reveal' : st.hintStage === 'revealed' ? 'Hide' : 'Hint'; }
+}
 function puzzleLiveValidate() {
   const st = puzzleBoardState; if (!st) return;
-  if (!st.placed.length) { st.msg = ''; st.lastPct = null; st.lastScore = null; st.bubble = null; puzzleHideBubble(); puzzleUpdateStatusEl(); puzzleUpdateStrengthBar(); return; }
+  if (!st.placed.length) { st.msg = ''; st.lastPct = null; st.lastScore = null; st.bubble = null; puzzleHideBubble(); puzzleUpdateStatusEl(); puzzleUpdateStrengthBar(); puzzleUpdateHintShareButtons(); return; }
   if (!localEngine) { st.msg = ''; st.bubble = null; puzzleHideBubble(); puzzleUpdateStatusEl(); return; }
   const res = localEngine.validatePlay(st.board, st.puzzle.rack, st.placed.map(p => ({ row: p.row, col: p.col, letter: p.letter })), st.puzzle.premiums, false);
   if (!res.valid) {
@@ -917,10 +941,13 @@ function puzzleLiveValidate() {
     else st.msg = '';
     // v152: the strength only shows when all placed tiles form a
     // valid move — an invalid placement clears it instead of
-    // leaving a stale percentage up.
+    // leaving a stale percentage up. v216: clearing lastScore here
+    // also re-enables Hint (via puzzleUpdateHintShareButtons) —
+    // the render before this validation still had the old score.
     st.lastPct = null; st.lastScore = null;
     puzzleUpdateStrengthBar();
     puzzleUpdateStatusEl();
+    puzzleUpdateHintShareButtons();
     return;
   }
   // Valid: the point bubble shows the score, the strength bar moves
@@ -1348,7 +1375,7 @@ function puzzleBoardRecall() {
   st.hintStage = null; st.hintCells = null;
   // v215: strip the outline from the live cells at once — the
   // rebuild below confirms it (a re-rendered board never carries
-  // 'hint' without hintCells), so the highlight is gone even
+  // 'opt-hint' without hintCells), so the highlight is gone even
   // before the new cells land.
   puzzleBoardHintSet(false);
   renderPuzzleBoard();
@@ -1390,7 +1417,10 @@ function puzzleOptimalMove(st) {
 // still restores it from state — this helper is only the
 // no-rebuild path. className string edits, not classList: the
 // client harness reads className, and a classList add would be
-// invisible to it.
+// invisible to it. v216: the class is 'opt-hint', never bare
+// 'hint' — the generic .hint text rule (margin 2px 0 8px) matched
+// board cells and blew the grid up on Jeff's phone (the rule is
+// deleted now, but the name stays retired so it cannot recur).
 // The cells come back row-major (r*10+c), the same order
 // renderPuzzleBoard appends them.
 function puzzleBoardHintSet(on) {
@@ -1401,9 +1431,9 @@ function puzzleBoardHintSet(on) {
     const key = Math.floor(i / 10) + ',' + (i % 10);
     const want = on && set.has(key);
     const parts = String(cell.className).split(/\s+/).filter(x => x);
-    const has = parts.indexOf('hint') !== -1;
-    if (want && !has) cell.className = (String(cell.className) + ' hint').trim();
-    if (!want && has) cell.className = parts.filter(x => x !== 'hint').join(' ');
+    const has = parts.indexOf('opt-hint') !== -1;
+    if (want && !has) cell.className = (String(cell.className) + ' opt-hint').trim();
+    if (!want && has) cell.className = parts.filter(x => x !== 'opt-hint').join(' ');
   });
 }
 // v214: Hint highlights the optimal word's cells (the move's
@@ -1428,6 +1458,11 @@ function puzzleBoardHint() {
     puzzleBoardRecall();
     return;
   }
+  // v216: the optimal is already played — Hint stays grey (see
+  // renderPuzzleBoard) and a tap does nothing, even if the button
+  // state is stale: a past puzzle's lastScore updates without a
+  // re-render, so the button can lag one step behind the state.
+  if (hitOptimal) return;
   const mv = puzzleOptimalMove(st);
   if (!mv) return;
   if (st.hintStage !== 'hinted') {
@@ -4325,8 +4360,12 @@ function renderReviewMoveLine(n) {
   const moveEl = $('lastPlay');
   const log = (game && game.moveLog) || [];
   moveEl.classList.add('review-move');
+  // v216 (Jeff, Nov 30, 2026): step 0 shows nothing — no
+  // "Start of game". The classes stay (from-human alignment, no
+  // optimal/bingo) so the .lastplay slot keeps its height and the
+  // board does not jump when stepping to move 1.
   if (n === 0) {
-    moveEl.textContent = 'Start of game';
+    moveEl.textContent = '';
     moveEl.classList.remove('optimal');
     moveEl.classList.remove('bingo');
     moveEl.classList.remove('from-bot');
@@ -4365,53 +4404,33 @@ function reviewOptimalMove(n) {
   try { moves = solveMovesLocal(st.board, rack, n === 1, true) || []; } catch { moves = []; }
   return moves[0] || null;
 }
-// v215: Hint toggles ONLY the gold outline on the optimal cells,
-// in place — no board rebuild (the same className-string technique
-// as puzzleBoardHintSet: the client harness reads className, and a
-// classList add would be invisible to it).
-function reviewBoardHintSet(on) {
-  const set = reviewHintCells || new Set();
-  const cells = document.querySelectorAll('#board .cell');
-  cells.forEach((cell, i) => {
-    const key = Math.floor(i / 10) + ',' + (i % 10);
-    const want = on && set.has(key);
-    const parts = String(cell.className).split(/\s+/).filter((x) => x);
-    const has = parts.indexOf('hint') !== -1;
-    if (want && !has) cell.className = (String(cell.className) + ' hint').trim();
-    if (!want && has) cell.className = parts.filter((x) => x !== 'hint').join(' ');
-  });
-}
-// v215: review Hint / Reveal / Hide — the same three stages as the
-// puzzle Hint, display-only. Hint highlights the optimal move's
-// cells; Reveal places the optimal tiles where the step's board is
-// still empty (a cell the played move already filled keeps its
-// tile); Hide re-renders the step and resets to Hint. Stepping to
-// another move (renderReplay) clears the state.
+// v216: the review has NO Hint stage — the old reviewBoardHintSet
+// highlight path is deleted with it (the puzzle keeps its own
+// Hint, with the 'opt-hint' class). The review button goes
+// straight to Optimal.
+// v215: review Optimal / Hide — display-only (v216, Jeff Nov 30:
+// no Hint stage — the button reads "Optimal" and toggles
+// Optimal <-> Hide). Optimal places the optimal tiles where the
+// step's board is still empty (a cell the played move already
+// filled keeps its tile); Hide re-renders the step and resets to
+// Optimal. Stepping to another move (renderReplay) clears the state.
 function reviewBoardHint() {
   if (!reviewMode || replayIndex === null) return;
   const n = replayIndex;
   if (n < 1) return;
   const btn = $('reviewHintBtn');
   if (reviewHintStage === 'revealed') {
-    reviewHintStage = null; reviewHintCells = null; reviewHintMove = null; reviewHintStep = -1;
-    if (btn) btn.textContent = 'Hint';
+    reviewHintStage = null; reviewHintMove = null; reviewHintStep = -1;
+    if (btn) btn.textContent = 'Optimal';
     renderReplay();
     return;
   }
   if (reviewHintStep !== n || !reviewHintMove) {
     reviewHintMove = reviewOptimalMove(n);
     reviewHintStep = n;
-    reviewHintCells = null;
   }
   const mv = reviewHintMove;
   if (!mv) return;
-  if (reviewHintStage !== 'hinted') {
-    reviewHintCells = new Set((mv.highlightCells || mv.mainCells || []).map(([r, c]) => r + ',' + c));
-    reviewHintStage = 'hinted';
-    reviewBoardHintSet(true);
-    if (btn) btn.textContent = 'Reveal';
-    return;
-  }
   const st = replayStateAt(n);
   const cells = document.querySelectorAll('#board .cell');
   (mv.placements || []).forEach((p) => {
@@ -4490,9 +4509,9 @@ function renderReplay() {
   // between the scoreboard and the board, as during a game, and the
   // deck below the board shows the mover's rack at that step. The
   // Hint state never survives a board rebuild, so it resets here.
-  reviewHintStage = null; reviewHintCells = null; reviewHintMove = null; reviewHintStep = -1;
+  reviewHintStage = null; reviewHintMove = null; reviewHintStep = -1;
   const hintBtn = $('reviewHintBtn');
-  if (hintBtn) hintBtn.textContent = 'Hint';
+  if (hintBtn) hintBtn.textContent = 'Optimal';
   if (reviewMode) {
     renderReviewMoveLine(n);
     renderReviewRack(replayRackAt(n));
@@ -4525,7 +4544,10 @@ function renderReplay() {
     statusEl.textContent = `${who} played ${m.mainWord || ''}${withScore ? ' +' + (m.score || 0) : ''}${optMark}`;
     statusEl.classList.toggle('review-played', opt);
   };
-  if (n === 0) { statusEl.textContent = 'Start of game'; statusEl.classList.remove('review-played'); }
+  // v216: step 0 shows nothing here too — no "Start of game"
+  // (same as renderReviewMoveLine; this is the just-finished-game
+  // replay path, reviewMode false).
+  if (n === 0) { statusEl.textContent = ''; statusEl.classList.remove('review-played'); }
   else if (n === total) {
     const m = log[total - 1];
     if (m) {
@@ -8851,12 +8873,12 @@ function enterReviewScreen() {
   gameAppliedSeq = gameFetchSeq;
   clearStatDelay();
   countdownActive = false;
-  // v215: a fresh review starts with no Hint state — a previous
-  // review left mid-Reveal must not leak its label or highlight
+  // v215: a fresh review starts with no Optimal state — a previous
+  // review left mid-Reveal must not leak its label or tiles
   // into this one (renderReplay also resets on every step).
-  reviewHintStage = null; reviewHintCells = null; reviewHintMove = null; reviewHintStep = -1;
+  reviewHintStage = null; reviewHintMove = null; reviewHintStep = -1;
   const reviewHintBtn = $('reviewHintBtn');
-  if (reviewHintBtn) reviewHintBtn.textContent = 'Hint';
+  if (reviewHintBtn) reviewHintBtn.textContent = 'Optimal';
   $('statWindow').classList.add('hidden');
   $('gameDim').classList.remove('dimmed');
   $('countdownOverlay').classList.add('hidden');

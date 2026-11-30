@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="/assets/app-icon.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=215"></head>
+<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="/assets/app-icon.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=216"></head>
 <body><div id="introOverlay"><div id="introFlicker"></div><div id="introInner"><div id="introLogoZoom"><img id="introLogo" src="/assets/logo.png?v=2" alt="DUELLO"></div></div></div><div id="bootError" style="display:none;position:fixed;top:12px;left:12px;right:12px;z-index:9999;background:#ffd166;color:#1a1d24;padding:12px;border-radius:10px;font-size:14px;line-height:1.4" onclick="this.style.display='none'"></div><div id="app">
   <noscript><p style="color:#e8ecf1;text-align:center;padding:40px 20px">Duello needs JavaScript enabled to run. Turn JavaScript on in your browser settings and reload.</p></noscript>
 
@@ -391,11 +391,13 @@
            of a finished game from the Game History list. Exit returns
            to the list; no Play Again here (it is a past game).
            v215 (Jeff, Nov 30, 2026): the review redesign — five
-           buttons in Jeff's order: Exit, Stats, Hint, ←, →. The
-           arrows and Hint live in this row now (the shared arrows
-           row above is for a just-finished game only). -->
+           buttons in Jeff's order: Exit, Stats, Optimal, ←, →. The
+           arrows and Optimal live in this row now (the shared arrows
+           row above is for a just-finished game only). v216: the
+           button reads "Optimal", not "Hint" — no Hint stage in
+           the review, it toggles Optimal <-> Hide. -->
       <div id="reviewButtons" class="controls hidden">
-        <button id="reviewExitBtn">Exit</button><button id="reviewStatsBtn">Stats</button><button id="reviewHintBtn">Hint</button><button id="reviewBackBtn" class="nav-arrow" title="Previous move">&#8592;</button><button id="reviewFwdBtn" class="nav-arrow" title="Next move">&#8594;</button>
+        <button id="reviewExitBtn">Exit</button><button id="reviewStatsBtn">Stats</button><button id="reviewHintBtn">Optimal</button><button id="reviewBackBtn" class="nav-arrow" title="Previous move">&#8592;</button><button id="reviewFwdBtn" class="nav-arrow" title="Next move">&#8594;</button>
       </div>
       <div class="game-spacer" aria-hidden="true"></div>
     </div>
@@ -488,5 +490,5 @@
   } catch (e) {}
 })();
 </script>
-<script src="/engine.js?v=215" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
-<script src="/app.js?v=215" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>
+<script src="/engine.js?v=216" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
+<script src="/app.js?v=216" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>

@@ -261,6 +261,18 @@ present again; a flex-shared cell previously squeezed them to half width. */
 .status{display:flex;align-items:center;justify-content:center;min-height:22px;margin:3px 0;padding:8px 0;font-size:14px;line-height:1.3;white-space:nowrap}
 /* v148: in a game review, the "___ played ___" line is Duello blue. */
 .status.review-played{color:#03eaff}
+/* v215 (Jeff, Nov 30, 2026): game-review redesign. The move shows
+   in the live .lastplay slot (11px, left for a human move, right
+   for a bot move) — optimal is Duello blue, a bingo (all 6 tiles)
+   stays gold. The deck sits 18px below the board (the scoreboard-
+   to-board gap, the 18px lastplay slot), and the review arrows are
+   flex-centered, 20px, weight 800. The Hint outline is the same
+   gold as the puzzle Hint. */
+.lastplay.review-move.optimal{color:#03eaff}
+.lastplay.review-move.bingo{color:#ffd166}
+#gameScreen #rack.review-rack{margin-top:18px}
+.controls button.nav-arrow{font-size:20px;font-weight:800;line-height:1}
+#board .cell.hint{outline:3px solid #ffd166;outline-offset:-3px}
 .rack{display:flex;gap:6px;justify-content:space-between;margin:8px 0;min-height:57px}
 .rack .tile{width:52px;flex:1;aspect-ratio:1;font-size:30px;transition:transform 100ms ease,opacity 100ms ease}
 .rack.greyed{opacity:.35}
@@ -1022,12 +1034,18 @@ squares are the premium colours, spread out across the whole screen. */
    time left in white and the best % so far in Duello blue, like
    Jeff's mockup. After the window the pill goes away and the locked
    score centers at the top in its place (same 48px height, so the
-   board never jumps). */
-.puzzle-timer-pill{display:flex;align-items:center;justify-content:center;gap:18px;background:#000;border-radius:999px;padding:10px 28px;margin:10px auto 0}
+   board never jumps).
+   v215: the pill's bottom margin is 25px — the 12px breathing
+   room below the slot plus the 13px the "Final score." label
+   occupies inside the final-score row (the row is 61px: 48 score
+   + 13 label). The row's own bottom margin is 0 and the strength
+   bar's top margin is 12, so both states put the strength bar at
+   exactly 10 + 48 + 25 = 10 + 61 + 12 = 83px below the slot top. */
+.puzzle-timer-pill{display:flex;align-items:center;justify-content:center;gap:18px;background:#000;border-radius:999px;padding:10px 28px;margin:10px auto 25px}
 .puzzle-timer-pill span{font-family:Arial,Helvetica,sans-serif;font-size:28px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
 #puzzleTimerClock{color:#e8ecf1}
 #puzzleTimerPct{color:#03eaff}
-.puzzle-final-score{text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:28px;font-weight:800;color:#03eaff;font-variant-numeric:tabular-nums;line-height:1;margin:10px auto 0;padding:13px 0 7px}
+.puzzle-final-score{text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:28px;font-weight:800;color:#03eaff;font-variant-numeric:tabular-nums;line-height:1;margin:0 auto;padding:13px 0 7px}
 /* v199 item 11: "Final score." under the finalized score — small,
    centered, grey (#b3b2b1, the same grey as the puzzle log's
    month/date text). The score itself stays blue; only this label
@@ -1042,20 +1060,27 @@ squares are the premium colours, spread out across the whole screen. */
    strength bar's 12px top margin is the breathing room. */
 .puzzle-final-score-label{text-align:center;font-size:13px;color:#b3b2b1;line-height:1;margin:0 auto}
 .puzzle-final-score-label.label-hidden{visibility:hidden}
-/* v214 (Jeff, Nov 30, 2026): Share sits beside the final score % —
-   vertically centered with it, right-justified with the board's
-   right edge. The row is the layout unit that swaps with the timer
-   pill: it carries no margin or padding of its own, so the score's
-   own margin/padding rules (which collapse through the row) still
-   fix its height at 48px and the swap stays jump-free. Share is the
-   size of one controls button — (100% - 18px)/4 wide (the row is
-   the same width as the controls row, 4 buttons + 3×6px gaps),
-   46px tall — grey with the Duello-blue border like the others,
-   never solid blue; disabled is the plain grey disabled button. */
-.puzzle-final-row{position:relative}
-#puzzleBoardShareBtn{position:absolute;right:0;top:50%;transform:translateY(-50%);width:calc((100% - 18px) / 4);height:46px;padding:4px;background:#3a3f4b;color:#e8ecf1;border:2px solid #03eaff;border-radius:14px;font-size:14px;font-weight:700;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
-#puzzleBoardShareBtn:disabled{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
-body.duo .puzzle-final-row #puzzleBoardShareBtn{width:calc((100% - calc(var(--ps) * 18)) / 4);height:calc(var(--ps) * 46);font-size:calc(var(--ps) * 14);border-radius:calc(var(--ps) * 14)}
+/* v215 (Jeff, Nov 30, 2026): the final-score row holds Hint
+   (left), the score + "Final score." label as one centered group,
+   and Share (right). Both buttons are one controls-button wide —
+   (100% - 12px)/3, a third now that the bottom row is 3 buttons
+   (3 buttons + 2x6px gaps) — 46px tall, grey with the Duello-blue
+   border like the others, never solid blue; disabled is the plain
+   grey disabled button. Both are vertically centered on the whole
+   score+label group: the row is 61px tall (48 score + 13 label)
+   and the buttons sit at top:50% of it, so their centers land on
+   the group's center (between the % and the label), not on the %
+   line. The row carries the 10px top margin now (the score's own
+   top margin is 0); the pill/row swap stays jump-free — see the
+   pill rule's 25px bottom margin. */
+.puzzle-final-row{position:relative;display:flex;margin:10px 0 0}
+.puzzle-final-score-group{flex:1;display:flex;flex-direction:column;align-items:center;min-width:0}
+#puzzleBoardHintBtn,#puzzleBoardShareBtn{position:absolute;top:50%;transform:translateY(-50%);width:calc((100% - 12px) / 3);height:46px;padding:4px;background:#3a3f4b;color:#e8ecf1;border:2px solid #03eaff;border-radius:14px;font-size:14px;font-weight:700;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
+#puzzleBoardHintBtn{left:0}
+#puzzleBoardShareBtn{right:0}
+#puzzleBoardHintBtn:disabled,#puzzleBoardShareBtn:disabled{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
+body.duo .puzzle-final-row{margin-top:calc(var(--ps) * 10)}
+body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzleBoardShareBtn{width:calc((100% - calc(var(--ps) * 12)) / 3);height:calc(var(--ps) * 46);font-size:calc(var(--ps) * 14);border-radius:calc(var(--ps) * 14)}
 /* v214: Hint highlights the optimal word's cells — the same gold
    outline as a pending tile, on the cell so it reads on empty
    cells and fixed tiles alike. (A separate class from
@@ -1186,8 +1211,10 @@ body.duo .puzzle-final-row #puzzleBoardShareBtn{width:calc((100% - calc(var(--ps
 #puzzleDim > .puzzle-board-date,
 #puzzleDim > .puzzle-strength,
 #puzzleDim > .puzzle-timer-pill,
-#puzzleDim > .puzzle-final-row,
-#puzzleDim > .puzzle-final-score-label{flex-shrink:0}
+#puzzleDim > .puzzle-final-row{flex-shrink:0}
+/* v215: the "Final score." label is no longer a direct #puzzleDim
+   child — it rides inside .puzzle-final-row now, so it is not in
+   the list above. */
 /* v161 (Nov 21, 2026) */
 /* (1) Logo up to the game position: the home and bot logos sat at
    32px (28px screen padding + 4px margin) while the game logo
@@ -1524,9 +1551,9 @@ body.duo .tile{border-radius:calc(var(--gs) * 8)}
    shared .board/.rack/.status/.controls rules above). */
 body.duo .puzzle-board-title{font-size:calc(var(--ps) * 22);margin-top:calc(var(--ps) * 28.7)}
 body.duo .puzzle-board-date{font-size:calc(var(--ps) * 13);margin-top:calc(var(--ps) * 2)}
-body.duo .puzzle-timer-pill{padding:calc(var(--ps) * 10) calc(var(--ps) * 28);gap:calc(var(--ps) * 18);margin-top:calc(var(--ps) * 10)}
+body.duo .puzzle-timer-pill{padding:calc(var(--ps) * 10) calc(var(--ps) * 28);gap:calc(var(--ps) * 18);margin-top:calc(var(--ps) * 10);margin-bottom:calc(var(--ps) * 25)}
 body.duo .puzzle-timer-pill span{font-size:calc(var(--ps) * 28)}
-body.duo .puzzle-final-score{font-size:calc(var(--ps) * 28);padding:calc(var(--ps) * 13) 0 calc(var(--ps) * 7);margin-top:calc(var(--ps) * 10)}
+body.duo .puzzle-final-score{font-size:calc(var(--ps) * 28);padding:calc(var(--ps) * 13) 0 calc(var(--ps) * 7);margin-top:0}
 body.duo .puzzle-final-score-label{font-size:calc(var(--ps) * 13)}
 body.duo .puzzle-strength{height:calc(var(--ps) * 30);margin:calc(var(--ps) * 12) 0}
 body.duo .puzzle-strength-track{height:calc(var(--ps) * 12);border-radius:calc(var(--ps) * 6)}

@@ -752,6 +752,13 @@ function newGame(user, botType, persona, opponent) {
     // applyMove (server) and applyLocalMove (client, offline games).
     // Old games have no log; their replay arrows are disabled.
     moveLog: [],
+    // v215: the per-move rack log for game reviews — the rack BEFORE
+    // each placed move, in the same order as moveLog, so plays[i]
+    // is the rack moveLog[i]'s move was played from. Populated by
+    // applyMove (server games) and stored from the validated sync
+    // payload (offline bot games); read back by serializeGame for
+    // finished games only. Old rows have no log.
+    plays: [],
     // v211: the online shot-clock reset signal — an incrementing
     // sequence + the mover's side, stamped by applyMove (plays) and
     // the pass endpoint (manual passes). serializeGame always sends
@@ -862,6 +869,13 @@ function serializeGame(game, user) {
     // player whichever side is viewing. Placements and words are
     // board data and need no flip.
     moveLog: game.status === 'finished' ? (game.moveLog || []).map((e) => isOpponent ? { ...e, side: e.side === 'human' ? 'bot' : 'human', clocks: e.clocks ? { human: e.clocks.bot, bot: e.clocks.human } : e.clocks } : e) : undefined,
+    // v215: the per-move rack log for game reviews (future games
+    // only) — same finished-only rule as moveLog, same per-viewer
+    // side flip (the rack itself is the mover's and needs no flip).
+    // Only sent when it aligns with moveLog (same length), so a
+    // legacy partial log never reaches the client. Past games have
+    // no log and get nothing — their review shows empty tiles.
+    plays: game.status === 'finished' && Array.isArray(game.plays) && Array.isArray(game.moveLog) && game.plays.length === game.moveLog.length ? game.plays.map((e) => isOpponent ? { ...e, side: e.side === 'human' ? 'bot' : 'human' } : e) : undefined,
     // Presence (v123, item 2): whether the real opponent is
     // currently connected (seen within 10s). The client fades their
     // pfp grey while they are gone. Human games only.
@@ -1345,6 +1359,11 @@ async function applyLeave(game, leaverSide, leaverName) {
 }
 function applyMove(game, side, move, bestScoreBefore) {
   const isHuman = side === 'human';
+  // v215: the rack BEFORE this move — the review deck for this
+  // step. Captured here, before the refill below mutates it. For
+  // a human play the /play handler already adopted the client's
+  // pre-play rack (b.rack), so this is the rack the player saw.
+  const rackBefore = (side === 'human' ? game.humanRack : game.botRack) ? (side === 'human' ? game.humanRack : game.botRack).slice() : null;
   for (const p of move.placements) game.board[p.row][p.col] = p.letter;
   if (isHuman) {
     // Remove used letters from the rack by matching placements, then refill
@@ -1396,6 +1415,14 @@ function applyMove(game, side, move, bestScoreBefore) {
   // played. settleClock already ran before applyMove in every path
   // (human play, bot turn), so these are the settled post-move values.
   (game.moveLog = game.moveLog || []).push({ side, placements: (move.placements || []).map((p) => ({ row: p.row, col: p.col, letter: p.letter })), words: (move.words || []).map((w) => ({ word: w.word, score: w.score })), score: move.score, mainWord: move.mainWord, clocks: { human: game.clocks.human, bot: game.clocks.bot } });
+  // v215: the rack log, in the same order as moveLog — plays[i] is
+  // the rack moveLog[i]'s move was played from. Only a complete
+  // log is ever started: a pre-v215 row (no plays field) whose
+  // moveLog already holds moves gets no partial log, so a review
+  // can never pair a move with the wrong rack.
+  if (rackBefore && (Array.isArray(game.plays) || (game.moveLog || []).length <= 1)) {
+    (game.plays = game.plays || []).push({ side, rack: rackBefore, placements: (move.placements || []).map((p) => ({ row: p.row, col: p.col, letter: p.letter })) });
+  }
   // v211: stamp the move sequence (see newGame) — every
   // server-applied move, human or bot, increments it.
   game.moveSeq = (game.moveSeq || 0) + 1;
@@ -3481,6 +3508,13 @@ const server = http.createServer(async (req, res) => {
       const storedState = JSON.parse(JSON.stringify(b.state));
       storedState.userId = user.id;
       storedState.botType = b.botType;
+      // v215: persist the validated per-move rack log for game
+      // reviews (future games only — past games never had it
+      // stored). Stored exactly as validated, normalized to the
+      // {side, rack, placements} shape, in move order aligned with
+      // moveLog. The duplicate/reconcile path reads the stored row
+      // back, so plays survive a re-submit.
+      storedState.plays = (b.plays || []).map((p) => ({ side: p.side, rack: (p.rack || []).slice(), placements: (p.placements || []).map((q) => ({ row: q.row, col: q.col, letter: q.letter })) }));
       let gameId;
       try {
         const ins = await q('INSERT INTO games (user_id, bot_type, bot_elo, state, client_game_id, created_at) VALUES ($1,$2,$3,$4::jsonb,$5,$6) RETURNING id', [user.id, b.botType, b.botElo, JSON.stringify(storedState), b.offlineId, b.finishedAt || new Date().toISOString()]);

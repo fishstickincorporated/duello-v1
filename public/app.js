@@ -21,6 +21,11 @@ let me = null, game = null, gameFetchAt = 0;
 // when the board shows a finished game from the Past Games list
 // (the review buttons replace the end buttons there).
 let replayIndex = null, reviewMode = false;
+// v215 (Jeff, Nov 30, 2026): game-review redesign — Hint/Reveal/
+// Hide state for the review board. The optimal move is cached per
+// replay step (reviewHintStep) so stepping away and back re-solves;
+// any board rebuild (renderReplay) clears it.
+let reviewHintStage = null, reviewHintCells = null, reviewHintMove = null, reviewHintStep = -1;
 // v182: where the review was entered from — 'gamelog' (Game History
 // list) or 'profile' (a longest/best word on the Profile tab).
 // Exit routes back to the same place instead of always the log.
@@ -129,7 +134,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 214;
+const APP_VERSION = 215;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -629,6 +634,11 @@ function renderPuzzleBoard() {
   // word. v214: Share moved beside the final score (grey with a blue
   // border, never solid blue), and Hint took its place as the 4th
   // bottom button, under exactly the same done condition as Share.
+  // v215 (Jeff, Nov 30, 2026): Hint moved out of the bottom row
+  // into the final-score row (left of the score, Share on the
+  // right), so the bottom row is always exactly Exit / Recall /
+  // Shuffle — and Hint appears on ANY completed puzzle, today or
+  // past, while Share stays today-only.
   // v154: the controls row itself must be visible — a finished real
   // game used to hide it (renderGame toggled the first .controls in
   // the document, which was this row), so reopening a solved puzzle
@@ -642,7 +652,12 @@ function renderPuzzleBoard() {
   // during the first-entry countdown, mirroring the game — Shuffle
   // enables when the deck populates after the countdown ends. Exit
   // stays enabled (the way out, like the game's Forfeit).
-  if (recall) { recall.disabled = puzzleCounting; recall.classList.remove('hidden'); }
+  // v215 (Jeff, Nov 30, 2026): Recall is blue only when a tile is
+  // actually on the board — a fresh puzzle shows it grey, the same
+  // gate the game already uses (renderGame: Recall only when
+  // pending.length > 0). Played tiles stay in st.placed (the board
+  // stays playable after a word), so Recall stays blue then.
+  if (recall) { recall.disabled = puzzleCounting || st.placed.length === 0; recall.classList.remove('hidden'); }
   // v198: Shuffle is also disabled when every rack tile is placed
   // (nothing left to shuffle); it comes back when tiles return to
   // the rack (Recall) or the rack refills after a word is played.
@@ -656,11 +671,17 @@ function renderPuzzleBoard() {
   // toggle is gone; Hint takes Share's old 4th-button spot under
   // exactly the same done condition, so the bottom row is Exit,
   // Recall, Shuffle, Hint once the puzzle is done.
+  // v215 (Jeff, Nov 30, 2026): the two buttons split — Hint
+  // appears on ANY completed puzzle (today or past) once done,
+  // Share stays today-only. Hint lives in the final-score row now
+  // (left of the score, Share on the right); the bottom row is
+  // always exactly Exit / Recall / Shuffle.
   const hitOptimal = st.lastScore != null && st.lastScore >= st.puzzle.optimalScore;
   const shareVisible = st.isToday && (st.timerDone || hitOptimal);
+  const hintVisible = st.timerDone || hitOptimal;
   if (share) { share.classList.toggle('hidden', !shareVisible); share.disabled = !shareVisible; }
   const hint = $('puzzleBoardHintBtn');
-  if (hint) { hint.classList.toggle('hidden', !shareVisible); hint.disabled = !shareVisible; hint.textContent = st.hintStage === 'hinted' ? 'Reveal' : st.hintStage === 'revealed' ? 'Hide' : 'Hint'; }
+  if (hint) { hint.classList.toggle('hidden', !hintVisible); hint.disabled = !hintVisible; hint.textContent = st.hintStage === 'hinted' ? 'Reveal' : st.hintStage === 'revealed' ? 'Hide' : 'Hint'; }
   // v195: the timer pill (today, window running) vs the locked score
   // (today, window over — or a past puzzle, whose window is long
   // over). The pill shows the live clock + the best % so far; the
@@ -1325,13 +1346,19 @@ function puzzleBoardRecall() {
   // highlight goes away and the button reads Hint again, so a
   // Recall after Reveal leaves a clean board.
   st.hintStage = null; st.hintCells = null;
+  // v215: strip the outline from the live cells at once — the
+  // rebuild below confirms it (a re-rendered board never carries
+  // 'hint' without hintCells), so the highlight is gone even
+  // before the new cells land.
+  puzzleBoardHintSet(false);
   renderPuzzleBoard();
   puzzleLiveValidate();
 }
 // v214 (Jeff, Nov 30, 2026): Hint / Reveal — post-game review aids
 // for seeing the day's optimal solution. They appear only once the
-// puzzle is done, under exactly the same condition as Share, so the
-// final % is already locked and neither can move the score.
+// puzzle is done, so the final % is already locked and neither can
+// move the score. v215: Hint appears on ANY completed puzzle
+// (today or past); Share stays today-only.
 // The optimal comes from the real solver (solveMovesLocal, the same
 // findMoves the Daily Puzzle generator uses): the board's fixed
 // tiles + the day's original rack, premiums attached, isFirst=false
@@ -1354,6 +1381,31 @@ function puzzleOptimalMove(st) {
   if (best) st.optimalMove = best;
   return best;
 }
+// v215 (Jeff, Nov 30, 2026): Hint toggles ONLY the gold outline
+// on the optimal cells, in place — no renderPuzzleBoard(), so the
+// board, rack, bubble and controls are never rebuilt and the view
+// cannot shift when Hint is tapped (tapping Hint used to change
+// the whole board view on Jeff's phone). The outline lives in
+// st.hintCells, so any later re-render (a tile placed, a Recall)
+// still restores it from state — this helper is only the
+// no-rebuild path. className string edits, not classList: the
+// client harness reads className, and a classList add would be
+// invisible to it.
+// The cells come back row-major (r*10+c), the same order
+// renderPuzzleBoard appends them.
+function puzzleBoardHintSet(on) {
+  const st = puzzleBoardState; if (!st) return;
+  const set = st.hintCells || new Set();
+  const cells = document.querySelectorAll('#puzzleBoard .cell');
+  cells.forEach((cell, i) => {
+    const key = Math.floor(i / 10) + ',' + (i % 10);
+    const want = on && set.has(key);
+    const parts = String(cell.className).split(/\s+/).filter(x => x);
+    const has = parts.indexOf('hint') !== -1;
+    if (want && !has) cell.className = (String(cell.className) + ' hint').trim();
+    if (!want && has) cell.className = parts.filter(x => x !== 'hint').join(' ');
+  });
+}
 // v214: Hint highlights the optimal word's cells (the move's
 // highlightCells — the full main-word span), and the button becomes
 // Reveal. Reveal recalls whatever is on the board, resets the rack
@@ -1367,8 +1419,11 @@ function puzzleBoardHint() {
   const st = puzzleBoardState; if (!st) return;
   // Belt-and-braces: the button is hidden until the puzzle is done,
   // so a tap before then is a no-op, like Share's guard.
+  // v215: Hint is for ANY completed puzzle — the isToday guard is
+  // gone (a past puzzle's window is long over, so timerDone is
+  // already true there).
   const hitOptimal = st.lastScore != null && st.lastScore >= st.puzzle.optimalScore;
-  if (!st.isToday || (!st.timerDone && !hitOptimal)) return;
+  if (!st.timerDone && !hitOptimal) return;
   if (st.hintStage === 'revealed') {
     puzzleBoardRecall();
     return;
@@ -1378,7 +1433,13 @@ function puzzleBoardHint() {
   if (st.hintStage !== 'hinted') {
     st.hintCells = new Set((mv.highlightCells || mv.mainCells || []).map(([r, c]) => r + ',' + c));
     st.hintStage = 'hinted';
-    renderPuzzleBoard();
+    // v215: highlight in place — no renderPuzzleBoard() (see
+    // puzzleBoardHintSet). The button label flips to Reveal in
+    // place too; renderPuzzleBoard still re-applies it from
+    // hintStage on any later re-render.
+    puzzleBoardHintSet(true);
+    const hintBtn = $('puzzleBoardHintBtn');
+    if (hintBtn) hintBtn.textContent = 'Reveal';
     return;
   }
   // Reveal: match the optimal tiles onto the day's original rack
@@ -4203,6 +4264,168 @@ function replayMainWordLastCell(board, m) {
   const last = sorted[sorted.length - 1];
   return [last.row, last.col];
 }
+// v215 (Jeff, Nov 30, 2026): game-review redesign — the rack at a
+// replay step, from the LOCAL per-move rack log (game._reviewPlays,
+// attached at review entry for unsynced local games; the server
+// moveLog carries placements/words/scores only, no racks). The log
+// is one entry per non-pass move, in the same chronological order
+// as moveLog — but match by placements (unique per game), with the
+// plain index as fallback, so a drift can never show the wrong
+// rack. No rack data (a synced past game — the outbox record is
+// deleted on sync, and persona games never had one) returns null,
+// and the review shows empty dark tiles instead (Jeff, Nov 30).
+function replayRackAt(n) {
+  if (!game || n < 1) return null;
+  const log = game.moveLog || [];
+  const m = log[n - 1];
+  if (!m) return null;
+  const plays = game._reviewPlays || null;
+  // v215: server plays first (future games — persisted on sync /
+  // recorded on every online play), the local record second
+  // (unsynced or rejected games). Past games have neither, and
+  // the rack shows empty tiles instead.
+  const serverPlays = Array.isArray(game.plays) && game.plays.length ? game.plays : null;
+  const rackLog = serverPlays || plays;
+  if (!Array.isArray(rackLog) || !rackLog.length) return null;
+  const key = (ps) => (ps || []).map((p) => p.row + ',' + p.col + ',' + p.letter).sort().join('|');
+  const want = key(m.placements);
+  for (const p of rackLog) {
+    if (p && key(p.placements) === want && Array.isArray(p.rack) && p.rack.length === 6) return p.rack.slice();
+  }
+  const byIdx = rackLog[n - 1];
+  if (byIdx && Array.isArray(byIdx.rack) && byIdx.rack.length === 6) return byIdx.rack.slice();
+  return null;
+}
+// v215: the review deck — the mover's rack at this step, display
+// only (no drag, no tap). No rack data: six empty dark tiles, the
+// same blank slots the live rack shows for placed tiles, so the
+// space and layout never shift.
+function renderReviewRack(rack) {
+  const rackEl = $('rack');
+  rackEl.innerHTML = '';
+  const letters = Array.isArray(rack) ? rack : null;
+  for (let i = 0; i < 6; i++) {
+    const t = document.createElement('div');
+    if (letters && letters[i]) {
+      t.className = 'tile';
+      t.innerHTML = tileSVG(letters[i]);
+      t.dataset.letter = letters[i];
+    } else {
+      t.className = 'tile empty';
+    }
+    rackEl.appendChild(t);
+  }
+}
+// v215: the move line, in the live game's .lastplay slot (11px,
+// left for a human move, right for a bot move) — the words formed
+// plus the score, exactly as during a game. Optimal appends
+// "• Optimal Move!" and the whole line is Duello blue — unless the
+// move was a bingo (all 6 tiles), which stays gold.
+function renderReviewMoveLine(n) {
+  const moveEl = $('lastPlay');
+  const log = (game && game.moveLog) || [];
+  moveEl.classList.add('review-move');
+  if (n === 0) {
+    moveEl.textContent = 'Start of game';
+    moveEl.classList.remove('optimal');
+    moveEl.classList.remove('bingo');
+    moveEl.classList.remove('from-bot');
+    moveEl.classList.add('from-human');
+    return;
+  }
+  const m = log[n - 1];
+  if (!m) {
+    moveEl.textContent = 'Final board';
+    moveEl.classList.remove('optimal');
+    moveEl.classList.remove('bingo');
+    moveEl.classList.remove('from-bot');
+    moveEl.classList.add('from-human');
+    return;
+  }
+  const words = (m.words || []).map((w) => w.word).filter(Boolean);
+  const wordStr = words.length ? words.join(', ') : (m.mainWord || '');
+  const opt = replayMoveIsOptimal(n);
+  const bingo = (m.placements || []).length === 6;
+  moveEl.textContent = wordStr + ' +' + (m.score || 0) + (opt ? ' • Optimal Move!' : '');
+  moveEl.classList.toggle('optimal', opt && !bingo);
+  moveEl.classList.toggle('bingo', bingo);
+  moveEl.classList.toggle('from-human', m.side === 'human');
+  moveEl.classList.toggle('from-bot', m.side !== 'human');
+}
+// v215: the optimal play from the position BEFORE move n — the
+// board at step n-1 plus the mover's rack at that step, through
+// the same solver the puzzle Hint uses (solveMovesLocal). The
+// first move (n === 1) plays on the empty board, so isFirst.
+function reviewOptimalMove(n) {
+  if (!localEngine || n < 1) return null;
+  const rack = replayRackAt(n);
+  if (!rack) return null;
+  const st = replayStateAt(n - 1);
+  let moves = [];
+  try { moves = solveMovesLocal(st.board, rack, n === 1, true) || []; } catch { moves = []; }
+  return moves[0] || null;
+}
+// v215: Hint toggles ONLY the gold outline on the optimal cells,
+// in place — no board rebuild (the same className-string technique
+// as puzzleBoardHintSet: the client harness reads className, and a
+// classList add would be invisible to it).
+function reviewBoardHintSet(on) {
+  const set = reviewHintCells || new Set();
+  const cells = document.querySelectorAll('#board .cell');
+  cells.forEach((cell, i) => {
+    const key = Math.floor(i / 10) + ',' + (i % 10);
+    const want = on && set.has(key);
+    const parts = String(cell.className).split(/\s+/).filter((x) => x);
+    const has = parts.indexOf('hint') !== -1;
+    if (want && !has) cell.className = (String(cell.className) + ' hint').trim();
+    if (!want && has) cell.className = parts.filter((x) => x !== 'hint').join(' ');
+  });
+}
+// v215: review Hint / Reveal / Hide — the same three stages as the
+// puzzle Hint, display-only. Hint highlights the optimal move's
+// cells; Reveal places the optimal tiles where the step's board is
+// still empty (a cell the played move already filled keeps its
+// tile); Hide re-renders the step and resets to Hint. Stepping to
+// another move (renderReplay) clears the state.
+function reviewBoardHint() {
+  if (!reviewMode || replayIndex === null) return;
+  const n = replayIndex;
+  if (n < 1) return;
+  const btn = $('reviewHintBtn');
+  if (reviewHintStage === 'revealed') {
+    reviewHintStage = null; reviewHintCells = null; reviewHintMove = null; reviewHintStep = -1;
+    if (btn) btn.textContent = 'Hint';
+    renderReplay();
+    return;
+  }
+  if (reviewHintStep !== n || !reviewHintMove) {
+    reviewHintMove = reviewOptimalMove(n);
+    reviewHintStep = n;
+    reviewHintCells = null;
+  }
+  const mv = reviewHintMove;
+  if (!mv) return;
+  if (reviewHintStage !== 'hinted') {
+    reviewHintCells = new Set((mv.highlightCells || mv.mainCells || []).map(([r, c]) => r + ',' + c));
+    reviewHintStage = 'hinted';
+    reviewBoardHintSet(true);
+    if (btn) btn.textContent = 'Reveal';
+    return;
+  }
+  const st = replayStateAt(n);
+  const cells = document.querySelectorAll('#board .cell');
+  (mv.placements || []).forEach((p) => {
+    if (st.board[p.row] && st.board[p.row][p.col]) return;
+    const cell = cells[p.row * 10 + p.col];
+    if (!cell) return;
+    const t = document.createElement('div');
+    t.className = 'tile';
+    t.innerHTML = tileSVG(p.letter);
+    cell.appendChild(t);
+  });
+  reviewHintStage = 'revealed';
+  if (btn) btn.textContent = 'Hide';
+}
 function renderReplay() {
   if (replayIndex === null || !game) return;
   const log = game.moveLog || [];
@@ -4262,10 +4485,33 @@ function renderReplay() {
     const target = replayMainWordLastCell(st.board, m);
     if (target) attachBubble(m.score || 0, target, 'last');
   }
-  // Status names the step, without the move count (v124): no
-  // "Move x of y" — just who played what, or the start / final.
-  // v133: the final board names the last play too ("You played CAT"),
-  // no +score — the same who logic as the intermediate steps. A log
+  // v215 (Jeff, Nov 30, 2026): game-review redesign. In a review
+  // the status line is gone — the move shows in the .lastplay slot
+  // between the scoreboard and the board, as during a game, and the
+  // deck below the board shows the mover's rack at that step. The
+  // Hint state never survives a board rebuild, so it resets here.
+  reviewHintStage = null; reviewHintCells = null; reviewHintMove = null; reviewHintStep = -1;
+  const hintBtn = $('reviewHintBtn');
+  if (hintBtn) hintBtn.textContent = 'Hint';
+  if (reviewMode) {
+    renderReviewMoveLine(n);
+    renderReviewRack(replayRackAt(n));
+    // Hint needs the rack for this step (the solver's input) — a
+    // past game with no rack data keeps it disabled, like Share's
+    // guard; the rack shows empty tiles instead.
+    if (hintBtn) hintBtn.disabled = !(n >= 1 && !!replayRackAt(n) && !!localEngine);
+    const back = $('replayBackBtn'), fwd = $('replayFwdBtn');
+    const rback = $('reviewBackBtn'), rfwd = $('reviewFwdBtn');
+    if (back) back.disabled = n === 0;
+    if (fwd) fwd.disabled = n === total;
+    if (rback) rback.disabled = n === 0;
+    if (rfwd) rfwd.disabled = n === total;
+    return;
+  }
+  // A just-finished game (not a review) keeps the old status line:
+  // it names the step, without the move count (v124). v133: the
+  // final board names the last play too ("You played CAT"), no
+  // +score — the same who logic as the intermediate steps. A log
   // with no moves falls back to 'Final board'.
   // v148: every "___ played ___" line was Duello blue, with
   // "• Optimal move!" when that move was optimal (same optimality
@@ -4385,6 +4631,10 @@ function renderGame() {
   else if (game.clocks.human <= 0) shownLast = game.lastBot || game.lastHuman;
   else if (game.clocks.bot <= 0) shownLast = game.lastHuman || game.lastBot;
   else shownLast = game.clocks.turn === 'human' ? (game.lastBot || game.lastHuman) : (game.lastHuman || game.lastBot);
+  // v215: a live game never wears the review move-line classes —
+  // a review that ended on an optimal/bingo step leaves them
+  // behind, and the next live last-play line would stay blue/gold.
+  if (!reviewMode) { $('lastPlay').classList.remove('review-move'); $('lastPlay').classList.remove('optimal'); $('lastPlay').classList.remove('bingo'); }
   $('lastPlay').innerHTML = lastHtml(shownLast);
   $('lastPlay').classList.toggle('from-human', !!shownLast && shownLast === game.lastHuman);
   $('lastPlay').classList.toggle('from-bot', !!shownLast && shownLast === game.lastBot);
@@ -4431,11 +4681,16 @@ function renderGame() {
   // and the buttons, so the board/rack/buttons keep exactly the same
   // positions after the wait instead of jumping in when they appear.
   const rackEl = $('rack'); rackEl.innerHTML = '';
+  // v215: in a review the rack is the step's rack (or empty dark
+  // tiles with no rack data) — renderReviewRack owns it, display
+  // only; the live tiles below never build there.
+  rackEl.classList.toggle('review-rack', reviewMode);
+  if (reviewMode) renderReviewRack(replayRackAt(replayIndex));
   rackEl.classList.toggle('greyed', game.clocks.turn !== 'human' && game.status === 'active');
   if (countdownActive) {
     for (let idx = 0; idx < 6; idx++) { const s = document.createElement('div'); s.className = 'tile empty'; rackEl.appendChild(s); }
   }
-  game.humanRack.forEach((letter, idx) => {
+  if (!reviewMode) game.humanRack.forEach((letter, idx) => {
     if (countdownActive) return;
     if (!letter) { const s = document.createElement('div'); s.className = 'tile empty'; rackEl.appendChild(s); return; }
     if (!optimisticPlay && pending.some(p => p.rackIndex === idx)) { const s = document.createElement('div'); s.className = 'tile empty'; rackEl.appendChild(s); return; }
@@ -4489,11 +4744,17 @@ function renderGame() {
   // (no Play Again — it is a past game).
   $('endButtons').classList.toggle('hidden', !finished || reviewMode);
   $('reviewButtons').classList.toggle('hidden', !finished || !reviewMode);
+  // v215 (Jeff, Nov 30, 2026): the review has no status line — the
+  // move shows in the .lastplay slot instead.
+  $('status').classList.toggle('hidden', reviewMode);
   // Deck / arrows (v124): once the game is finished the deck goes
   // away and the shared arrows row sits in its place, above the
   // buttons. A live game keeps the deck and hides the arrows.
-  $('rack').classList.toggle('hidden', finished);
-  $('replayArrows').classList.toggle('hidden', !finished);
+  // v215: in a review the deck STAYS (it shows the rack at the
+  // replay step) and the arrows live inside the review buttons row
+  // instead, so the shared arrows row hides.
+  $('rack').classList.toggle('hidden', finished && !reviewMode);
+  $('replayArrows').classList.toggle('hidden', !finished || reviewMode);
   $('gameDim').classList.toggle('dimmed', finished && !$('statWindow').classList.contains('hidden'));
   // Every finish shows the stats window at once now, including
   // time expiry (Nov 5, 2026 — the old 3s final-board view is
@@ -7331,6 +7592,12 @@ $('gameStatsBtn').onclick = () => { if (game && game.stats) showStatWindow(game.
 // replay at all (stepReplay returns early).
 $('replayBackBtn').onclick = () => stepReplay(-1);
 $('replayFwdBtn').onclick = () => stepReplay(1);
+// v215 (Jeff, Nov 30, 2026): game-review redesign — the arrows
+// and Hint live in the review buttons row (Exit / Stats / Hint /
+// ← / →); they step the same replay and run the review Hint.
+$('reviewBackBtn').onclick = () => stepReplay(-1);
+$('reviewFwdBtn').onclick = () => stepReplay(1);
+$('reviewHintBtn').onclick = () => reviewBoardHint();
 // Game History review (v123, item 6; renamed v124): Exit returns to
 // the list; Game Stats opens the stat window for that game.
 $('reviewExitBtn').onclick = () => { reviewMode = false; clearReplay(); if (reviewOrigin === 'profile') { show('profileScreen'); if (!profileData) renderProfileUI(); else drawEloChart(); } else showPastGamesCached(); };
@@ -8370,6 +8637,10 @@ function openPastGameLocalDetail(rec) {
   if (!g) return;
   if (g.board && g.premiums) { try { g.board.__premiums = g.premiums; } catch {} }
   game = g; gameFetchAt = Date.now(); pending = []; selectedRack = null;
+  // v215: the review deck comes from this record's per-move rack
+  // log — the only place racks survive (a synced game's outbox
+  // record is deleted on sync, and the server never stores racks).
+  game._reviewPlays = (rec.plays || []).slice();
   reviewMode = true;
   replayIndex = (g.moveLog && g.moveLog.length) ? g.moveLog.length : null;
   statShownGameId = g.id;
@@ -8560,7 +8831,7 @@ async function openPastGameDetail(gameId) {
   if (!g) return;
   // Review mode: the finished game, its final board, and the
   // replay arrows. The auto stat window is suppressed (the user
-  // opens it from the review row's Game Stats button instead).
+  // opens it from the review row's Stats button instead).
   game = g; gameFetchAt = Date.now(); pending = []; selectedRack = null;
   reviewMode = true;
   // Start at the final board (v124): the arrows, the point bubble
@@ -8580,6 +8851,12 @@ function enterReviewScreen() {
   gameAppliedSeq = gameFetchSeq;
   clearStatDelay();
   countdownActive = false;
+  // v215: a fresh review starts with no Hint state — a previous
+  // review left mid-Reveal must not leak its label or highlight
+  // into this one (renderReplay also resets on every step).
+  reviewHintStage = null; reviewHintCells = null; reviewHintMove = null; reviewHintStep = -1;
+  const reviewHintBtn = $('reviewHintBtn');
+  if (reviewHintBtn) reviewHintBtn.textContent = 'Hint';
   $('statWindow').classList.add('hidden');
   $('gameDim').classList.remove('dimmed');
   $('countdownOverlay').classList.add('hidden');

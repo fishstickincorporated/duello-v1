@@ -275,6 +275,7 @@ present again; a flex-shared cell previously squeezed them to half width. */
    gold as the puzzle Hint. */
 .lastplay.review-move.optimal{color:#03eaff}
 .lastplay.review-move.bingo{color:#ffd166}
+.lastplay.review-move.bingo .pts{color:#ffd166}
 #gameScreen #rack.review-rack{margin-top:18px}
 .controls button.nav-arrow{font-size:20px;font-weight:800;line-height:1}
 .rack{display:flex;gap:6px;justify-content:space-between;margin:8px 0;min-height:57px}

@@ -150,7 +150,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 219;
+const APP_VERSION = 220;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -4519,7 +4519,18 @@ function renderReviewMoveLine(n) {
   const wordStr = words.length ? words.join(', ') : (m.mainWord || '');
   const opt = replayMoveIsOptimal(n);
   const bingo = (m.placements || []).length === 6;
-  moveEl.textContent = wordStr + ' +' + (m.score || 0) + (opt ? ' • Optimal Move!' : '');
+  // v220 (Jeff, Dec 1, 2026): the +## rides in a .pts span (blue),
+  // exactly as in a live game — the words stay grey, the score is
+  // blue. An optimal move is all blue via .optimal; a bingo stays
+  // wholly gold via .bingo (style.css overrides .pts gold there).
+  // The textContent assignment first: the test harness's DOM stub
+  // keeps textContent/innerHTML as independent strings (it never
+  // derives textContent from parsed HTML), so both are set — in a
+  // real browser the innerHTML below replaces the text node and the
+  // derived textContent is byte-identical to the old textContent form.
+  const lineText = wordStr + ' +' + (m.score || 0) + (opt ? ' • Optimal Move!' : '');
+  moveEl.textContent = lineText;
+  moveEl.innerHTML = wordStr + ' <span class="pts">+' + (m.score || 0) + '</span>' + (opt ? ' • Optimal Move!' : '');
   moveEl.classList.toggle('optimal', opt);
   moveEl.classList.toggle('bingo', bingo && !opt);
   moveEl.classList.toggle('from-human', m.side === 'human');

@@ -27,6 +27,12 @@ let replayIndex = null, reviewMode = false;
 // is cached per replay step (reviewHintStep) so stepping away and
 // back re-solves; any board rebuild (renderReplay) clears it.
 let reviewHintStage = null, reviewHintMove = null, reviewHintStep = -1;
+// v217 follow-up (Jeff, Nov 30, 2026): the Optimal button's hanging
+// bubble shows the step's optimal score, so the optimal for the
+// current review step is computed at render time, not just on tap —
+// cached per game + step so re-renders (polls, stat dismiss) do not
+// re-run the solver, and stepping to another step recomputes.
+let reviewOptCacheGame = null, reviewOptCacheStep = -1, reviewOptCacheMove = null, reviewOptCacheRack = null;
 // v182: where the review was entered from — 'gamelog' (Game History
 // list) or 'profile' (a longest/best word on the Profile tab).
 // Exit routes back to the same place instead of always the log.
@@ -4549,6 +4555,15 @@ function reviewApplyGold(mv, n) {
     if (!cell) continue;
     for (const k of Array.from(cell.children || [])) { if (String(k.className || '').split(/\s+/).includes('tile')) k.remove(); }
     cell.classList.remove('last-word');
+    // v217 follow-up (item 2): the textContent wipe below also
+    // removes a point bubble attached to this cell — but NOT the
+    // inline zIndex attachBubble set on it. A played cell keeping
+    // zIndex 50 paints over the gold bubble's parent cell (also
+    // zIndex 50) whenever it comes later in DOM order, which is
+    // how Jeff's AJI bubble ended up tucked behind its right
+    // neighbour. The wipe must take the stacking context with it;
+    // hideBubble cannot clean it because the bubble is already gone.
+    cell.style.zIndex = '';
     const prem = game.premiums && game.premiums[`${p.row},${p.col}`];
     cell.textContent = prem || '';
   }
@@ -4576,6 +4591,36 @@ function reviewApplyGold(mv, n) {
   const target = replayMainWordLastCell(goldBoard, { placements: mv.placements, mainWord: mv.mainWord });
   if (target) attachBubble(mv.score || 0, target, 'gold');
 }
+// v217 follow-up (item 3, Jeff Nov 30, 2026): the Optimal button's
+// own chrome. When ENABLED its border is GOLD (#ffd166, not the
+// blue the other buttons keep) and a point bubble hangs off its
+// bottom edge — centred, straddling the border, BLACK with a THIN
+// GOLD outline and GOLD numbers showing the optimal move's score
+// for THIS review step (to entice the tap). The Hide state keeps
+// the gold border but has NO bubble; the DISABLED state (optimal
+// already played / no rack) stays grey as-is, no border, no bubble.
+// The score is computed at render time via the per-game/step/rack
+// cache (reviewOptCache*) so stepping to another step updates the
+// bubble; reviewBoardHint reuses the same cached move on tap. The
+// rack is part of the key: replayRackAt can return a different rack
+// for the same step when the server plays arrive after the local
+// log (or a test mutates the rack) — a stale cached move would
+// reveal the wrong optimal and show the wrong bubble score.
+function reviewSyncOptimalButton(n) {
+  const btn = $('reviewHintBtn');
+  const bub = $('reviewOptimalBubble');
+  if (!btn) return;
+  const revealed = reviewHintStage === 'revealed';
+  btn.classList.toggle('optimal-gold', !btn.disabled);
+  if (!bub) return;
+  if (revealed || btn.disabled) { bub.classList.add('hidden'); return; }
+  const rackKey = (replayRackAt(n) || []).join(',');
+  let mv = null;
+  if (game && reviewOptCacheGame === game.id && reviewOptCacheStep === n && reviewOptCacheRack === rackKey) mv = reviewOptCacheMove;
+  else { mv = reviewOptimalMove(n); reviewOptCacheGame = game ? game.id : null; reviewOptCacheStep = n; reviewOptCacheRack = rackKey; reviewOptCacheMove = mv; }
+  if (mv) { bub.textContent = String(mv.score || 0); bub.classList.remove('hidden'); }
+  else bub.classList.add('hidden');
+}
 function reviewBoardHint() {
   if (!reviewMode || replayIndex === null) return;
   const n = replayIndex;
@@ -4594,7 +4639,18 @@ function reviewBoardHint() {
   // works.
   if (replayMoveIsOptimal(n)) return;
   if (reviewHintStep !== n || !reviewHintMove) {
-    reviewHintMove = reviewOptimalMove(n);
+    // v217 follow-up (item 3): reuse the render-time cache when it
+    // already holds this step's optimal for the CURRENT rack (the
+    // button bubble showed its score) instead of re-running the
+    // solver on tap. The rack is part of the key — if it changed
+    // since the render, recompute and refresh the cache.
+    const rackKey = (replayRackAt(n) || []).join(',');
+    if (game && reviewOptCacheGame === game.id && reviewOptCacheStep === n && reviewOptCacheRack === rackKey && reviewOptCacheMove) {
+      reviewHintMove = reviewOptCacheMove;
+    } else {
+      reviewHintMove = reviewOptimalMove(n);
+      reviewOptCacheGame = game ? game.id : null; reviewOptCacheStep = n; reviewOptCacheRack = rackKey; reviewOptCacheMove = reviewHintMove;
+    }
     reviewHintStep = n;
   }
   const mv = reviewHintMove;
@@ -4602,6 +4658,7 @@ function reviewBoardHint() {
   reviewApplyGold(mv, n);
   reviewHintStage = 'revealed';
   if (btn) btn.textContent = 'Hide';
+  reviewSyncOptimalButton(n);
 }
 function renderReplay() {
   if (replayIndex === null || !game) return;
@@ -4700,6 +4757,10 @@ function renderReplay() {
       reviewHintStage = 'revealed'; reviewHintMove = revealedMove; reviewHintStep = n;
       if (hintBtn) { hintBtn.textContent = 'Hide'; hintBtn.disabled = false; }
     }
+    // v217 follow-up (item 3): the Optimal button's gold border +
+    // hanging score bubble for this step (gold border, no bubble
+    // once revealed; grey, no bubble when disabled).
+    reviewSyncOptimalButton(n);
     return;
   }
   // A just-finished game (not a review) keeps the old status line:
@@ -7204,6 +7265,20 @@ function attachBubble(score, target, kind) {
   const cell = cells[target[0] * 10 + target[1]];
   if (!cell) return;
   const b = document.createElement('div'); b.className = 'play-bubble' + (kind ? ' ' + kind : ''); b.textContent = score;
+  // v217 follow-up (item 1): the revealed-optimal bubble's inverse
+  // colours (BLACK base, GOLD numbers) are set inline as well as in
+  // style.css (.play-bubble.gold) — the v217 web + iOS pushes both
+  // omitted style.css, so the live site and Jeff's TestFlight build
+  // served the v216 stylesheet, which has no .play-bubble.gold rule
+  // and the bubble rendered as a normal gold bubble (Jeff's AJI
+  // screenshot: gold "26"). The bubble must invert in EVERY reveal
+  // path, whatever stylesheet is in hand. The thin GOLD outline is
+  // set inline too (Jeff, Nov 30 — reverses the outline-only-on-the-
+  // button call): the board bubble now matches the Optimal button's
+  // bubble — black base, thin gold outline, gold numbers. An
+  // already-played optimal's bubble ('last' kind) never takes this
+  // branch and stays normal gold with black numbers and NO outline.
+  if (kind === 'gold') { b.style.background = '#1a1d24'; b.style.color = '#ffd166'; b.style.webkitTextFillColor = '#ffd166'; b.style.border = '1px solid #ffd166'; }
   cell.style.position = 'relative'; cell.style.zIndex = '50'; cell.appendChild(b);
 }
 function showBubble(score, mainCells) {
@@ -9099,6 +9174,7 @@ function enterReviewScreen() {
   // review left mid-Reveal must not leak its label or tiles
   // into this one (renderReplay also resets on every step).
   reviewHintStage = null; reviewHintMove = null; reviewHintStep = -1;
+  reviewOptCacheGame = null; reviewOptCacheStep = -1; reviewOptCacheMove = null; reviewOptCacheRack = null;
   const reviewHintBtn = $('reviewHintBtn');
   if (reviewHintBtn) reviewHintBtn.textContent = 'Optimal';
   $('statWindow').classList.add('hidden');

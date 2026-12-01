@@ -252,6 +252,11 @@ name or a big score never reflows the board. Names never wrap. */
 .inner-glow .glow-cell{border-radius:8px;aspect-ratio:1;animation:glow 3.2s ease-in-out infinite}
 @keyframes glow{0%,100%{box-shadow:inset 0 0 0 2px rgba(3,234,255,.35)}50%{box-shadow:inset 0 0 0 2px rgba(3,234,255,.9)}}
 .tile{width:100%;height:100%;border-radius:8px;overflow:hidden;background:linear-gradient(180deg,#7df3ff 0%,#03eaff 50%,#00b8d2 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.65),inset 0 -2px 0 rgba(0,90,110,.35);color:#1a1d24;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;position:relative;cursor:grab;user-select:none;touch-action:none}
+/* v217: review Optimal reveal — gold tiles (the SVG face is gold
+   too; this paints the tile behind it, notably the rounded
+   corners the SVG rect does not cover). Black letters/numbers
+   come from the gold tileSVG variant. */
+.tile.gold{background:linear-gradient(180deg,#ffe9a8 0%,#ffd166 50%,#e0a92e 100%)}
 .tile svg,.drag-ghost svg{width:100%;height:100%;display:block;pointer-events:none}
 .tile.pending{outline:1px solid #ffd166}
 /* Board tiles must cover their whole cell even if a premium label is ever
@@ -281,6 +286,33 @@ present again; a flex-shared cell previously squeezed them to half width. */
 .controls button.armed-red{background:#ff1303;color:#fff;border-color:transparent}
 .controls button .penalty{display:block;font-size:11px;line-height:1.2;font-weight:700}
 .controls button:disabled{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
+/* v217 follow-up (item 3, Jeff Nov 30, 2026): the review Optimal
+   button — a GOLD border when enabled (Exit/Stats/arrows keep
+   Duello blue) and a point bubble hanging off its bottom edge,
+   centred, straddling the border (half above / half below). The
+   bubble is BLACK with a THIN GOLD outline and GOLD numbers
+   showing the step's optimal score; the board's revealed-optimal
+   bubble has the same thin gold outline (Jeff, Nov 30 — the
+   outline now lives on BOTH bubbles). The bubble is a sibling of
+   the button inside #reviewOptimalWrap (not a child of the button)
+   so the button's textContent stays the plain label; the wrap is
+   the flex item, the button fills it. */
+#reviewOptimalWrap{flex:1;position:relative;display:flex}
+#reviewOptimalWrap #reviewHintBtn{flex:1 1 0;min-width:0}
+/* v217 follow-up (Jeff, Nov 30, 2026): the five review buttons are
+   EXACTLY equal width. As a flex row they were not: the Optimal item
+   lives in #reviewOptimalWrap, and the wrap came out content-sized
+   (the Optimal label's min-content, 59.6px) while the four direct
+   buttons split the rest (71.6px) — min-width:0 on the row items did
+   not fix it. As a grid with five 1fr tracks the widths are equal by
+   construction on every device (the gap scales on Duo, the tracks
+   adapt); min-width:0 on the items keeps a tight label from ever
+   stretching a track. Scoped to #reviewButtons only — the game and
+   puzzle button rows stay flex. */
+#reviewButtons{display:grid;grid-template-columns:repeat(5,1fr)}
+#reviewButtons > *{min-width:0}
+#reviewHintBtn.optimal-gold:not(:disabled){border-color:#ffd166}
+.optimal-bubble{position:absolute;bottom:-10px;left:50%;transform:translateX(-50%);background:#1a1d24;color:#ffd166;-webkit-text-fill-color:#ffd166;border:1px solid #ffd166;border-radius:10px;padding:2px 7px;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:800;line-height:1.2;white-space:nowrap;z-index:60;pointer-events:none}
 /* v191: the Daily Puzzle Share button used to go solid Duello blue
    once a valid word had been made (.share-ready). v214 (Jeff, Nov
    30, 2026) moved Share beside the final score, grey with a blue
@@ -655,6 +687,8 @@ html,body{overscroll-behavior:none}
 
 
 .play-bubble{position:absolute;bottom:-10px;right:-10px;background:#ffd166;color:#1a1d24;-webkit-text-fill-color:#1a1d24;font-size:12px;font-weight:800;text-shadow:none;padding:2px 6px;border-radius:10px;z-index:50}
+/* v217: the revealed-optimal point bubble — BLACK with GOLD numbers and a THIN GOLD outline (same as the Optimal button's bubble, Jeff Nov 30). */
+.play-bubble.gold{background:#1a1d24;color:#ffd166;-webkit-text-fill-color:#ffd166;border:1px solid #ffd166}
 .rack.instant .tile{transition:none}
 
 /* Countdown sits over the board only, so the number is in the exact

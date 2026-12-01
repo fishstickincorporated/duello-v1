@@ -150,7 +150,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 221;
+const APP_VERSION = 222;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -4292,7 +4292,7 @@ function humanOutOfTime() {
 // game says "Leave" anymore.
 function isFreeExitBotGame() {
   return !!(game && (game.botType === 'competitive' || game.botType === 'fishstick')
-    && Array.isArray(game.moveLog) && game.moveLog.length === 0);
+    && Array.isArray(game.moveLog) && game.moveLog.filter((e) => !e || !e.passed).length === 0);
 }
 function forfeitLabel() {
   if (isFreeExitBotGame()) return 'Exit';
@@ -4367,14 +4367,17 @@ function replayClocksAt(n) {
 }
 // v148: whether the move at replay step n was optimal. The moveLog
 // entry carries no isOptimal flag — it lives on game.moves[side] —
-// so match by index: the nth play by side S in the log is
-// game.moves[S][n]. Passes are never logged, so the counts align.
+// so match by index: the nth NON-PASS play by side S in the log is
+// game.moves[S][n]. Passes are logged since v222 (as review steps),
+// so the count skips them, or every optimal flag after a pass
+// would shift by one. A pass step itself is never optimal.
 function replayMoveIsOptimal(n) {
   if (!game || !game.moveLog || n < 1 || n > game.moveLog.length) return false;
   const m = game.moveLog[n - 1];
+  if (m.passed) return false;
   const moves = (game.moves && game.moves[m.side]) || [];
   let idx = -1;
-  for (let i = 0; i < n; i++) if (game.moveLog[i].side === m.side) idx++;
+  for (let i = 0; i < n; i++) if (game.moveLog[i].side === m.side && !game.moveLog[i].passed) idx++;
   if (moves[idx] && moves[idx].isOptimal) return true;
   // v196: server games opened from Game History (or a profile stat)
   // carry no game.moves — serializeGame never sends it — so fall
@@ -4446,6 +4449,12 @@ function replayRackAt(n) {
   const log = game.moveLog || [];
   const m = log[n - 1];
   if (!m) return null;
+  // v222: a pass step shows empty dark tiles — the rack does not
+  // change on a pass, and no rack is logged for one (a plays entry
+  // with empty placements would fail sync validation, so none
+  // exists). The board is likewise unchanged (replayStateAt rebuilds
+  // from placements, and a pass has none).
+  if (m.passed) return null;
   const plays = game._reviewPlays || null;
   // v215: server plays first (future games — persisted on sync /
   // recorded on every online play), the local record second
@@ -4459,7 +4468,12 @@ function replayRackAt(n) {
   for (const p of rackLog) {
     if (p && key(p.placements) === want && Array.isArray(p.rack) && p.rack.length === 6) return p.rack.slice();
   }
-  const byIdx = rackLog[n - 1];
+  // v222: the index fallback counts NON-PASS entries only — plays
+  // has one entry per real move, while the log may also hold pass
+  // steps, so the plain log index would drift after a pass.
+  let nonPass = 0;
+  for (let i = 0; i < n; i++) if (!log[i].passed) nonPass++;
+  const byIdx = rackLog[nonPass - 1];
   if (byIdx && Array.isArray(byIdx.rack) && byIdx.rack.length === 6) return byIdx.rack.slice();
   return null;
 }
@@ -4502,6 +4516,7 @@ function renderReviewMoveLine(n) {
     moveEl.textContent = '';
     moveEl.classList.remove('optimal');
     moveEl.classList.remove('bingo');
+    moveEl.classList.remove('auto-pass');
     moveEl.classList.remove('from-bot');
     moveEl.classList.add('from-human');
     return;
@@ -4511,10 +4526,27 @@ function renderReviewMoveLine(n) {
     moveEl.textContent = 'Final board';
     moveEl.classList.remove('optimal');
     moveEl.classList.remove('bingo');
+    moveEl.classList.remove('auto-pass');
     moveEl.classList.remove('from-bot');
     moveEl.classList.add('from-human');
     return;
   }
+  // v222 (Jeff, Dec 1, 2026): a no-moves auto-pass is a move in
+  // the review log — "no possible moves, -30s", whole line red.
+  // No optimal/bingo: a pass has no move to be optimal, and the
+  // -30s is not a score. Same textContent/innerHTML pairing as
+  // v220 (the harness stub keeps them independent).
+  if (m.passed) {
+    moveEl.textContent = 'no possible moves, -30s';
+    moveEl.innerHTML = 'no possible moves, <span class="pts">-30s</span>';
+    moveEl.classList.remove('optimal');
+    moveEl.classList.remove('bingo');
+    moveEl.classList.add('auto-pass');
+    moveEl.classList.toggle('from-human', m.side === 'human');
+    moveEl.classList.toggle('from-bot', m.side !== 'human');
+    return;
+  }
+  moveEl.classList.remove('auto-pass');
   const words = (m.words || []).map((w) => w.word).filter(Boolean);
   const wordStr = words.length ? words.join(', ') : (m.mainWord || '');
   const opt = replayMoveIsOptimal(n);
@@ -4549,6 +4581,9 @@ function reviewOptimalMove(n) {
   // button bubble and the tap go through this function).
   const lm = (game.moveLog || [])[n - 1];
   if (!lm || lm.side !== 'human') return null;
+  // v222: Optimal is disabled on a pass step — a pass has no move
+  // to improve (the rack guard in renderReplay disables it too).
+  if (lm.passed) return null;
   const rack = replayRackAt(n);
   if (!rack) return null;
   const st = replayStateAt(n - 1);
@@ -4937,7 +4972,10 @@ function renderGame() {
   const lastHtml = (l) => {
     if (!l) return '';
     if (l.passed) {
-      if (l.noMoves) return '<span class="lp-words">No moves available, passed</span> <span class="pts">-30s</span>';
+      // v222 (Jeff, Dec 1, 2026): a no-moves auto-pass reads
+      // "no possible moves, -30s" — not the old "No moves
+      // available, passed". A manual pass keeps "passed -30s".
+      if (l.noMoves) return '<span class="lp-words">no possible moves,</span> <span class="pts">-30s</span>';
       return '<span class="lp-words">passed</span> <span class="pts">-30s</span>';
     }
     const words = (l.words && l.words.length) ? l.words : [l.word];
@@ -4954,7 +4992,16 @@ function renderGame() {
   // Blank after a game / in a review (v126): the last-play line under
   // the scoreboard is for a live game. A finished game shows the move
   // in the replay status instead, so this stays empty.
+  // v222 (Jeff, Dec 1, 2026): a no-moves auto-pass is the latest
+  // action — show it even when the clock-0 branch below would pick
+  // the opponent's move instead (game 425: the second auto-pass
+  // never showed at all, because the human clock was already 0).
+  // lastBy is set on every action incl. passes, so it is the
+  // recency source — the moveLog check would miss server games,
+  // whose log is only serialized once finished.
   if (game.status === 'finished') shownLast = null;
+  else if (game.lastBy === 'human' && game.lastHuman && game.lastHuman.passed && game.lastHuman.noMoves) shownLast = game.lastHuman;
+  else if (game.lastBy === 'bot' && game.lastBot && game.lastBot.passed && game.lastBot.noMoves) shownLast = game.lastBot;
   else if (game.clocks.human <= 0) shownLast = game.lastBot || game.lastHuman;
   else if (game.clocks.bot <= 0) shownLast = game.lastHuman || game.lastBot;
   else shownLast = game.clocks.turn === 'human' ? (game.lastBot || game.lastHuman) : (game.lastHuman || game.lastBot);
@@ -4963,6 +5010,8 @@ function renderGame() {
   // behind, and the next live last-play line would stay blue/gold.
   if (!reviewMode) { $('lastPlay').classList.remove('review-move'); $('lastPlay').classList.remove('optimal'); $('lastPlay').classList.remove('bingo'); }
   $('lastPlay').innerHTML = lastHtml(shownLast);
+  // v222: the auto-pass line is red, whole line (words and -30s).
+  $('lastPlay').classList.toggle('auto-pass', !!shownLast && !!shownLast.passed && !!shownLast.noMoves);
   $('lastPlay').classList.toggle('from-human', !!shownLast && shownLast === game.lastHuman);
   $('lastPlay').classList.toggle('from-bot', !!shownLast && shownLast === game.lastBot);
   // Inner 6x6 glow lives in a persistent overlay (see index.html), not on
@@ -6633,6 +6682,9 @@ async function runLocalBotTurnInner() {
     game.clocks.bot = Math.max(0, game.clocks.bot - 30000);
     game.lastBot = { word: null, points: 0, passed: true, auto: true, noMoves: true };
     game.lastBy = 'bot'; game.lastCells = [];
+    // v222: the bot's no-moves pass is a review step too, same
+    // shape as the human's (no plays entry — see the human branch).
+    (game.moveLog = game.moveLog || []).push({ side: 'bot', passed: true, auto: true, noMoves: true, placements: [], clocks: { human: game.clocks.human, bot: game.clocks.bot } });
     resetByoyomi('bot'); // v157: an auto-pass is the bot acting — refresh the 12s.
     game.clocks.turn = 'human'; game.clocks.turnStartedAt = Date.now(); gameFetchAt = Date.now(); game.botThinkUntil = null; game.botThinkMs = null;
     const humanMoves = await solveMoves(game.board, game.humanRack, isFirst, false).catch(() => []);
@@ -6699,6 +6751,13 @@ async function applyHumanNoMovePassLocal() {
   game.consecutivePasses++; game.consecutiveNoMoves++;
   game.lastHuman = { word: null, points: 0, passed: true, auto: true, noMoves: true };
   game.lastBy = 'human'; game.lastCells = [];
+  // v222 (Jeff, Dec 1, 2026): the pass is a step in the review log
+  // — "no possible moves, -30s", in sequence, with the post-pass
+  // clocks (replayClocksAt then rewinds to them exactly). No plays
+  // entry: a plays entry with empty placements fails sync
+  // validation (replayOfflineSync requires placements), and the
+  // server's plays/moveLog alignment counts non-pass moves only.
+  (game.moveLog = game.moveLog || []).push({ side: 'human', passed: true, auto: true, noMoves: true, placements: [], clocks: { human: game.clocks.human, bot: game.clocks.bot } });
   startLocalBotTurn();
   persistOfflineGame(); renderGame();
   return false;
@@ -6948,9 +7007,18 @@ function normalizeSyncPayload(p) {
     p.plays = plays.filter((_, i) => !drop.has(i));
     p.state.moves = keepMoves;
     p.state.scores = scores;
-    // moveLog is global-chronological, parallel to plays.
-    if (Array.isArray(p.state.moveLog) && p.state.moveLog.length === plays.length) {
-      p.state.moveLog = p.state.moveLog.filter((_, i) => !drop.has(i));
+    // moveLog is global-chronological, parallel to plays — except
+    // v222 pass steps, which are in moveLog only. The length guard
+    // counts non-pass entries, and the filter walks them in order
+    // against the plays indices, keeping every pass step.
+    if (Array.isArray(p.state.moveLog) && p.state.moveLog.filter((e) => !e || !e.passed).length === plays.length) {
+      let pi = 0;
+      p.state.moveLog = p.state.moveLog.filter((e) => {
+        if (e && e.passed) return true;
+        const keep = !drop.has(pi);
+        pi++;
+        return keep;
+      });
     }
     // Winner + Elo delta from the repaired scores (forfeits keep theirs).
     if (p.state.reason !== 'By forfeit') {

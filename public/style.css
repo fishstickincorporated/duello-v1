@@ -276,6 +276,12 @@ present again; a flex-shared cell previously squeezed them to half width. */
 .lastplay.review-move.optimal{color:#03eaff}
 .lastplay.review-move.bingo{color:#ffd166}
 .lastplay.review-move.bingo .pts{color:#ffd166}
+/* v222 (Jeff, Dec 1, 2026): a no-moves auto-pass reads
+   "no possible moves, -30s" in red, live and in review —
+   the whole line, words and -30s alike. The .pts rule must
+   beat .lastplay .pts blue (three classes to two). */
+.lastplay.auto-pass{color:#ff1303}
+.lastplay.auto-pass .pts{color:#ff1303}
 #gameScreen #rack.review-rack{margin-top:18px}
 .controls button.nav-arrow{font-size:20px;font-weight:800;line-height:1}
 .rack{display:flex;gap:6px;justify-content:space-between;margin:8px 0;min-height:57px}

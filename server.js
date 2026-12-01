@@ -1002,10 +1002,12 @@ function serializeGame(game, user) {
     // v215: the per-move rack log for game reviews (future games
     // only) — same finished-only rule as moveLog, same per-viewer
     // side flip (the rack itself is the mover's and needs no flip).
-    // Only sent when it aligns with moveLog (same length), so a
-    // legacy partial log never reaches the client. Past games have
-    // no log and get nothing — their review shows empty tiles.
-    plays: game.status === 'finished' && Array.isArray(game.plays) && Array.isArray(game.moveLog) && game.plays.length === game.moveLog.length ? game.plays.map((e) => isOpponent ? { ...e, side: e.side === 'human' ? 'bot' : 'human' } : e) : undefined,
+    // Only sent when it aligns with moveLog (same number of real
+    // moves — v222 pass steps are in moveLog only, with no rack
+    // entry), so a legacy partial log never reaches the client.
+    // Past games have no log and get nothing — their review shows
+    // empty tiles.
+    plays: game.status === 'finished' && Array.isArray(game.plays) && Array.isArray(game.moveLog) && game.plays.length === game.moveLog.filter((e) => !e || !e.passed).length ? game.plays.map((e) => isOpponent ? { ...e, side: e.side === 'human' ? 'bot' : 'human' } : e) : undefined,
     // Presence (v123, item 2): whether the real opponent is
     // currently connected (seen within 10s). The client fades their
     // pfp grey while they are gone. Human games only.
@@ -1319,10 +1321,11 @@ function updateStatsForMove(game, side, move, bestScoreBefore) {
 // either side has played a move is a FREE EXIT — no loss, no stats,
 // no Game History entry. Persona and real-player games never
 // free-exit (their forfeit is a loss even before the first move).
-// "No moves played" is the moveLog being empty. Passes are not
-// logged, so a pass does not count as a move here.
+// "No moves played" is the moveLog having no real moves. Passes
+// are logged since v222 (as review steps), so they do not count
+// as a move here.
 function hasNoMoves(game) {
-  if (Array.isArray(game.moveLog)) return game.moveLog.length === 0;
+  if (Array.isArray(game.moveLog)) return game.moveLog.filter((e) => !e || !e.passed).length === 0;
   const hm = (game.moves && game.moves.human) || [];
   const bm = (game.moves && game.moves.bot) || [];
   return hm.length === 0 && bm.length === 0;
@@ -1584,6 +1587,11 @@ function runBotTurn(game) {
     game.consecutiveNoMoves++;
     game.clocks.bot = Math.max(0, game.clocks.bot - 30000);
     game.lastBot = { word: null, points: 0, passed: true, auto: true, noMoves: true };
+    game.lastBy = 'bot';
+    // v222: the pass is a step in the review log (same shape as the
+    // client logs it) — no plays entry: plays is one entry per real
+    // move, and the serializeGame alignment counts non-pass moves.
+    (game.moveLog = game.moveLog || []).push({ side: 'bot', passed: true, auto: true, noMoves: true, placements: [], clocks: { human: game.clocks.human, bot: game.clocks.bot } });
     game.turn = 'human'; game.turnStartedAt = Date.now();
     // Neither side has a move: end at once instead of handing the
     // game to a human turn that can never play.
@@ -1631,6 +1639,9 @@ function applyHumanNoMovePass(game) {
   game.consecutivePasses++;
   game.consecutiveNoMoves++;
   game.lastHuman = { word: null, points: 0, passed: true, auto: true, noMoves: true };
+  game.lastBy = 'human';
+  // v222: review-log step for the pass (see runBotTurn above).
+  (game.moveLog = game.moveLog || []).push({ side: 'human', passed: true, auto: true, noMoves: true, placements: [], clocks: { human: game.clocks.human, bot: game.clocks.bot } });
   startBotTurn(game);
   return false;
 }
@@ -1653,6 +1664,9 @@ function applyBotNoMovePass(game) {
   game.consecutivePasses++;
   game.consecutiveNoMoves++;
   game.lastBot = { word: null, points: 0, passed: true, auto: true, noMoves: true };
+  game.lastBy = 'bot';
+  // v222: review-log step for the pass (see runBotTurn above).
+  (game.moveLog = game.moveLog || []).push({ side: 'bot', passed: true, auto: true, noMoves: true, placements: [], clocks: { human: game.clocks.human, bot: game.clocks.bot } });
   game.turn = 'human'; game.turnStartedAt = Date.now();
   return false;
 }

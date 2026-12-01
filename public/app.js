@@ -150,7 +150,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 218;
+const APP_VERSION = 219;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -8963,15 +8963,13 @@ function pastGameLocalRowEl(rec) {
   else picEl.textContent = '🤖';
   const oppEl = document.createElement('span');
   oppEl.className = 'past-game-opp';
-  // v218 (Jeff, Nov 30, 2026): the Doppelgänger bot always shows
-  // as @doppelganger in the game log — the synced rows already get
-  // '@doppelganger' from the server (server.js:3416), but this
-  // offline row hardcoded the display name 'Doppelgänger'. The
-  // stored handle is 'doppelganger' (no ä; server.js:68-69) — that
-  // is the canonical handle, with the @ prefix. (Fishstick has the
-  // same split — '@fishstick' synced vs 'Fishstick' here — but
-  // Jeff only named dopp, so Fishstick is left alone.)
-  oppEl.textContent = rec.botType === 'fishstick' ? 'Fishstick' : '@doppelganger';
+  // v219 (Jeff, Dec 1, 2026): both bots always show as their @handle
+  // in the game log — the synced rows already get '@doppelganger' /
+  // '@fishstick' from the server (server.js:3569), but this offline
+  // row hardcoded the display names. The stored handles are
+  // 'doppelganger' and 'fishstick' (server.js:66-69) — those are the
+  // canonical handles, with the @ prefix.
+  oppEl.textContent = rec.botType === 'fishstick' ? '@fishstick' : '@doppelganger';
   const scoreEl = document.createElement('span');
   scoreEl.className = 'past-game-score num ' + (myScore > oppScore ? 'past-game-score-win' : 'past-game-score-loss');
   scoreEl.textContent = `${myScore}–${oppScore}`;

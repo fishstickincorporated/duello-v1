@@ -45,10 +45,19 @@ let selectedRack = null, armed = {}, currentBot = 'competitive';
 // leave a drag alive with pointer capture held, so every later tap went to
 // the captured tile instead of the button underneath — the frozen screen
 // in Jeff's screenshot, and the "tap elsewhere, then Play works" pattern.
-let activeDragCleanup = null, dragRegisteredAt = 0;
-function registerDragCleanup(fn) { if (activeDragCleanup && activeDragCleanup !== fn) { try { activeDragCleanup(); } catch {} } activeDragCleanup = fn; dragRegisteredAt = Date.now(); }
-function clearDragCleanup(fn) { if (activeDragCleanup === fn) { activeDragCleanup = null; dragRegisteredAt = 0; } }
-function cleanupStuckDrag() { if (activeDragCleanup) { const fn = activeDragCleanup; activeDragCleanup = null; dragRegisteredAt = 0; try { fn(); } catch {} } }
+let activeDragCleanup = null, dragRegisteredAt = 0, dragCaptureEl = null, dragCaptureId = null;
+function registerDragCleanup(fn, el, pointerId) { if (activeDragCleanup && activeDragCleanup !== fn) { try { activeDragCleanup(); } catch {} } activeDragCleanup = fn; dragRegisteredAt = Date.now(); dragCaptureEl = el || null; dragCaptureId = (pointerId == null ? null : pointerId); }
+function clearDragCleanup(fn) { if (activeDragCleanup === fn) { activeDragCleanup = null; dragRegisteredAt = 0; dragCaptureEl = null; dragCaptureId = null; } }
+function cleanupStuckDrag() { if (activeDragCleanup) { const fn = activeDragCleanup; activeDragCleanup = null; dragRegisteredAt = 0; dragCaptureEl = null; dragCaptureId = null; try { fn(); } catch {} } }
+// v217 item 9: is the live drag's pointer still physically down?
+// While it is, the element holds pointer capture; once the pointer
+// lifts the UA releases capture, even when the pointerup event
+// itself was lost — so capture is the discriminator between a HELD
+// drag (never clean up) and a STRANDED one (clean up after 3s).
+// No capture support / never captured: false, i.e. the old rule.
+function dragPointerHeld() {
+  try { return !!(dragCaptureEl && dragCaptureId !== null && typeof dragCaptureEl.hasPointerCapture === 'function' && dragCaptureEl.hasPointerCapture(dragCaptureId)); } catch { return false; }
+}
 // v212 (item 9): a drag whose pointerup never arrives (pointer capture
 // lost/failed on iOS, finger lifted off-element, app backgrounded
 // mid-drag) leaves activeDragCleanup set, and renderGame() then
@@ -135,7 +144,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 216;
+const APP_VERSION = 217;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -956,6 +965,11 @@ function puzzleLiveValidate() {
   st.msg = '';
   st.lastPct = Math.min(100, res.score / st.puzzle.optimalScore * 100);
   st.lastScore = res.score;
+  // v217 item 10: solving on your own clears a Hint that is up —
+  // the outlines go away with the solve (the Hint button is already
+  // disabled then). puzzleBoardHintSet(false) strips the outlines
+  // at once; the re-render keeps them off.
+  if (st.hintStage === 'hinted' && st.lastScore >= st.puzzle.optimalScore) { st.hintStage = null; st.hintCells = null; puzzleBoardHintSet(false); }
   puzzleUpdateStrengthBar();
   puzzleShowBubble(res.score, res.mainCells);
   puzzleUpdateStatusEl();
@@ -1118,11 +1132,17 @@ async function processInviteDeepLink(username) {
   await loadServerFriends(true);
   showFriendsTab();
 }
+// v217 item 11 (Jeff, Nov 30, 2026): a ?friend= link auto-adds, like
+// ?invite= — no accept/decline step. The invite-accept endpoint
+// creates the friendship at once (an existing pending row in either
+// direction upgrades; already-friends is a no-op; self is
+// short-circuited above). text-request (pending request + prompt)
+// stays on the server for old builds only.
 async function processFriendDeepLink(username) {
   username = String(username || '').trim().toLowerCase();
   if (!username || (me && username === me.username)) { showFriendsTab(); return; }
   try {
-    await api('/api/friends/text-request', { method: 'POST', body: JSON.stringify({ username }) });
+    await api('/api/friends/invite-accept', { method: 'POST', body: JSON.stringify({ username }) });
   } catch {
     // Offline or a failed request: keep the link pending so the
     // next poll retries instead of landing on an empty Friends tab.
@@ -1172,7 +1192,7 @@ function enablePuzzleRackDrag(el, idx) {
     dragging = true; moved = false; startX = e.clientX; startY = e.clientY; drop = null; captureId = e.pointerId;
     hapticLight(); // pickup buzz
     puzzleDragLive = true;
-    registerDragCleanup(cleanup);
+    registerDragCleanup(cleanup, el, e.pointerId);
     try { el.setPointerCapture(e.pointerId); } catch {}
   });
   el.addEventListener('pointermove', e => {
@@ -1264,7 +1284,7 @@ function enablePuzzlePlacedDrag(el, p) {
     dragging = true; moved = false; startX = e.clientX; startY = e.clientY; drop = null; captureId = e.pointerId;
     hapticLight(); // pickup buzz
     puzzleDragLive = true;
-    registerDragCleanup(cleanup);
+    registerDragCleanup(cleanup, el, e.pointerId);
     try { el.setPointerCapture(e.pointerId); } catch {}
   });
   el.addEventListener('pointermove', e => {
@@ -1372,12 +1392,13 @@ function puzzleBoardRecall() {
   // v214: recalling clears any Hint/Reveal review state — the
   // highlight goes away and the button reads Hint again, so a
   // Recall after Reveal leaves a clean board.
-  st.hintStage = null; st.hintCells = null;
-  // v215: strip the outline from the live cells at once — the
-  // rebuild below confirms it (a re-rendered board never carries
-  // 'opt-hint' without hintCells), so the highlight is gone even
-  // before the new cells land.
-  puzzleBoardHintSet(false);
+  // v217 item 10 (Jeff, Nov 30, 2026): EXCEPT when the Hint is up —
+  // a Recall must NOT hide it. The outlines stay until Reveal or a
+  // solve on your own, so only clear the hint state when the stage
+  // is NOT 'hinted' (Hide's stage is 'revealed'; the auto-recall in
+  // the Hint branch runs before any hint is set, so it clears as a
+  // no-op there).
+  if (st.hintStage !== 'hinted') { st.hintStage = null; st.hintCells = null; puzzleBoardHintSet(false); }
   renderPuzzleBoard();
   puzzleLiveValidate();
 }
@@ -1466,6 +1487,12 @@ function puzzleBoardHint() {
   const mv = puzzleOptimalMove(st);
   if (!mv) return;
   if (st.hintStage !== 'hinted') {
+    // v217 (Jeff, Nov 30, 2026): Hint recalls whatever is on the
+    // board first — exactly what the Recall button does — so the
+    // outlines land on an empty board and the rack is restored.
+    // No tiles placed: no recall, so the in-place highlight (v215)
+    // still rebuilds nothing.
+    if (st.placed.length) puzzleBoardRecall();
     st.hintCells = new Set((mv.highlightCells || mv.mainCells || []).map(([r, c]) => r + ',' + c));
     st.hintStage = 'hinted';
     // v215: highlight in place — no renderPuzzleBoard() (see
@@ -2618,18 +2645,27 @@ function renderPersonAddBtn() {
   const btn = $('personAddBtn');
   if (!modalPerson) return;
   btn.disabled = false;
+  // v217 item 12 refinement (Jeff, Nov 30, 2026) variant (3): already
+  // a friend AND in a live game with them — both actions are moot,
+  // so the card carries no button at all. display:none (not
+  // visibility) so the card shrinks with no empty space where the
+  // button was.
+  if (isModalFriend() && isLiveGameWith(modalPerson)) { btn.style.display = 'none'; return; }
+  // v217 item 12: personas are stats-only — no Add Friend, no Play.
+  // (Personas never accept a request, so the old Add Friend toggle
+  // was a dead end; bots never reach this modal at all.)
+  if (modalPerson.isPersona) { btn.style.display = 'none'; return; }
+  if (modalPerson.isYou) { btn.style.display = 'none'; return; }
+  btn.style.display = '';
   // A friend's profile shows Play, not Add Friend / Friends:
   // tapping it challenges them, same as the play icon on the
-  // Friends list.
+  // Friends list. (Challenges require friendship — the server
+  // enforces it — so a non-friend never gets Play here, only
+  // Add Friend.)
   if (isModalFriend()) {
     btn.classList.remove('sent');
     btn.innerHTML = '<span>Play</span>';
     btn.setAttribute('aria-label', `Play ${modalPerson.name}`);
-  } else if (modalPerson.isPersona) {
-    const requested = getFriendRequests().includes(modalPerson.username);
-    btn.classList.toggle('sent', requested);
-    btn.innerHTML = requested ? friendSentHTML() : `${friendAddSVG()}<span>Add Friend</span>`;
-    btn.setAttribute('aria-label', requested ? `Cancel friend request to ${modalPerson.name}` : `Add ${modalPerson.name} as a friend`);
   } else {
     const requested = isRealRequested(modalPerson.username);
     btn.classList.toggle('sent', requested);
@@ -2660,6 +2696,12 @@ async function openPersonModal(person) {
   $('personRank').textContent = knownRank != null ? knownRank : '—';
   if (mapRank == null && !isOffline()) {
     api('/api/users/rank?username=' + encodeURIComponent(person.username)).then(d => { setRank(person.username, d.rank); if (modalPerson && modalPerson.username === person.username) $('personRank').textContent = d.rank; }).catch(() => {});
+  }
+  // v217 item 12: a card opened from the game log carries no Elo in
+  // the history row — fetch it once (users + personas), same pattern
+  // as the rank fetch above; '—' until it lands.
+  if (person.elo === '—' && !isOffline()) {
+    api('/api/users/search?q=' + encodeURIComponent(person.username)).then(d => { const u = (d.users || []).find(x => String(x.username || '').toLowerCase() === String(person.username).toLowerCase()); if (u && u.elo != null && modalPerson && modalPerson.username === person.username) $('personElo').textContent = u.elo; }).catch(() => {});
   }
   $('personAddBtn').style.display = person.isYou ? 'none' : '';
   renderPersonAddBtn();
@@ -2694,6 +2736,35 @@ $('personAddBtn').onclick = async () => {
   }
   renderPersonAddBtn();
 };
+// v217 item 12 (Jeff, Nov 30, 2026): the opponent's player card from
+// the current game — live game and review alike. Same person shape
+// as the stat window's oppPerson (Elo as of the review step when
+// reviewing). Bots have no profile, so this returns null for them;
+// pre-v44 persona games carry no username, so that pfp is not
+// tappable either.
+function gameOpponentPerson() {
+  if (!game) return null;
+  const isPersonaGame = game.botType === 'persona';
+  const isHumanGame = game.botType === 'human';
+  const botUsername = isPersonaGame ? game.persona?.username : isHumanGame ? game.opponent?.username : null;
+  if (!botUsername) return null;
+  const oppInfo = isHumanGame ? game.opponent : game.persona;
+  const botFullName = [oppInfo.firstName, oppInfo.lastName].filter(Boolean).join(' ') || botUsername;
+  return { name: botFullName, username: botUsername, elo: (reviewMode && game.eloBeforeBot != null) ? game.eloBeforeBot : game.botElo, photoData: oppInfo?.photoData || null, isYou: false, isPersona: isPersonaGame };
+}
+function openGameOpponentCard() {
+  const p = gameOpponentPerson();
+  if (p) openPersonModal(p);
+}
+// v217 item 12 refinement: variant (3) — the card's person is the
+// opponent of the live game in progress (status 'active'). A
+// finished/reviewed game is not live, so log and review taps never
+// hit this.
+function isLiveGameWith(person) {
+  if (!person || !game || game.status !== 'active') return false;
+  const opp = game.botType === 'human' ? game.opponent?.username : game.botType === 'persona' ? game.persona?.username : null;
+  return !!opp && String(opp).toLowerCase() === String(person.username || '').toLowerCase();
+}
 function toLbRow(u) {
   return {
     id: u.id, isPersona: !!u.isPersona, rank: u.rank,
@@ -3713,8 +3784,10 @@ async function startChallenge(r) {
     // A real challenge goes through the friends backend: the
     // recipient sees it at the top of their Friends page and
     // accepts or declines there. Wait up to 60 seconds, polling
-    // the challenge every 2 seconds; Cancel (or the timeout)
-    // withdraws it so it never sits stale on their page.
+    // the challenge every 1 second (v217 item 7: was 2s — the
+    // challenger learns of the accept up to 2s sooner now); Cancel
+    // (or the timeout) withdraws it so it never sits stale on their
+    // page.
     // Sync first (v111): the challenge is created from the server
     // Elo, so finished offline games must land before it goes out.
     if (!isOffline()) await syncBeforeOnlinePlay();
@@ -3745,7 +3818,7 @@ async function startChallenge(r) {
         if (ch.status === 'declined') { searchingActive = false; searchTimer = null; liveChallengeId = null; $('searchingText').textContent = `${first} declined the challenge.`; stopSearchingDots(); $('searchCancelBtn').textContent = 'Back to Friends'; return; }
         if (ch.status !== 'pending') { searchingActive = false; searchTimer = null; liveChallengeId = null; $('searchingText').textContent = `That challenge ended.`; stopSearchingDots(); $('searchCancelBtn').textContent = 'Back to Friends'; return; }
       } catch {}
-      waited += 2000;
+      waited += 1000;
       if (waited >= CHALLENGE_WAIT_MS) {
         searchingActive = false; searchTimer = null; liveChallengeId = null;
         // v194: the accept may have landed while the last poll was in
@@ -3762,9 +3835,9 @@ async function startChallenge(r) {
         $('searchCancelBtn').textContent = 'Back to Friends';
         return;
       }
-      if (searchingActive) searchTimer = setTimeout(pollChallenge, 2000);
+      if (searchingActive) searchTimer = setTimeout(pollChallenge, 1000);
     };
-    searchTimer = setTimeout(pollChallenge, 2000);
+    searchTimer = setTimeout(pollChallenge, 1000);
     return;
   }
   searchTimer = setTimeout(() => {
@@ -3864,7 +3937,7 @@ function exitVoidGame(g) {
 // says so; if the other player never loads in, the countdown starts
 // on its own after 15 seconds rather than hanging forever. A game
 // that is already started (a late join) skips the countdown entirely.
-let waitingForSync = false, syncFallbackTimer = null;
+let waitingForSync = false, syncFallbackTimer = null, syncPollTimer = null;
 // v193: how long the shared countdown may take to arrive (stream or
 // poll) before this phone falls back to a local one. A module-level
 // let so the harness can shrink it — the production value is 15s.
@@ -3946,6 +4019,32 @@ function enterGameScreen() {
       waitingForSync = false;
       startCountdown(Date.now() + 5000);
     }, SYNC_FALLBACK_MS);
+    // v217 item 7: while waiting for the shared countdown, poll the
+    // game every 1s — the SSE broadcast is the fast path, but a
+    // dropped stream left the waiter with only the 15s fallback
+    // (no 1s poll runs during the wait: pollBotTurn is turn-gated
+    // and beginBotTurn never runs before the game starts). The poll
+    // stops itself the moment waitingForSync clears.
+    if (syncPollTimer) clearTimeout(syncPollTimer);
+    const syncPoll = async () => {
+      syncPollTimer = null;
+      if (!waitingForSync || !game || game.id !== syncGameId) return;
+      try {
+        const fresh = await api(`/api/games/${syncGameId}`);
+        if (!waitingForSync || !game || game.id !== syncGameId) return;
+        if (fresh && fresh.status === 'void') { exitVoidGame(fresh); return; }
+        if (fresh && fresh.countdownRemainingMs != null) {
+          // The shared end is stamped: start the countdown at once,
+          // exactly like the fallback below (not via the tick
+          // watcher — the poll already holds the answer).
+          waitingForSync = false;
+          startCountdown(Date.now() + fresh.countdownRemainingMs);
+          return;
+        }
+      } catch {}
+      if (waitingForSync && game && game.id === syncGameId) syncPollTimer = setTimeout(syncPoll, 1000);
+    };
+    syncPollTimer = setTimeout(syncPoll, 1000);
     return;
   }
   if (resumeSkipCountdown) {
@@ -4100,6 +4199,7 @@ async function endCountdown() {
 function startCountdown(targetMs) {
   if (countdownInterval) clearInterval(countdownInterval);
   if (syncFallbackTimer) { clearTimeout(syncFallbackTimer); syncFallbackTimer = null; }
+  if (syncPollTimer) { clearTimeout(syncPollTimer); syncPollTimer = null; }
   waitingForSync = false;
   countdownActive = true; countdownTargetMs = targetMs; countdownPaused = false; countdownPausedRemainingMs = 0;
   $('gameScreen').classList.add('counting');
@@ -4137,10 +4237,15 @@ function boardCell(r, c) { return game.board[r][c]; }
 // them as paths changes nothing about validation or drag.
 const TILE_LETTER_PATHS = {"A":"M29.61 76Q27.99 76 27.12 74.61Q26.25 73.22 26.95 71.65L43.25 32.73Q44.12 30.7 46.09 30.7Q48.17 30.7 48.93 32.73L65.28 71.77Q65.92 73.39 65.08 74.69Q64.24 76 62.56 76Q61.69 76 60.91 75.51Q60.12 75.01 59.77 74.14L45.39 38.42H47.02L32.4 74.14Q31.99 75.07 31.21 75.54Q30.43 76 29.61 76ZM32.69 66.02 35.01 61.04H57.75L60.07 66.02Z","B":"M33.85 76Q32.57 76 31.7 75.13Q30.83 74.26 30.83 72.98V33.72Q30.83 32.38 31.7 31.54Q32.57 30.7 33.85 30.7H47.71Q51.66 30.7 54.64 32.24Q57.63 33.78 59.34 36.5Q61.05 39.23 61.05 42.77Q61.05 45.61 59.51 47.9Q57.98 50.19 55.31 51.52Q59.14 52.45 61.46 55.18Q63.78 57.9 63.78 62.31Q63.78 66.31 61.89 69.39Q60.01 72.46 56.64 74.23Q53.28 76 48.93 76ZM36.86 70.43H48.93Q51.6 70.43 53.63 69.5Q55.66 68.58 56.82 66.78Q57.98 64.98 57.98 62.31Q57.98 59.82 56.82 58.19Q55.66 56.57 53.63 55.73Q51.6 54.89 48.93 54.89H36.86ZM36.86 49.32H47.71Q51.02 49.32 53.13 47.7Q55.25 46.07 55.25 42.77Q55.25 39.46 53.13 37.86Q51.02 36.27 47.71 36.27H36.86Z","C":"M49.57 76.58Q44.87 76.58 40.78 74.81Q36.69 73.04 33.65 69.88Q30.6 66.72 28.89 62.49Q27.18 58.25 27.18 53.32Q27.18 48.45 28.89 44.25Q30.6 40.04 33.65 36.88Q36.69 33.72 40.75 31.92Q44.81 30.12 49.57 30.12Q54.03 30.12 57.25 31.28Q60.47 32.44 63.72 35.11Q64.18 35.46 64.44 35.83Q64.7 36.21 64.79 36.59Q64.88 36.97 64.88 37.49Q64.88 38.59 64.1 39.31Q63.31 40.04 62.21 40.13Q61.11 40.21 60.06 39.4Q57.92 37.55 55.63 36.56Q53.34 35.57 49.57 35.57Q46.14 35.57 43.13 36.97Q40.11 38.36 37.82 40.79Q35.53 43.23 34.25 46.45Q32.98 49.67 32.98 53.32Q32.98 57.03 34.25 60.25Q35.53 63.47 37.82 65.91Q40.11 68.34 43.13 69.71Q46.14 71.07 49.57 71.07Q52.52 71.07 55.16 70.06Q57.8 69.04 60.24 67.24Q61.28 66.49 62.3 66.58Q63.31 66.66 64.01 67.39Q64.7 68.11 64.7 69.39Q64.7 69.97 64.47 70.52Q64.24 71.07 63.78 71.53Q60.65 74.03 57.08 75.3Q53.51 76.58 49.57 76.58Z","D":"M32.11 76Q30.83 76 29.96 75.13Q29.09 74.26 29.09 72.98V33.72Q29.09 32.38 29.96 31.54Q30.83 30.7 32.11 30.7H42.61Q47.59 30.7 51.68 32.35Q55.77 34.01 58.79 37.05Q61.8 40.1 63.43 44.22Q65.05 48.33 65.05 53.32Q65.05 58.31 63.43 62.46Q61.8 66.6 58.79 69.65Q55.77 72.69 51.68 74.35Q47.59 76 42.61 76ZM35.12 70.66H42.61Q47.48 70.66 51.22 68.43Q54.96 66.2 57.11 62.28Q59.25 58.37 59.25 53.32Q59.25 48.22 57.11 44.33Q54.96 40.45 51.22 38.24Q47.48 36.04 42.61 36.04H35.12Z","E":"M34.52 76Q33.24 76 32.37 75.13Q31.5 74.26 31.5 72.98V33.72Q31.5 32.38 32.37 31.54Q33.24 30.7 34.52 30.7H60.73Q62.07 30.7 62.88 31.48Q63.69 32.27 63.69 33.54Q63.69 34.76 62.88 35.52Q62.07 36.27 60.73 36.27H37.53V50.36H54.18Q55.51 50.36 56.32 51.15Q57.14 51.93 57.14 53.15Q57.14 54.37 56.32 55.15Q55.51 55.93 54.18 55.93H37.53V70.43H60.73Q62.07 70.43 62.88 71.19Q63.69 71.94 63.69 73.16Q63.69 74.43 62.88 75.22Q62.07 76 60.73 76Z","F":"M33.04 76Q31.76 76 30.89 75.13Q30.02 74.26 30.02 72.98V33.72Q30.02 32.38 30.89 31.54Q31.76 30.7 33.04 30.7H59.25Q60.59 30.7 61.4 31.48Q62.21 32.27 62.21 33.54Q62.21 34.76 61.4 35.52Q60.59 36.27 59.25 36.27H36.05V50.36H52.7Q54.03 50.36 54.84 51.15Q55.66 51.93 55.66 53.15Q55.66 54.37 54.84 55.15Q54.03 55.93 52.7 55.93H36.05V72.98Q36.05 74.26 35.18 75.13Q34.31 76 33.04 76Z","G":"M49.57 76.58Q44.87 76.58 40.78 74.81Q36.69 73.04 33.65 69.88Q30.6 66.72 28.89 62.49Q27.18 58.25 27.18 53.32Q27.18 48.45 28.89 44.25Q30.6 40.04 33.65 36.88Q36.69 33.72 40.75 31.92Q44.81 30.12 49.57 30.12Q54.03 30.12 57.25 31.28Q60.47 32.44 63.72 35.11Q64.18 35.46 64.44 35.83Q64.7 36.21 64.79 36.59Q64.88 36.97 64.88 37.49Q64.88 38.59 64.1 39.34Q63.31 40.1 62.18 40.16Q61.05 40.21 60.06 39.4Q57.92 37.55 55.63 36.56Q53.34 35.57 49.57 35.57Q46.14 35.57 43.13 36.97Q40.11 38.36 37.82 40.79Q35.53 43.23 34.25 46.45Q32.98 49.67 32.98 53.32Q32.98 57.03 34.25 60.25Q35.53 63.47 37.82 65.91Q40.11 68.34 43.13 69.71Q46.14 71.07 49.57 71.07Q52.52 71.07 55.16 70.06Q57.8 69.04 60.24 67.24Q61.28 66.49 62.3 66.58Q63.31 66.66 64.01 67.39Q64.7 68.11 64.7 69.39Q64.7 69.97 64.5 70.52Q64.3 71.07 63.78 71.53Q60.7 74.09 57.11 75.33Q53.51 76.58 49.57 76.58ZM64.7 69.39 58.91 68.23V57.85H50.9Q49.62 57.85 48.76 57.09Q47.89 56.34 47.89 55.18Q47.89 54.02 48.76 53.26Q49.62 52.51 50.9 52.51H61.75Q63.08 52.51 63.89 53.35Q64.7 54.19 64.7 55.53Z","H":"M29.56 76Q28.28 76 27.41 75.13Q26.54 74.26 26.54 72.98V33.72Q26.54 32.38 27.41 31.54Q28.28 30.7 29.56 30.7Q30.89 30.7 31.73 31.54Q32.57 32.38 32.57 33.72V50.36H59.48V33.72Q59.48 32.38 60.36 31.54Q61.23 30.7 62.5 30.7Q63.84 30.7 64.65 31.54Q65.46 32.38 65.46 33.72V72.98Q65.46 74.26 64.65 75.13Q63.84 76 62.5 76Q61.23 76 60.36 75.13Q59.48 74.26 59.48 72.98V55.7H32.57V72.98Q32.57 74.26 31.73 75.13Q30.89 76 29.56 76Z","I":"M46 76Q44.72 76 43.85 75.13Q42.98 74.26 42.98 72.98V33.72Q42.98 32.38 43.85 31.54Q44.72 30.7 46 30.7Q47.33 30.7 48.17 31.54Q49.02 32.38 49.02 33.72V72.98Q49.02 74.26 48.17 75.13Q47.33 76 46 76Z","J":"M44.38 76.58Q40.32 76.58 37.16 74.81Q33.99 73.04 32.23 69.88Q30.46 66.72 30.46 62.66Q30.46 61.33 31.33 60.48Q32.2 59.64 33.47 59.64Q34.81 59.64 35.65 60.48Q36.49 61.33 36.49 62.66Q36.49 65.15 37.5 67.07Q38.52 68.98 40.29 70.06Q42.06 71.13 44.38 71.13Q46.7 71.13 48.49 70.06Q50.29 68.98 51.31 67.07Q52.32 65.15 52.32 62.66V33.72Q52.32 32.38 53.16 31.54Q54 30.7 55.28 30.7Q56.61 30.7 57.48 31.54Q58.35 32.38 58.35 33.72V62.66Q58.35 66.72 56.56 69.88Q54.76 73.04 51.63 74.81Q48.49 76.58 44.38 76.58Z","K":"M35.47 76Q34.26 76 33.36 75.13Q32.46 74.26 32.46 72.98V33.72Q32.46 32.44 33.36 31.57Q34.26 30.7 35.47 30.7Q36.75 30.7 37.62 31.57Q38.49 32.44 38.49 33.72V51.12L57.69 31.92Q58.38 31.22 58.96 30.96Q59.54 30.7 60.18 30.7Q61.63 30.7 62.27 31.57Q62.91 32.44 62.73 33.63Q62.56 34.82 61.63 35.81L46.84 50.65L61.92 71.19Q62.62 72.17 62.5 73.3Q62.39 74.43 61.69 75.22Q60.99 76 59.83 76Q58.21 76 57.34 74.72L42.66 54.83L38.49 59.01V72.98Q38.49 74.26 37.62 75.13Q36.75 76 35.47 76Z","L":"M36.14 76Q34.86 76 34.02 75.13Q33.18 74.26 33.18 72.98V33.72Q33.18 32.44 34.05 31.57Q34.92 30.7 36.14 30.7Q37.42 30.7 38.29 31.57Q39.16 32.44 39.16 33.72V69.97H60.15Q61.43 69.97 62.3 70.84Q63.17 71.71 63.17 72.98Q63.17 74.26 62.3 75.13Q61.43 76 60.15 76Z","M":"M26.34 76Q25.06 76 24.19 75.13Q23.32 74.26 23.32 72.98V33.72Q23.32 32.38 24.19 31.54Q25.06 30.7 26.34 30.7Q28.08 30.7 29.01 32.33L47.16 68.69H45.3L62.99 32.33Q63.92 30.7 65.66 30.7Q66.94 30.7 67.81 31.54Q68.68 32.38 68.68 33.72V72.98Q68.68 74.26 67.78 75.13Q66.88 76 65.66 76Q64.39 76 63.52 75.13Q62.65 74.26 62.65 72.98V42.07L63.81 41.78L48.61 72.75Q47.62 74.26 46 74.26Q44.09 74.26 43.22 72.46L28.19 42.36L29.35 42.07V72.98Q29.35 74.26 28.48 75.13Q27.61 76 26.34 76Z","N":"M30.69 76Q29.41 76 28.57 75.13Q27.73 74.26 27.73 72.98V33.72Q27.73 32.38 28.57 31.54Q29.41 30.7 30.69 30.7Q32.08 30.7 33.01 31.8L58.3 65.44V33.72Q58.3 32.38 59.17 31.54Q60.04 30.7 61.31 30.7Q62.65 30.7 63.46 31.54Q64.27 32.38 64.27 33.72V72.98Q64.27 74.26 63.46 75.13Q62.65 76 61.31 76Q60.73 76 60.06 75.74Q59.4 75.48 58.99 74.96L33.7 41.32V72.98Q33.7 74.26 32.86 75.13Q32.02 76 30.69 76Z","O":"M46.03 76.58Q40.92 76.58 36.69 74.87Q32.46 73.16 29.41 70.06Q26.37 66.95 24.69 62.69Q23 58.43 23 53.32Q23 48.22 24.69 43.98Q26.37 39.75 29.41 36.65Q32.46 33.54 36.69 31.83Q40.92 30.12 46.03 30.12Q51.13 30.12 55.34 31.83Q59.54 33.54 62.62 36.65Q65.69 39.75 67.37 43.98Q69.06 48.22 69.06 53.32Q69.06 58.43 67.37 62.69Q65.69 66.95 62.62 70.06Q59.54 73.16 55.34 74.87Q51.13 76.58 46.03 76.58ZM46.03 71.13Q49.8 71.13 52.96 69.77Q56.12 68.4 58.44 66Q60.76 63.59 62.01 60.34Q63.26 57.09 63.26 53.32Q63.26 49.55 62.01 46.3Q60.76 43.06 58.44 40.65Q56.12 38.24 52.96 36.91Q49.8 35.57 46.03 35.57Q42.26 35.57 39.1 36.91Q35.94 38.24 33.65 40.65Q31.36 43.06 30.08 46.3Q28.8 49.55 28.8 53.32Q28.8 57.09 30.08 60.34Q31.36 63.59 33.65 66Q35.94 68.4 39.1 69.77Q42.26 71.13 46.03 71.13Z","P":"M36.75 76Q35.47 76 34.6 75.13Q33.73 74.26 33.73 72.98V33.72Q33.73 32.38 34.6 31.54Q35.47 30.7 36.75 30.7H48.35Q52.7 30.7 56.06 32.62Q59.43 34.53 61.31 37.92Q63.2 41.32 63.2 45.72Q63.2 49.96 61.31 53.26Q59.43 56.57 56.06 58.43Q52.7 60.28 48.35 60.28H39.77V72.98Q39.77 74.26 38.92 75.13Q38.08 76 36.75 76ZM39.77 54.71H48.35Q51.02 54.71 53.05 53.55Q55.08 52.39 56.24 50.36Q57.4 48.33 57.4 45.72Q57.4 42.94 56.24 40.82Q55.08 38.71 53.05 37.49Q51.02 36.27 48.35 36.27H39.77Z","Q":"M61.86 75.07 49.74 62.95Q48.81 62.02 48.81 60.89Q48.81 59.76 49.74 58.83Q50.67 57.9 51.8 57.9Q52.93 57.9 53.86 58.83L65.98 71.01Q66.85 71.94 66.88 73.04Q66.91 74.14 65.98 75.07Q65.05 76 63.92 76Q62.79 76 61.86 75.07ZM46.03 76.58Q40.92 76.58 36.69 74.87Q32.46 73.16 29.41 70.06Q26.37 66.95 24.69 62.69Q23 58.43 23 53.32Q23 48.22 24.69 43.98Q26.37 39.75 29.41 36.65Q32.46 33.54 36.69 31.83Q40.92 30.12 46.03 30.12Q51.13 30.12 55.34 31.83Q59.54 33.54 62.62 36.65Q65.69 39.75 67.37 43.98Q69.06 48.22 69.06 53.32Q69.06 58.43 67.37 62.69Q65.69 66.95 62.62 70.06Q59.54 73.16 55.34 74.87Q51.13 76.58 46.03 76.58ZM46.03 71.13Q49.8 71.13 52.96 69.77Q56.12 68.4 58.44 66Q60.76 63.59 62.01 60.34Q63.26 57.09 63.26 53.32Q63.26 49.55 62.01 46.3Q60.76 43.06 58.44 40.65Q56.12 38.24 52.96 36.91Q49.8 35.57 46.03 35.57Q42.26 35.57 39.1 36.91Q35.94 38.24 33.65 40.65Q31.36 43.06 30.08 46.3Q28.8 49.55 28.8 53.32Q28.8 57.09 30.08 60.34Q31.36 63.59 33.65 66Q35.94 68.4 39.1 69.77Q42.26 71.13 46.03 71.13Z","R":"M36.49 76Q35.21 76 34.34 75.13Q33.47 74.26 33.47 72.98V33.72Q33.47 32.38 34.34 31.54Q35.21 30.7 36.49 30.7H46.93Q51.28 30.7 54.64 32.53Q58.01 34.36 59.89 37.55Q61.78 40.74 61.78 44.97Q61.78 48.91 59.89 51.99Q58.01 55.06 54.64 56.8Q51.28 58.54 46.93 58.54H39.5V72.98Q39.5 74.26 38.66 75.13Q37.82 76 36.49 76ZM60.56 76Q59.75 76 59.08 75.65Q58.41 75.3 57.95 74.55L47.51 57.73L53.37 56.05L62.88 71.36Q63.92 73.04 63.17 74.52Q62.41 76 60.56 76ZM39.5 52.97H46.93Q49.6 52.97 51.63 51.96Q53.66 50.94 54.82 49.12Q55.98 47.29 55.98 44.97Q55.98 42.42 54.82 40.45Q53.66 38.47 51.63 37.37Q49.6 36.27 46.93 36.27H39.5Z","S":"M46.23 76.58Q42.52 76.58 39.16 75.42Q35.79 74.26 33.3 72.17Q30.8 70.08 29.64 67.36Q29.06 66.14 29.67 65.1Q30.28 64.05 31.73 63.76Q32.78 63.53 33.79 64.08Q34.81 64.63 35.33 65.73Q36.02 67.18 37.62 68.4Q39.21 69.62 41.48 70.37Q43.74 71.13 46.23 71.13Q49.02 71.13 51.36 70.26Q53.71 69.39 55.16 67.73Q56.61 66.08 56.61 63.65Q56.61 60.57 54.21 58.14Q51.8 55.7 46.29 55.12Q39.1 54.42 34.98 50.89Q30.86 47.35 30.86 42.13Q30.86 38.3 33.01 35.63Q35.15 32.96 38.84 31.57Q42.52 30.18 47.04 30.18Q50.58 30.18 53.22 31.17Q55.86 32.15 57.83 33.89Q59.8 35.63 61.25 38.01Q62.07 39.29 61.92 40.42Q61.78 41.55 60.79 42.19Q59.69 42.88 58.41 42.48Q57.14 42.07 56.5 40.97Q55.57 39.29 54.24 38.13Q52.9 36.97 51.1 36.3Q49.31 35.63 46.87 35.63Q42.58 35.57 39.68 37.23Q36.78 38.88 36.78 42.3Q36.78 44.04 37.68 45.64Q38.58 47.23 40.98 48.39Q43.39 49.55 47.91 50.02Q54.82 50.71 58.67 54.22Q62.53 57.73 62.53 63.47Q62.53 66.78 61.17 69.21Q59.8 71.65 57.51 73.3Q55.22 74.96 52.29 75.77Q49.36 76.58 46.23 76.58Z","T":"M46.03 76Q44.75 76 43.88 75.13Q43.01 74.26 43.01 72.98V30.7H49.05V72.98Q49.05 74.26 48.17 75.13Q47.3 76 46.03 76ZM30.48 36.27Q29.27 36.27 28.48 35.49Q27.7 34.7 27.7 33.49Q27.7 32.27 28.48 31.48Q29.27 30.7 30.48 30.7H61.52Q62.73 30.7 63.52 31.48Q64.3 32.27 64.3 33.49Q64.3 34.7 63.52 35.49Q62.73 36.27 61.52 36.27Z","U":"M46.26 76.93Q40.69 76.93 36.4 74.87Q32.11 72.81 29.7 69.16Q27.29 65.5 27.29 60.8V33.72Q27.29 32.38 28.16 31.54Q29.03 30.7 30.31 30.7Q31.64 30.7 32.49 31.54Q33.33 32.38 33.33 33.72V60.8Q33.33 63.94 34.98 66.34Q36.63 68.75 39.56 70.11Q42.49 71.48 46.26 71.48Q49.91 71.48 52.73 70.11Q55.54 68.75 57.14 66.34Q58.73 63.94 58.73 60.8V33.72Q58.73 32.38 59.6 31.54Q60.47 30.7 61.75 30.7Q63.08 30.7 63.89 31.54Q64.7 32.38 64.7 33.72V60.8Q64.7 65.5 62.36 69.16Q60.01 72.81 55.83 74.87Q51.66 76.93 46.26 76.93Z","V":"M45.97 76Q44.11 76 43.25 74.09L26.25 35.23Q25.44 33.25 26.08 31.98Q26.71 30.7 28.51 30.7Q30.54 30.7 31.3 32.5L46.2 68.29H45.56L60.76 32.5Q61.22 31.46 61.83 31.08Q62.44 30.7 63.49 30.7Q65.23 30.7 65.89 31.95Q66.56 33.2 65.86 34.7L48.7 74.09Q48.29 75.01 47.62 75.51Q46.96 76 45.97 76Z","W":"M34.23 76Q33.18 76 32.37 75.36Q31.56 74.72 31.21 73.62L19.55 34.88Q18.97 32.96 19.64 31.83Q20.31 30.7 21.81 30.7Q22.8 30.7 23.61 31.25Q24.42 31.8 24.77 32.96L34.92 68.34H33.65L43.04 33.31Q43.27 32.44 44.09 31.86Q44.9 31.28 45.94 31.28Q46.87 31.28 47.71 31.77Q48.55 32.27 48.78 33.25L58.24 68.34H57.08L67.29 32.67Q67.87 30.7 70.24 30.7Q71.87 30.7 72.33 31.95Q72.8 33.2 72.33 34.88L60.67 73.56Q60.27 74.67 59.48 75.33Q58.7 76 57.66 76Q56.56 76 55.77 75.3Q54.99 74.61 54.64 73.62L45.3 37.55H46.7L37.24 73.56Q36.84 74.67 36.05 75.33Q35.27 76 34.23 76Z","X":"M30.86 76Q29.53 76 28.83 75.16Q28.14 74.32 28.14 73.19Q28.14 72.06 28.83 71.13L43.45 51.64L46.06 49.32L59.4 31.57Q60.21 30.7 61.54 30.7Q62.76 30.7 63.46 31.46Q64.15 32.21 64.21 33.31Q64.27 34.41 63.57 35.46L49.48 54.25L46.99 56.45L32.95 75.13Q32.08 76 30.86 76ZM61.2 76Q60.44 76 59.89 75.74Q59.34 75.48 58.88 74.9L45.36 56.16L43.22 54.37L29.59 35.46Q28.89 34.53 29.01 33.43Q29.12 32.33 29.85 31.51Q30.57 30.7 31.79 30.7Q33.3 30.7 33.94 31.57L46.81 49.44L49.02 51.23L63.34 71.13Q64.04 72.06 63.98 73.22Q63.92 74.38 63.2 75.19Q62.47 76 61.2 76Z","Y":"M45.94 76Q44.72 76 43.85 75.13Q42.98 74.26 42.98 72.98V59.47L27.5 35.4Q26.74 34.18 26.92 33.11Q27.09 32.04 27.93 31.37Q28.77 30.7 29.88 30.7Q30.86 30.7 31.44 31.14Q32.02 31.57 32.54 32.38L47.28 55.76H44.96L59.92 32.15Q60.38 31.46 61.02 31.08Q61.66 30.7 62.59 30.7Q63.63 30.7 64.33 31.43Q65.02 32.15 65.14 33.22Q65.26 34.3 64.56 35.4L48.96 59.47V72.98Q48.96 74.26 48.09 75.13Q47.22 76 45.94 76Z","Z":"M30.63 76Q29.3 76 28.51 75.13Q27.73 74.26 27.64 73.13Q27.56 72 28.25 71.13L56.61 36.04H31.21Q29.76 36.04 29.03 35.31Q28.31 34.59 28.37 33.49Q28.31 32.27 29.18 31.48Q30.05 30.7 31.33 30.7H61.25Q62.59 30.7 63.4 31.51Q64.21 32.33 64.33 33.46Q64.44 34.59 63.69 35.46L35.21 70.66H61.25Q62.59 70.66 63.4 71.45Q64.21 72.23 64.21 73.27Q64.21 74.55 63.4 75.28Q62.59 76 61.25 76Z"};
 const TILE_VALUE_PATHS = {"1":"M76.19 28V25.14H80.96V12L76.34 14.89V11.87L81.17 8.74H84.8V25.14H89.22V28Z","2":"M75.4 28V25.33Q76.15 23.68 77.54 22.11Q78.93 20.54 81.03 18.83Q83.05 17.19 83.87 16.12Q84.68 15.05 84.68 14.03Q84.68 11.51 82.15 11.51Q80.92 11.51 80.27 12.17Q79.62 12.84 79.43 14.16L75.56 13.95Q75.89 11.27 77.57 9.86Q79.24 8.45 82.12 8.45Q85.24 8.45 86.91 9.87Q88.58 11.29 88.58 13.86Q88.58 15.22 88.04 16.31Q87.51 17.4 86.68 18.33Q85.84 19.25 84.83 20.06Q83.81 20.86 82.85 21.63Q81.89 22.39 81.11 23.17Q80.32 23.95 79.94 24.84H88.88V28Z","3":"M88.99 22.65Q88.99 25.36 87.21 26.84Q85.43 28.31 82.15 28.31Q79.05 28.31 77.22 26.89Q75.38 25.46 75.07 22.76L78.98 22.42Q79.35 25.2 82.14 25.2Q83.52 25.2 84.29 24.51Q85.05 23.83 85.05 22.42Q85.05 21.14 84.12 20.45Q83.19 19.77 81.36 19.77H80.02V16.67H81.28Q82.93 16.67 83.77 15.99Q84.6 15.31 84.6 14.05Q84.6 12.87 83.94 12.19Q83.27 11.51 82 11.51Q80.81 11.51 80.08 12.17Q79.35 12.82 79.24 14.03L75.4 13.75Q75.7 11.27 77.46 9.86Q79.23 8.45 82.07 8.45Q85.09 8.45 86.79 9.81Q88.5 11.17 88.5 13.58Q88.5 15.38 87.44 16.54Q86.38 17.71 84.38 18.09V18.14Q86.6 18.4 87.79 19.6Q88.99 20.79 88.99 22.65Z","4":"M87.28 24.08V28H83.62V24.08H74.85V21.19L82.99 8.74H87.28V21.22H89.85V24.08ZM83.62 14.92Q83.62 14.18 83.66 13.32Q83.71 12.46 83.74 12.21Q83.38 12.97 82.45 14.42L77.98 21.22H83.62Z","5":"M89.22 21.59Q89.22 24.65 87.31 26.46Q85.41 28.27 82.08 28.27Q79.19 28.27 77.44 26.97Q75.7 25.66 75.29 23.19L79.13 22.87Q79.43 24.1 80.2 24.66Q80.96 25.22 82.12 25.22Q83.56 25.22 84.42 24.31Q85.27 23.39 85.27 21.67Q85.27 20.15 84.46 19.24Q83.66 18.33 82.21 18.33Q80.61 18.33 79.6 19.58H75.85L76.52 8.74H88.1V11.59H80.01L79.69 16.46Q81.09 15.23 83.18 15.23Q85.93 15.23 87.57 16.94Q89.22 18.65 89.22 21.59Z","6":"M88.99 21.7Q88.99 24.77 87.27 26.52Q85.54 28.27 82.51 28.27Q79.1 28.27 77.28 25.89Q75.45 23.5 75.45 18.81Q75.45 13.66 77.31 11.05Q79.16 8.45 82.6 8.45Q85.05 8.45 86.47 9.53Q87.88 10.61 88.47 12.88L84.85 13.38Q84.33 11.48 82.52 11.48Q80.98 11.48 80.09 13.03Q79.21 14.57 79.21 17.72Q79.83 16.69 80.92 16.15Q82.02 15.6 83.4 15.6Q85.98 15.6 87.48 17.24Q88.99 18.88 88.99 21.7ZM85.13 21.81Q85.13 20.17 84.37 19.3Q83.62 18.43 82.29 18.43Q81.02 18.43 80.25 19.24Q79.49 20.06 79.49 21.4Q79.49 23.08 80.29 24.18Q81.09 25.28 82.38 25.28Q83.68 25.28 84.41 24.36Q85.13 23.43 85.13 21.81Z","8":"M89.14 22.57Q89.14 25.28 87.35 26.78Q85.56 28.27 82.23 28.27Q78.94 28.27 77.13 26.78Q75.32 25.29 75.32 22.6Q75.32 20.75 76.38 19.49Q77.45 18.22 79.24 17.92V17.87Q77.68 17.53 76.72 16.32Q75.77 15.12 75.77 13.55Q75.77 11.18 77.44 9.82Q79.12 8.45 82.18 8.45Q85.31 8.45 86.99 9.78Q88.66 11.12 88.66 13.58Q88.66 15.15 87.71 16.34Q86.76 17.53 85.16 17.84V17.9Q87.02 18.2 88.08 19.42Q89.14 20.64 89.14 22.57ZM84.71 13.78Q84.71 12.41 84.08 11.78Q83.45 11.14 82.18 11.14Q79.69 11.14 79.69 13.78Q79.69 16.54 82.21 16.54Q83.46 16.54 84.09 15.9Q84.71 15.26 84.71 13.78ZM85.16 22.26Q85.16 19.24 82.15 19.24Q80.76 19.24 80.01 20.03Q79.27 20.82 79.27 22.31Q79.27 24.01 80.01 24.79Q80.74 25.57 82.26 25.57Q83.75 25.57 84.46 24.79Q85.16 24.01 85.16 22.26Z","9":"M88.96 18.06Q88.96 23.19 87.09 25.73Q85.21 28.27 81.77 28.27Q79.23 28.27 77.78 27.19Q76.34 26.1 75.74 23.75L79.35 23.24Q79.88 25.25 81.81 25.25Q83.42 25.25 84.29 23.71Q85.16 22.16 85.19 19.13Q84.67 20.15 83.49 20.73Q82.3 21.31 80.94 21.31Q78.39 21.31 76.9 19.58Q75.4 17.86 75.4 14.9Q75.4 11.87 77.16 10.16Q78.91 8.45 82.12 8.45Q85.58 8.45 87.27 10.85Q88.96 13.25 88.96 18.06ZM84.9 15.37Q84.9 13.58 84.11 12.52Q83.33 11.46 82.03 11.46Q80.76 11.46 80.03 12.38Q79.29 13.3 79.29 14.93Q79.29 16.53 80.02 17.49Q80.74 18.46 82.04 18.46Q83.27 18.46 84.09 17.62Q84.9 16.78 84.9 15.37Z","10":"M60.62 28V25.14H65.39V12L60.77 14.89V11.87L65.6 8.74H69.23V25.14H73.65V28Z M88.85 18.36Q88.85 23.24 87.18 25.76Q85.5 28.27 82.15 28.27Q75.54 28.27 75.54 18.36Q75.54 14.9 76.26 12.71Q76.98 10.53 78.43 9.49Q79.88 8.45 82.26 8.45Q85.68 8.45 87.27 10.92Q88.85 13.4 88.85 18.36ZM85 18.36Q85 15.7 84.74 14.22Q84.48 12.74 83.9 12.1Q83.33 11.46 82.23 11.46Q81.07 11.46 80.48 12.11Q79.88 12.76 79.63 14.23Q79.38 15.7 79.38 18.36Q79.38 21 79.64 22.48Q79.91 23.97 80.49 24.61Q81.07 25.25 82.18 25.25Q83.27 25.25 83.87 24.58Q84.46 23.9 84.73 22.41Q85 20.92 85 18.36Z"};
-function tileSVG(letter) {
+function tileSVG(letter, gold) {
   const val = ({ A: 1, B: 4, C: 4, D: 3, E: 1, F: 5, G: 3, H: 4, I: 1, J: 9, K: 6, L: 2, M: 4, N: 2, O: 1, P: 4, Q: 10, R: 1, S: 1, T: 1, U: 2, V: 6, W: 5, X: 8, Y: 5, Z: 9 })[letter];
   const gid = 'tg' + (tileSVG.n = (tileSVG.n || 0) + 1);
-  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#7df3ff"/><stop offset="50%" stop-color="#03eaff"/><stop offset="100%" stop-color="#00b8d2"/></linearGradient></defs><rect x="0.5" y="0.5" width="99" height="99" rx="9" fill="url(#${gid})" stroke="rgba(0,90,110,0.4)"/><path d="${TILE_LETTER_PATHS[letter]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/><path d="${TILE_VALUE_PATHS[String(val)]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="1" stroke-linejoin="round" paint-order="stroke"/></svg>`;
+  // v217: gold tiles (review Optimal reveal) — a gold gradient
+  // with BLACK letters and BLACK point numbers (the same #1a1d24
+  // as the blue tiles) and a gold-tinted edge.
+  const stops = gold ? ['#ffe9a8', '#ffd166', '#e0a92e'] : ['#7df3ff', '#03eaff', '#00b8d2'];
+  const edge = gold ? 'rgba(120,80,0,0.45)' : 'rgba(0,90,110,0.4)';
+  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${stops[0]}"/><stop offset="50%" stop-color="${stops[1]}"/><stop offset="100%" stop-color="${stops[2]}"/></linearGradient></defs><rect x="0.5" y="0.5" width="99" height="99" rx="9" fill="url(#${gid})" stroke="${edge}"/><path d="${TILE_LETTER_PATHS[letter]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/><path d="${TILE_VALUE_PATHS[String(val)]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="1" stroke-linejoin="round" paint-order="stroke"/></svg>`;
 }
 // Out of time = human clock at 0 (displayed, i.e. elapsed-adjusted on
 // your turn), whatever the turn field currently says: after timeout the
@@ -4354,8 +4459,10 @@ function renderReviewRack(rack) {
 // v215: the move line, in the live game's .lastplay slot (11px,
 // left for a human move, right for a bot move) — the words formed
 // plus the score, exactly as during a game. Optimal appends
-// "• Optimal Move!" and the whole line is Duello blue — unless the
-// move was a bingo (all 6 tiles), which stays gold.
+// "• Optimal Move!" and the whole line is Duello blue —
+// v217 item 6 (Jeff, Nov 30, 2026): optimal ALWAYS wins, even when
+// the move was also a bingo (all 6 tiles). A bingo colours the line
+// gold only when it was NOT optimal.
 function renderReviewMoveLine(n) {
   const moveEl = $('lastPlay');
   const log = (game && game.moveLog) || [];
@@ -4386,8 +4493,8 @@ function renderReviewMoveLine(n) {
   const opt = replayMoveIsOptimal(n);
   const bingo = (m.placements || []).length === 6;
   moveEl.textContent = wordStr + ' +' + (m.score || 0) + (opt ? ' • Optimal Move!' : '');
-  moveEl.classList.toggle('optimal', opt && !bingo);
-  moveEl.classList.toggle('bingo', bingo);
+  moveEl.classList.toggle('optimal', opt);
+  moveEl.classList.toggle('bingo', bingo && !opt);
   moveEl.classList.toggle('from-human', m.side === 'human');
   moveEl.classList.toggle('from-bot', m.side !== 'human');
 }
@@ -4414,6 +4521,61 @@ function reviewOptimalMove(n) {
 // step's board is still empty (a cell the played move already
 // filled keeps its tile); Hide re-renders the step and resets to
 // Optimal. Stepping to another move (renderReplay) clears the state.
+// v217 (Jeff, Nov 30, 2026): the review's Optimal reveal — the
+// NEWLY placed tiles render GOLD (black letters/numbers) and the
+// point bubble goes BLACK with GOLD numbers, showing the optimal
+// score on the optimal word's last cell. Only tiles the reveal
+// newly places are gold — tiles already on the board stay blue.
+// The gold tiles get the same definition tap as a placed word
+// (showDefinition reads them via the v217 overlay there).
+// Called by reviewBoardHint on a fresh reveal and by renderReplay
+// when a re-render lands on the same revealed step, so the gold
+// survives a poll landing or the stat window dismissing.
+// v217 item 5: the reveal FIRST removes the step's actual play from
+// the board (only that step's move — earlier moves stay, they are
+// the position the optimal is computed from), then places the
+// optimal's tiles. The board after Optimal shows the position
+// BEFORE the step's move, plus the optimal move's tiles. Takes the
+// step number now, so it can derive the pre-move board itself.
+function reviewApplyGold(mv, n) {
+  const pre = replayStateAt(n - 1);
+  const cells = document.querySelectorAll('#board .cell');
+  // Remove the step's played tiles: each played cell's tile child
+  // comes off, the last-word highlight clears, and the premium label
+  // returns, so the cell looks exactly like the pre-move board cell.
+  const played = (game.moveLog[n - 1] && game.moveLog[n - 1].placements) || [];
+  for (const p of played) {
+    const cell = cells[p.row * 10 + p.col];
+    if (!cell) continue;
+    for (const k of Array.from(cell.children || [])) { if (String(k.className || '').split(/\s+/).includes('tile')) k.remove(); }
+    cell.classList.remove('last-word');
+    const prem = game.premiums && game.premiums[`${p.row},${p.col}`];
+    cell.textContent = prem || '';
+  }
+  (mv.placements || []).forEach((p) => {
+    if (pre.board[p.row] && pre.board[p.row][p.col]) return;
+    const cell = cells[p.row * 10 + p.col];
+    if (!cell) return;
+    const t = document.createElement('div');
+    t.className = 'tile gold';
+    t.innerHTML = tileSVG(p.letter, true);
+    t.addEventListener('pointerdown', () => {
+      if (!$('defPopover').classList.contains('hidden')) return;
+      defJustOpened = true;
+      showDefinition(p.row, p.col);
+    });
+    cell.appendChild(t);
+  });
+  // The played move's bubble comes off; the gold bubble shows the
+  // optimal score on the optimal word's last cell (the run walk,
+  // same as the played bubble — the revealed tiles complete the
+  // word, so walk the PRE-move board with them overlaid).
+  hideBubble();
+  const goldBoard = pre.board.map((row) => row.slice());
+  for (const p of mv.placements || []) goldBoard[p.row][p.col] = p.letter;
+  const target = replayMainWordLastCell(goldBoard, { placements: mv.placements, mainWord: mv.mainWord });
+  if (target) attachBubble(mv.score || 0, target, 'gold');
+}
 function reviewBoardHint() {
   if (!reviewMode || replayIndex === null) return;
   const n = replayIndex;
@@ -4425,23 +4587,19 @@ function reviewBoardHint() {
     renderReplay();
     return;
   }
+  // v217: the optimal was already played at this step — the button
+  // is disabled (see renderReplay) and a tap does nothing; there
+  // is nothing to reveal (the optimal tiles are already on the
+  // board). The revealed branch above runs first, so Hide always
+  // works.
+  if (replayMoveIsOptimal(n)) return;
   if (reviewHintStep !== n || !reviewHintMove) {
     reviewHintMove = reviewOptimalMove(n);
     reviewHintStep = n;
   }
   const mv = reviewHintMove;
   if (!mv) return;
-  const st = replayStateAt(n);
-  const cells = document.querySelectorAll('#board .cell');
-  (mv.placements || []).forEach((p) => {
-    if (st.board[p.row] && st.board[p.row][p.col]) return;
-    const cell = cells[p.row * 10 + p.col];
-    if (!cell) return;
-    const t = document.createElement('div');
-    t.className = 'tile';
-    t.innerHTML = tileSVG(p.letter);
-    cell.appendChild(t);
-  });
+  reviewApplyGold(mv, n);
   reviewHintStage = 'revealed';
   if (btn) btn.textContent = 'Hide';
 }
@@ -4507,8 +4665,14 @@ function renderReplay() {
   // v215 (Jeff, Nov 30, 2026): game-review redesign. In a review
   // the status line is gone — the move shows in the .lastplay slot
   // between the scoreboard and the board, as during a game, and the
-  // deck below the board shows the mover's rack at that step. The
-  // Hint state never survives a board rebuild, so it resets here.
+  // deck below the board shows the mover's rack at that step.
+  // v217: the reveal SURVIVES a board rebuild on the SAME step — a
+  // poll landing or the stat window dismissing rebuilds via
+  // renderGame -> renderReplay, and the gold comes back with it.
+  // Stepping away clears it (n !== reviewHintStep); Hide clears
+  // it first (stage null before its renderReplay call).
+  const wasRevealed = reviewMode && reviewHintStage === 'revealed' && reviewHintStep === n && !!reviewHintMove;
+  const revealedMove = wasRevealed ? reviewHintMove : null;
   reviewHintStage = null; reviewHintMove = null; reviewHintStep = -1;
   const hintBtn = $('reviewHintBtn');
   if (hintBtn) hintBtn.textContent = 'Optimal';
@@ -4518,13 +4682,24 @@ function renderReplay() {
     // Hint needs the rack for this step (the solver's input) — a
     // past game with no rack data keeps it disabled, like Share's
     // guard; the rack shows empty tiles instead.
-    if (hintBtn) hintBtn.disabled = !(n >= 1 && !!replayRackAt(n) && !!localEngine);
+    // v217: Optimal is ALSO disabled when the step's move WAS the
+    // optimal — there is nothing to reveal (the optimal tiles are
+    // already on the board). Step 0 is unchanged: replayMoveIsOptimal
+    // is false below move 1, so only the rack condition governs it.
+    if (hintBtn) hintBtn.disabled = !(n >= 1 && !!replayRackAt(n) && !!localEngine) || replayMoveIsOptimal(n);
     const back = $('replayBackBtn'), fwd = $('replayFwdBtn');
     const rback = $('reviewBackBtn'), rfwd = $('reviewFwdBtn');
     if (back) back.disabled = n === 0;
     if (fwd) fwd.disabled = n === total;
     if (rback) rback.disabled = n === 0;
     if (rfwd) rfwd.disabled = n === total;
+    // v217: same-step re-render — put the gold back and restore
+    // the Hide state (Hide stays enabled: it is the undo).
+    if (wasRevealed && revealedMove) {
+      reviewApplyGold(revealedMove, n);
+      reviewHintStage = 'revealed'; reviewHintMove = revealedMove; reviewHintStep = n;
+      if (hintBtn) { hintBtn.textContent = 'Hide'; hintBtn.disabled = false; }
+    }
     return;
   }
   // A just-finished game (not a review) keeps the old status line:
@@ -4568,6 +4743,16 @@ function renderReplay() {
 }
 function stepReplay(dir) {
   if (!replayCanStep()) return;
+  // v217 item 4 (Jeff, Nov 30, 2026): a just-finished game's replay
+  // IS the new review screen — the first arrow tap after the stat
+  // window enters review mode (the same enterReviewScreen the Game
+  // History review uses), so the post-game review shows the new
+  // layout (move line, buttons, rack at the move, blank step 0)
+  // instead of the old status-line layout.
+  if (!reviewMode && game && game.status === 'finished') {
+    reviewMode = true; reviewOrigin = 'game';
+    enterReviewScreen();
+  }
   const total = game.moveLog.length;
   if (replayIndex === null) replayIndex = total;
   replayIndex = Math.max(0, Math.min(total, replayIndex + dir));
@@ -4625,7 +4810,17 @@ function renderGame() {
   // Disconnect (v123, item 2): a real opponent who has been unseen
   // for >10s gets a faded grey pfp (server's opponentConnected) —
   // their clock keeps ticking, and at 30s the server ends the game.
-  $('botPfp').classList.toggle('gone', isHumanGame && game.opponentConnected === false);
+  // v217 item 8 (Jeff, Nov 30, 2026): live matches ONLY — a review
+  // reuses this render, and the opponent there is almost always
+  // "offline" (the game is over), so the review pfp must never grey.
+  $('botPfp').classList.toggle('gone', !reviewMode && isHumanGame && game.opponentConnected === false);
+  // v217 item 12: the opponent's pfp opens their player card —
+  // live game and review alike (this is the same element in both).
+  // Bots have no profile, so their pfp stays untappable; your own
+  // pfp never opens the card.
+  const oppCardPerson = gameOpponentPerson();
+  $('botPfp').style.cursor = oppCardPerson ? 'pointer' : '';
+  $('botPfp').onclick = oppCardPerson ? openGameOpponentCard : null;
   document.querySelector('.player-panel').classList.toggle('active', game.status === 'active' && game.clocks.turn === 'human');
   document.querySelector('.bot-panel').classList.toggle('active', game.status === 'active' && game.clocks.turn === 'bot');
   $('scoreHuman').textContent = String(game.scores.human); $('scoreBot').textContent = String(game.scores.bot);
@@ -4989,7 +5184,10 @@ function tickClocks() {
   // display is frozen, so it is the watchdog. Runs even with no live
   // game: a stranded puzzle drag freezes renderPuzzleBoard the same
   // way, and the same shared cleanup unsticks it.
-  if (activeDragCleanup && dragRegisteredAt && Date.now() - dragRegisteredAt > 3000) {
+  // v217 item 9: ONLY when the pointer is actually gone — a HELD
+  // drag keeps capture (dragPointerHeld), and the old 3s rule fired
+  // while the user was still holding, snapping the tile back.
+  if (activeDragCleanup && dragRegisteredAt && Date.now() - dragRegisteredAt > 3000 && !dragPointerHeld()) {
     cleanupStuckDrag();
     if (game) renderGame();
     else { try { renderPuzzleBoard(); } catch {} }
@@ -7622,7 +7820,7 @@ $('reviewFwdBtn').onclick = () => stepReplay(1);
 $('reviewHintBtn').onclick = () => reviewBoardHint();
 // Game History review (v123, item 6; renamed v124): Exit returns to
 // the list; Game Stats opens the stat window for that game.
-$('reviewExitBtn').onclick = () => { reviewMode = false; clearReplay(); if (reviewOrigin === 'profile') { show('profileScreen'); if (!profileData) renderProfileUI(); else drawEloChart(); } else showPastGamesCached(); };
+$('reviewExitBtn').onclick = () => { reviewMode = false; clearReplay(); if (reviewOrigin === 'profile') { show('profileScreen'); if (!profileData) renderProfileUI(); else drawEloChart(); } else if (reviewOrigin === 'game') { renderGame(); } else showPastGamesCached(); };
 $('reviewStatsBtn').onclick = () => { if (game && game.stats) showStatWindow(game.stats); };
 const defCache = new Map();
 // Local definitions bundle (v115): the client copy of every bundled
@@ -7748,6 +7946,17 @@ async function showDefinition(r, c) {
   // is the board at the replay step, not game.board (the final board),
   // or a tap at an early step would define a word from a later move.
   const bd = (replayIndex !== null && game) ? replayStateAt(replayIndex).board : game.board;
+  // v217 item 5: the reveal shows the PRE-move position + the
+  // optimal — but the viewed board is the post-move one, so rebuild
+  // from the pre-move board and overlay the optimal tiles. (The old
+  // overlay only filled null cells of the post-move board, which
+  // reads the played move's letters where an optimal placement
+  // coincides with a played cell.)
+  if (reviewMode && reviewHintStage === 'revealed' && reviewHintStep === replayIndex && reviewHintMove) {
+    const pre = replayStateAt(replayIndex - 1).board;
+    for (let r = 0; r < 10; r++) for (let c = 0; c < 10; c++) bd[r][c] = pre[r][c];
+    for (const p of reviewHintMove.placements || []) { if (bd[p.row] && bd[p.row][p.col] == null) bd[p.row][p.col] = p.letter; }
+  }
   const words = [];
   const collect = (dr, dc) => {
     // Scan from the first letter of the word through to the last, in board
@@ -7908,7 +8117,7 @@ function enableRackDrag(el, idx) {
     cleanupStuckDrag();
     dragging = true; moved = false; startX = e.clientX; startY = e.clientY; drop = null; captureId = e.pointerId;
     hapticLight(); // pickup buzz
-    registerDragCleanup(cleanup);
+    registerDragCleanup(cleanup, el, e.pointerId);
     try { el.setPointerCapture(e.pointerId); } catch {}
   });
   el.addEventListener('pointermove', e => {
@@ -8008,7 +8217,7 @@ function enablePlacedDrag(el, pend) {
     cleanupStuckDrag();
     dragging = true; moved = false; startX = e.clientX; startY = e.clientY; drop = null; captureId = e.pointerId;
     hapticLight(); // pickup buzz
-    registerDragCleanup(cleanup);
+    registerDragCleanup(cleanup, el, e.pointerId);
     try { el.setPointerCapture(e.pointerId); } catch {}
   });
   el.addEventListener('pointermove', e => {
@@ -8611,6 +8820,19 @@ function pastGameRowEl(g) {
   else if (g.opponentKind === 'competitive') { picEl.classList.add('past-game-pic-plain'); picEl.textContent = '🤖'; }
   else if (g.opponentPhoto) picEl.innerHTML = `<img src="${g.opponentPhoto}" alt="">`;
   else picEl.innerHTML = silhouetteSVG(28);
+  // v217 item 12: the opponent's pfp opens their player card instead
+  // of the review — the tap must not reach the row. Bots (Fishstick,
+  // Doppelgänger) have no profile, so their pfp stays untappable.
+  // The history row carries '@username' and no Elo; the card fetches
+  // the Elo once it opens (see openPersonModal).
+  if (g.opponentKind === 'human' || g.opponentKind === 'persona') {
+    picEl.style.cursor = 'pointer';
+    picEl.onclick = (e) => {
+      if (e && e.stopPropagation) e.stopPropagation();
+      const username = String(g.opponentUsername || '').replace(/^@/, '');
+      openPersonModal({ name: g.opponentName || username, username, elo: '—', photoData: g.opponentPhoto || null, isYou: false, isPersona: g.opponentKind === 'persona' });
+    };
+  }
   const oppEl = document.createElement('span');
   oppEl.className = 'past-game-opp';
   oppEl.textContent = g.opponentUsername || g.opponentName || 'Opponent';

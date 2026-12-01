@@ -12,13 +12,16 @@ a{color:#03eaff}
 .back-pill{display:block;background:#6b7280;color:#fff;padding:8px 18px;border-radius:20px;margin:22px auto 0;font-size:14px;border:0;cursor:pointer;font-family:"Comfortaa",system-ui,sans-serif}
 #rulesBottomBackBtn{margin:22px 0 0}
 .small{color:#b3b2b1}
+table{border-collapse:collapse;margin:14px 0}
+th,td{border:1px solid #3a3f4b;padding:5px 14px;text-align:center}
+th{color:#03eaff}
 </style></head>
 <body><main>
 <h1>How to Play</h1>
 <p>Duello is a 1v1 word game. You and your opponent take turns playing words on a shared board. The highest score when the game ends wins.</p>
 
 <h2>The board and your tiles</h2>
-<p>The board is 10 squares by 10. You always hold 6 tiles, with at least 2 vowels and 2 consonants. When you play tiles, new ones replace the ones you played. Tiles you do not play stay where they are.</p>
+<p>The board is 10 spaces by 10. You always hold 6 tiles, with at least 2 vowels and 2 consonants. When you play tiles, new ones replace the ones you played.</p>
 
 <h2>Your first word</h2>
 <p>Your first word must fit entirely inside the glowing 6&times;6 square in the middle of the board.</p>
@@ -27,16 +30,45 @@ a{color:#03eaff}
 <p>Every word you play must connect to the words already on the board, and every word it forms must be a real word.</p>
 
 <h2>Bonus squares</h2>
-<p>Coloured squares are bonuses: red doubles a letter, orange doubles a whole word, green triples a letter, and pink triples a whole word.</p>
+<p>Colored squares are bonuses: red doubles a letter, orange doubles a whole word, green triples a letter, and pink triples a whole word.</p>
 
-<h2>Letter values</h2>
-<p>A1 B4 C4 D3 E1 F5 G3 H4 I1 J9 K6 L2 M4 N2 O1 P4 Q10 R1 S1 T1 U2 V6 W5 X8 Y5 Z9</p>
+<h2>Letter values and probability</h2>
+<p>Tiles are not pulled from a bag like in traditional crossword games. Each new tile on your rack is drawn by fixed probability, so common letters like E show up far more often than rare ones like Q.</p>
+<table>
+<tr><th>Letter</th><th>Value</th><th>Probability</th></tr>
+<tr><td>A</td><td>1</td><td>8.59%</td></tr>
+<tr><td>B</td><td>4</td><td>2.46%</td></tr>
+<tr><td>C</td><td>4</td><td>2.39%</td></tr>
+<tr><td>D</td><td>3</td><td>4.31%</td></tr>
+<tr><td>E</td><td>1</td><td>9.43%</td></tr>
+<tr><td>F</td><td>5</td><td>2.16%</td></tr>
+<tr><td>G</td><td>3</td><td>3.00%</td></tr>
+<tr><td>H</td><td>4</td><td>2.39%</td></tr>
+<tr><td>I</td><td>1</td><td>6.26%</td></tr>
+<tr><td>J</td><td>9</td><td>1.46%</td></tr>
+<tr><td>K</td><td>6</td><td>1.77%</td></tr>
+<tr><td>L</td><td>2</td><td>4.51%</td></tr>
+<tr><td>M</td><td>4</td><td>2.68%</td></tr>
+<tr><td>N</td><td>2</td><td>5.62%</td></tr>
+<tr><td>O</td><td>1</td><td>6.43%</td></tr>
+<tr><td>P</td><td>4</td><td>2.70%</td></tr>
+<tr><td>Q</td><td>10</td><td>1.38%</td></tr>
+<tr><td>R</td><td>1</td><td>6.44%</td></tr>
+<tr><td>S</td><td>1</td><td>6.12%</td></tr>
+<tr><td>T</td><td>1</td><td>6.17%</td></tr>
+<tr><td>U</td><td>2</td><td>4.41%</td></tr>
+<tr><td>V</td><td>6</td><td>1.94%</td></tr>
+<tr><td>W</td><td>5</td><td>2.20%</td></tr>
+<tr><td>X</td><td>8</td><td>1.51%</td></tr>
+<tr><td>Y</td><td>5</td><td>2.20%</td></tr>
+<tr><td>Z</td><td>9</td><td>1.48%</td></tr>
+</table>
 
 <h2>Bonuses</h2>
-<p>Playing the word DUELLO scores +30. Using all 6 tiles in one turn scores +30. Doing both at once scores +60, so an opening DUELLO is worth 71.</p>
+<p>Using all 6 tiles in one turn scores +30. Playing the word DUELLO scores +30. Doing both at once scores +60, so an opening DUELLO is worth 71.</p>
 
 <h2>The clocks</h2>
-<p>You each have 4 minutes, and your clock only runs on your turn. Passing costs 30 seconds. If your clock hits 0, you skip your turns and your opponent gets 12 seconds per move. The game ends when either the 12-second countdown or your clock runs out, and the highest score wins.</p>
+<p>You each have 4 minutes, and your clock only runs on your turn. Passing costs 30 seconds. When a player runs out of time, their opponent can make continuous moves, limited to 12 seconds per move, until their time runs out. The game ends when either the 12-second countdown or the moving player's clock runs out, and the highest score wins.</p>
 
 <h2>Passing and forfeiting</h2>
 <p>If you have no playable move, you pass automatically and lose 30 seconds. If neither side has a move, the game ends. Forfeiting means you lose, no matter the score.</p>
@@ -44,7 +76,5 @@ a{color:#03eaff}
 <h2>Words and reviews</h2>
 <p>Tap any word on the board to see what it means. After a game, you can step through every move in the review and see the best move you could have played.</p>
 
-<h2>Ways to play</h2>
-<p>Play Online matches you with players at your level, Play Friends is for people you know, Play Bots is practice against the computer, and the Daily Puzzle is one puzzle a day for everyone.</p>
 <p><button class="back-pill" id="rulesBottomBackBtn" type="button">← Back</button></p>
 </main></body></html>

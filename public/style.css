@@ -318,8 +318,6 @@ present again; a flex-shared cell previously squeezed them to half width. */
    30, 2026) moved Share beside the final score, grey with a blue
    border like the other buttons — the solid-blue treatment is gone,
    and so is the rule. */
-#endButtons #mainMenuBtn,#endButtons #gameStatsBtn,.stat-window #statMainMenu{background:#3a3f4b;color:#e8ecf1}
-#endButtons #playAgainBtn,.stat-window #statPlayAgain{background:#03eaff;color:#1a1d24}
 #playBtn.play-valid{background:#03eaff;color:#1a1d24;border-color:#03eaff}
 #playBtn.play-invalid{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
 #playBtn.validating{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
@@ -436,7 +434,7 @@ same 52px column, right-aligned, on every row including your own
 .lb-row .lb-pfp{grid-column:2}
 .lb-row .lb-play{grid-column:4}
 .lb-name{cursor:pointer}
-.searching-box,.rematch-box{display:flex;flex-direction:column;align-items:center;gap:16px;margin-top:60px;text-align:center}
+.searching-box{display:flex;flex-direction:column;align-items:center;gap:16px;margin-top:60px;text-align:center}
 .searching-dots{display:flex;gap:8px}
 .searching-dots span{width:12px;height:12px;border-radius:50%;background:#03eaff;animation:searchPulse 1s ease-in-out infinite}
 .searching-dots span:nth-child(2){animation-delay:.2s}
@@ -446,8 +444,7 @@ same 52px column, right-aligned, on every row including your own
    three dots stop pulsing — they sit still and dimmed instead of
    looping forever next to the "declined" line. */
 .searching-dots.stopped span{animation:none;opacity:.35}
-.searching-text,.rematch-text{font-size:18px;font-weight:800}
-.rematch-box .controls{width:100%}
+.searching-text{font-size:18px;font-weight:800}
 .lb-row.you{outline:2px solid #03eaff}
 .you-badge{background:#03eaff;color:#1a1d24;font-size:11px;font-weight:800;border-radius:8px;padding:2px 6px}
 .lb-row .you-badge{padding:2px 4px;white-space:nowrap}
@@ -561,13 +558,6 @@ same 52px column, right-aligned, on every row including your own
 #pastGamesScreen .past-games-list{margin-top:0}
 #pastGamesScreen .menu-btn{margin-top:0}
 .menu-btn{display:block;width:100%;padding:9px;border:0;border-radius:10px;background:#03eaff;color:#1a1d24;cursor:pointer;font-weight:800;font-size:13px}
-/* Replay arrows (v124): the shared back/forward row that sits in the
-   deck's place once the game is finished, above the buttons. Same
-   46px height and Duello-blue border as the game controls. */
-.replay-arrows{display:flex;gap:6px;margin-top:10px}
-.replay-arrows .replay-btn{flex:1;height:46px;padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#3a3f4b;color:#e8ecf1;border:2px solid transparent;border-radius:14px;font-size:20px;font-weight:700;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
-.replay-arrows .replay-btn:not(:disabled){border-color:#03eaff}
-.replay-arrows .replay-btn:disabled{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
 .ten-letter-list{text-align:left;font-size:16px;line-height:2;max-height:50vh;overflow-y:auto;margin-top:8px}
 .ten-letter-word{border-bottom:1px solid #333}
 .ten-letter-word:last-child{border-bottom:0}
@@ -659,7 +649,7 @@ same 52px column, right-aligned, on every row including your own
    below the buttons shrinks, and only once the auto margin is
    exhausted). At env=0 this is exactly 40px, unchanged. */
 #gameScreen #gameDim>.controls{margin-bottom:calc(40px - max(0px, var(--sat) + env(safe-area-inset-bottom) + 769.3px - 100svh))}
-#gameScreen .board,#gameScreen .rack,#gameScreen .controls,#gameScreen #endButtons{width:100%}
+#gameScreen .board,#gameScreen .rack,#gameScreen .controls{width:100%}
 /* v199: centering spacers — zero effect at the reference size
    (they only flex outside the reference envelope, in the media
    queries at the end of this file). At v197 sizes the game/puzzle
@@ -1217,9 +1207,12 @@ body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzl
    left-justified (not centered like the other back pills) with
    more room below it before the policy text starts. */
 #profilePrivacyScreen #privacyBackBtn{margin:22px 0 20px}
+/* v218: Rules — the same back-button placement as Privacy. */
+#profileRulesScreen #rulesBackBtn{margin:22px 0 20px}
 /* v155: the bottom back button is left-justified too (was centered
    by the .back-pill auto margins, like the top one was before v153). */
 #profilePrivacyScreen #privacyBottomBackBtn{margin:22px 0 0}
+#profileRulesScreen #rulesBottomBackBtn{margin:22px 0 0}
 
 /* ---------- v154 ---------- */
 /* Field editor: the input row gives the text more room (12px sides
@@ -1268,11 +1261,11 @@ body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzl
    padding matches the game screen's tight top, so the top pixel
    of each is at the same height as the Duello logo (4px +
    safe-area). The puzzle screen is excluded (its board is aligned
-   to the game board by the title margin) and the searching /
-   rematch screens are excluded (centred content). The first
+   to the game board by the title margin) and the searching
+   screen is excluded (centred content). The first
    element's own top spacing is zeroed so it does not push the top
    pixel back down. */
-#friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#authScreen{padding-top:calc(4px + var(--sat))}
+#friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen,#authScreen{padding-top:calc(4px + var(--sat))}
 #friendsScreen .search-wrap{margin-top:0}
 #profileScreen .profile-top{padding-top:0}
 #profileEditScreen .auth-heading,#profileFieldScreen .auth-heading,#profilePhotoScreen .auth-heading,#profilePasswordScreen .auth-heading,#profileProScreen .auth-heading,#authScreen .auth-heading{margin-top:0}
@@ -1316,6 +1309,7 @@ body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzl
 #authScreen .success:empty{display:none}
 #authScreen .btn.primary{margin-top:0}
 #profilePrivacyScreen #privacyBackBtn{margin-top:0}
+#profileRulesScreen #rulesBackBtn{margin-top:0}
 /* The profile gear sat at the old 28px top + the header's 8px,
    so it moves up with the screen. */
 .gear-btn{top:calc(4px + var(--sat))}
@@ -1631,7 +1625,7 @@ body.duo #friendsScreen.ct-visible{padding-bottom:calc(159px + env(safe-area-ins
 /* A few pixels of buffer at the top on Duo only: the screens sit
    6px lower, and the gear/share buttons move down with them. */
 body.duo .screen{padding-top:calc(34px + var(--sat))}
-body.duo #friendsScreen,body.duo #profileScreen,body.duo #pastGamesScreen,body.duo #puzzleLogScreen,body.duo #profileEditScreen,body.duo #profileFieldScreen,body.duo #profilePhotoScreen,body.duo #profilePasswordScreen,body.duo #profileProScreen,body.duo #profilePrivacyScreen,body.duo #authScreen{padding-top:calc(10px + var(--sat))}
+body.duo #friendsScreen,body.duo #profileScreen,body.duo #pastGamesScreen,body.duo #puzzleLogScreen,body.duo #profileEditScreen,body.duo #profileFieldScreen,body.duo #profilePhotoScreen,body.duo #profilePasswordScreen,body.duo #profileProScreen,body.duo #profilePrivacyScreen,body.duo #profileRulesScreen,body.duo #authScreen{padding-top:calc(10px + var(--sat))}
 body.duo .gear-btn,body.duo .share-btn{top:calc(10px + var(--sat))}
 
 /* ================================================================

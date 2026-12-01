@@ -190,6 +190,24 @@ async function initDb() {
     PRIMARY KEY (user_id, token)
   )`);
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS push_enabled BOOLEAN NOT NULL DEFAULT TRUE');
+  // v218 (Jeff, Nov 30, 2026): per-type push preferences, written
+  // by the four toggles on the Push Notifications settings screen.
+  // The master push_enabled stays the global kill-switch; each
+  // column gates one push type server-side (a toggle off means
+  // that kind is never sent). New toggles default ON, except
+  // Marketing which defaults OFF (no marketing pushes exist yet).
+  await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS push_challenges BOOLEAN NOT NULL DEFAULT TRUE');
+  await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS push_friend_requests BOOLEAN NOT NULL DEFAULT TRUE');
+  await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS push_puzzle_reminders BOOLEAN NOT NULL DEFAULT TRUE');
+  await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS push_marketing BOOLEAN NOT NULL DEFAULT FALSE');
+  // v218: the daily 4pm streak-reminder run claims one row per
+  // Eastern date (ON CONFLICT DO NOTHING) so the job runs exactly
+  // once a day even if the server ever runs a second instance.
+  await pool.query(`CREATE TABLE IF NOT EXISTS streak_reminder_runs (
+    run_date TEXT PRIMARY KEY,
+    sent_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    sent_count INTEGER NOT NULL DEFAULT 0
+  )`);
   // Share cards (v187): one rendered profile card per user, as PNG
   // bytes in Postgres — Render's disk is ephemeral, so the image
   // must live in the database, not on disk. The client renders the
@@ -342,7 +360,7 @@ async function getUserById(id) { const r = await q('SELECT * FROM users WHERE id
 function publicUser(u) {
   if (!u) return null;
   const created = u.created_at instanceof Date ? u.created_at.toISOString() : u.created_at;
-  return { id: u.id, email: u.email, username: u.username, firstName: u.first_name, lastName: u.last_name, elo: u.elo, eloHigh: u.elo_high, createdAt: created, hasPhoto: !!u.photo_data, photoData: u.photo_data || null, pushEnabled: u.push_enabled !== false, pro: !!u.pro };
+  return { id: u.id, email: u.email, username: u.username, firstName: u.first_name, lastName: u.last_name, elo: u.elo, eloHigh: u.elo_high, createdAt: created, hasPhoto: !!u.photo_data, photoData: u.photo_data || null, pushEnabled: u.push_enabled !== false, pushPrefs: { challenges: u.push_challenges !== false, friendRequests: u.push_friend_requests !== false, puzzleReminders: u.push_puzzle_reminders !== false, marketing: u.push_marketing === true }, pro: !!u.pro };
 }
 async function authUser(req) {
   const h = req.headers.authorization || '';
@@ -504,6 +522,7 @@ async function notifyChallengePush(challenger, target, challengeId) {
   try {
     if (!target || !target.id || target.isPersona) return { sent: false, reason: 'not-a-user' };
     if (target.push_enabled === false) return { sent: false, reason: 'disabled' };
+    if (target.push_challenges === false) return { sent: false, reason: 'disabled-challenges' };
     const toks = await q('SELECT token FROM push_tokens WHERE user_id=$1', [target.id]);
     const tokens = (toks.rows || []).map(r => r.token).filter(Boolean);
     if (!tokens.length) return { sent: false, reason: 'no-token' };
@@ -530,6 +549,7 @@ async function notifyChallengeAccepted(sender, recipient, gameId) {
   try {
     if (!sender || !sender.id || sender.isPersona) return { sent: false, reason: 'not-a-user' };
     if (sender.push_enabled === false) return { sent: false, reason: 'disabled' };
+    if (sender.push_challenges === false) return { sent: false, reason: 'disabled-challenges' };
     const toks = await q('SELECT token FROM push_tokens WHERE user_id=$1', [sender.id]);
     const tokens = (toks.rows || []).map(r => r.token).filter(Boolean);
     if (!tokens.length) return { sent: false, reason: 'no-token' };
@@ -548,6 +568,116 @@ async function notifyChallengeAccepted(sender, recipient, gameId) {
     console.error('Challenge-accepted push failed:', e.message);
     return { sent: false, reason: 'error' };
   }
+}
+// v218 (Jeff, Nov 30, 2026): the friend-request push. Same shape
+// and gates as the challenge push — real user, master on, the
+// Friend requests toggle on, has a token, APNs configured — and
+// it never throws, so a push failure can never break the request.
+// The caller fires it only on the fresh INSERT (the endpoint
+// returns early when a request already exists in either direction,
+// so a duplicate request can never re-push), and only the
+// recipient is ever notified, never the sender.
+async function notifyFriendRequestPush(sender, target) {
+  try {
+    if (!target || !target.id || target.isPersona) return { sent: false, reason: 'not-a-user' };
+    if (target.push_enabled === false) return { sent: false, reason: 'disabled' };
+    if (target.push_friend_requests === false) return { sent: false, reason: 'disabled-friend-requests' };
+    const toks = await q('SELECT token FROM push_tokens WHERE user_id=$1', [target.id]);
+    const tokens = (toks.rows || []).map(r => r.token).filter(Boolean);
+    if (!tokens.length) return { sent: false, reason: 'no-token' };
+    if (!apnsConfigured()) return { sent: false, reason: 'apns-not-configured' };
+    const body = '@' + sender.username + ' sent a friend request!';
+    const payload = { aps: { alert: { title: 'Duello', body }, sound: 'default', 'content-available': 1 }, type: 'friend-request' };
+    const results = [];
+    for (const t of tokens) {
+      const r = await sendApnsPush(t, payload);
+      results.push({ ok: r.ok, status: r.status, reason: r.reason || null });
+      if (r.status === 410) { try { await q('DELETE FROM push_tokens WHERE user_id=$1 AND token=$2', [target.id, t]); } catch {} }
+    }
+    const sentCount = results.filter(r => r.ok).length;
+    return { sent: sentCount > 0, attempted: tokens.length, sentCount, results };
+  } catch (e) {
+    console.error('Friend-request push failed:', e.message);
+    return { sent: false, reason: 'error' };
+  }
+}
+
+// ---------- Daily puzzle streak reminders (v218) ----------
+// At 4pm America/New_York, every user with a current streak (they
+// solved yesterday's puzzle) who has not solved today's yet gets
+// "Don't lose your streak! Complete the daily puzzle!🧩" — but
+// only if their Puzzle streak reminders toggle is on. The server
+// keeps no streak counter; streak >= 1 is derived from
+// daily_puzzle_solves as "solved yesterday" (today unsolved by
+// construction of the target set). The Eastern date/hour come
+// from Intl with timeZone America/New_York, so DST is handled by
+// the TZ database — never a fixed UTC hour.
+const STREAK_REMINDER_HOUR = 16; // 4pm Eastern
+const STREAK_REMINDER_CHECK_MS = 60 * 1000;
+function easternParts(d) {
+  const fmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', hour12: false });
+  const parts = {};
+  for (const p of fmt.formatToParts(d)) if (p.type !== 'literal') parts[p.type] = p.value;
+  const date = parts.year + '-' + parts.month + '-' + parts.day;
+  const hour = Number(parts.hour) % 24; // hour12:false yields 24 at midnight
+  return { date, hour };
+}
+function easternYesterday(todayKey) {
+  const [y, m, d] = todayKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() - 1);
+  return dt.toISOString().slice(0, 10);
+}
+async function runStreakReminders(now) {
+  // `now` is injectable so the harness can simulate the 4pm run
+  // with a test date instead of waiting for 4pm. Outside the 4pm
+  // Eastern hour this is a no-op; inside it the run-date claim
+  // makes the send exactly-once per day.
+  try {
+    const at = now instanceof Date ? now : new Date();
+    const { date: today, hour } = easternParts(at);
+    if (hour !== STREAK_REMINDER_HOUR) return { ran: false, reason: 'not-time', today };
+    const claimed = await q('INSERT INTO streak_reminder_runs (run_date) VALUES ($1) ON CONFLICT (run_date) DO NOTHING RETURNING run_date', [today]);
+    if (!claimed.rows || !claimed.rows.length) return { ran: false, reason: 'already-ran', today };
+    const yesterday = easternYesterday(today);
+    const users = (await q('SELECT id, push_enabled, push_puzzle_reminders FROM users WHERE push_enabled IS NOT FALSE AND push_puzzle_reminders IS NOT FALSE', [])).rows || [];
+    const solves = (await q('SELECT user_id, date FROM daily_puzzle_solves WHERE date IN ($1, $2)', [today, yesterday])).rows || [];
+    const solvedToday = new Set(), solvedYesterday = new Set();
+    for (const s of solves) {
+      if (s.date === today) solvedToday.add(s.user_id);
+      else if (s.date === yesterday) solvedYesterday.add(s.user_id);
+    }
+    let sent = 0, attempted = 0;
+    for (const u of users) {
+      // Streak >= 1 means they solved yesterday; today unsolved
+      // means the streak is about to lapse.
+      if (!solvedYesterday.has(u.id) || solvedToday.has(u.id)) continue;
+      const toks = await q('SELECT token FROM push_tokens WHERE user_id=$1', [u.id]);
+      const tokens = (toks.rows || []).map(r => r.token).filter(Boolean);
+      if (!tokens.length) continue;
+      if (!apnsConfigured()) break;
+      const payload = { aps: { alert: { title: 'Duello', body: "Don't lose your streak! Complete the daily puzzle!🧩" }, sound: 'default', 'content-available': 1 }, type: 'streak-reminder' };
+      for (const t of tokens) {
+        attempted++;
+        const r = await sendApnsPush(t, payload);
+        if (r.ok) sent++;
+        if (r.status === 410) { try { await q('DELETE FROM push_tokens WHERE user_id=$1 AND token=$2', [u.id, t]); } catch {} }
+      }
+    }
+    await q('UPDATE streak_reminder_runs SET sent_count=$1 WHERE run_date=$2', [sent, today]);
+    return { ran: true, today, sent, attempted };
+  } catch (e) {
+    console.error('Streak reminder run failed:', e.message);
+    return { ran: false, reason: 'error' };
+  }
+}
+let streakReminderTimer = null;
+function startStreakReminder() {
+  if (streakReminderTimer) return streakReminderTimer;
+  const t = setInterval(() => { runStreakReminders(); }, STREAK_REMINDER_CHECK_MS);
+  if (t.unref) t.unref();
+  streakReminderTimer = t;
+  return t;
 }
 
 // ---------- Email verification (Resend) ----------
@@ -2527,8 +2657,11 @@ const server = http.createServer(async (req, res) => {
       const lastName = String(b.lastName || '').trim();
       const password = String(b.password || '');
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return sendJson(res, 400, { error: 'Enter a valid email.' });
-      if (!/^[a-z0-9_]{3,}$/.test(username)) return sendJson(res, 400, { error: 'Username: lowercase letters, numbers, and underscores only, at least 3 characters.' });
+      // v218: the reserved check comes first — 'competitivebot' is
+      // 13 chars, so the length check would otherwise report it as
+      // a format error instead of taken (it IS the bot's name).
       if (RESERVED_USERNAMES.has(username)) return sendJson(res, 400, { error: 'That username is taken.' });
+      if (!/^[a-z0-9_]{3,12}$/.test(username)) return sendJson(res, 400, { error: 'Username: lowercase letters, numbers, and underscores only, 3 to 12 characters.' });
       if (!firstName || !lastName) return sendJson(res, 400, { error: 'First and last name are required.' });
       if (!passwordPolicyOk(password)) return sendJson(res, 400, { error: PASSWORD_POLICY_ERROR });
       // Signup requires a verified email: the verified token from
@@ -2593,6 +2726,19 @@ const server = http.createServer(async (req, res) => {
       const user = await authUser(req);
       if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
       const b = await readBody(req);
+      // v218: a per-type toggle — { pref: 'challenges' |
+      // 'friendRequests' | 'puzzleReminders' | 'marketing',
+      // enabled }. The column comes from a whitelist map, never
+      // from the raw request, and the full prefs come back so the
+      // client can sync its switches in one round trip.
+      const PREF_COLUMNS = { challenges: 'push_challenges', friendRequests: 'push_friend_requests', puzzleReminders: 'push_puzzle_reminders', marketing: 'push_marketing' };
+      if (typeof b.pref === 'string' && Object.prototype.hasOwnProperty.call(PREF_COLUMNS, b.pref)) {
+        const enabled = !!b.enabled;
+        await q('UPDATE users SET ' + PREF_COLUMNS[b.pref] + '=$1 WHERE id=$2', [enabled, user.id]);
+        const fresh = await getUserById(user.id);
+        return sendJson(res, 200, { ok: true, pushPrefs: publicUser(fresh).pushPrefs });
+      }
+      if (typeof b.pref === 'string') return sendJson(res, 400, { error: 'Unknown notification type.' });
       const enabled = !!b.enabled;
       await q('UPDATE users SET push_enabled=$1 WHERE id=$2', [enabled, user.id]);
       return sendJson(res, 200, { ok: true, pushEnabled: enabled });
@@ -2699,8 +2845,10 @@ const server = http.createServer(async (req, res) => {
       const lastName = String(b.lastName || '').trim();
       const username = String(b.username || '').trim().toLowerCase();
       if (!firstName) return sendJson(res, 400, { error: 'Add a first name.' });
-      if (!/^[a-z0-9_]{3,}$/.test(username)) return sendJson(res, 400, { error: 'Username: lowercase letters, numbers, and underscores only, at least 3 characters.' });
+      // v218: reserved first, as in /api/signup — 'competitivebot'
+      // is 13 chars and would otherwise read as a format error.
       if (RESERVED_USERNAMES.has(username)) return sendJson(res, 400, { error: 'That username is taken.' });
+      if (!/^[a-z0-9_]{3,12}$/.test(username)) return sendJson(res, 400, { error: 'Username: lowercase letters, numbers, and underscores only, 3 to 12 characters.' });
       const byUsername = await getUserByUsername(username);
       if (byUsername && byUsername.id !== user.id) return sendJson(res, 400, { error: 'That username is taken.' });
       const personaTaken = await q('SELECT 1 FROM personas WHERE username=$1', [username]);
@@ -3137,6 +3285,11 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { accepted: true });
       }
       await q('INSERT INTO friend_requests (from_user_id, to_user_id) VALUES ($1,$2)', [user.id, target.id]);
+      // v218: the recipient gets a push (fire and forget — a push
+      // failure never breaks the request). Only a fresh insert
+      // reaches here; the early returns above already stopped
+      // duplicates and the auto-accept case.
+      notifyFriendRequestPush(user, target).catch(() => {});
       return sendJson(res, 200, { ok: true });
     }
     if (pathname === '/api/friends/respond' && req.method === 'POST') {
@@ -3980,5 +4133,6 @@ initDb().then(() => {
     console.log(`Dictionary: ${WORDS.size} words; definitions bundled: ${Object.keys(DEFS).length}`);
     startPersonaSim();
     startVoidSweep();
+    startStreakReminder();
   });
 }).catch(e => { console.error('Postgres init failed:', e.message); process.exit(1); });

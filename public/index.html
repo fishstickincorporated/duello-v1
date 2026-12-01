@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="/assets/app-icon.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=217"></head>
+<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="/assets/app-icon.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=218"></head>
 <body><div id="introOverlay"><div id="introFlicker"></div><div id="introInner"><div id="introLogoZoom"><img id="introLogo" src="/assets/logo.png?v=2" alt="DUELLO"></div></div></div><div id="bootError" style="display:none;position:fixed;top:12px;left:12px;right:12px;z-index:9999;background:#ffd166;color:#1a1d24;padding:12px;border-radius:10px;font-size:14px;line-height:1.4" onclick="this.style.display='none'"></div><div id="app">
   <noscript><p style="color:#e8ecf1;text-align:center;padding:40px 20px">Duello needs JavaScript enabled to run. Turn JavaScript on in your browser settings and reload.</p></noscript>
 
@@ -197,6 +197,7 @@
       <button class="settings-row" id="editProRow" type="button"><span class="settings-label">Subscription</span><span class="settings-value"><span class="settings-val" id="editRowPro"></span><span class="settings-chev">&rsaquo;</span></span></button>
     </div>
     <div class="settings-group">
+      <button class="settings-row" id="rulesRow" type="button"><span class="settings-label">Rules</span><span class="settings-chev">&rsaquo;</span></button>
       <button class="settings-row" id="privacyRow" type="button"><span class="settings-label">Privacy Policy</span><span class="settings-chev">&rsaquo;</span></button>
     </div>
     <div class="settings-group">
@@ -263,6 +264,15 @@
   <section id="profilePushScreen" class="screen hidden">
     <h1 class="auth-heading">Push Notifications</h1>
     <div class="settings-group"><div class="settings-row"><span class="settings-label" id="pushDetailStatus">Push notifications are off.</span></div></div>
+    <!-- v218 (Jeff, Nov 30, 2026): per-type toggles — each one gates
+         its notification type server-side. New toggles default on,
+         except Marketing (off; no marketing pushes exist yet). -->
+    <div class="settings-group" id="pushPrefGroup">
+      <div class="settings-row"><span class="settings-label">Challenge requests</span><button class="switch on" id="pushPrefChallenges" type="button" aria-label="Challenge requests"><span class="switch-knob"></span></button></div>
+      <div class="settings-row"><span class="settings-label">Friend requests</span><button class="switch on" id="pushPrefFriendRequests" type="button" aria-label="Friend requests"><span class="switch-knob"></span></button></div>
+      <div class="settings-row"><span class="settings-label">Puzzle streak reminders</span><button class="switch on" id="pushPrefPuzzleReminders" type="button" aria-label="Puzzle streak reminders"><span class="switch-knob"></span></button></div>
+      <div class="settings-row"><span class="settings-label">Marketing</span><button class="switch" id="pushPrefMarketing" type="button" aria-label="Marketing"><span class="switch-knob"></span></button></div>
+    </div>
     <p id="pushDetailHint" class="push-hint"></p>
     <div class="edit-actions stacked">
       <button class="btn primary hidden" type="button" id="pushRetryBtn">Retry</button>
@@ -278,6 +288,14 @@
   <section id="profilePrivacyScreen" class="screen hidden">
     <button class="back-pill" id="privacyBackBtn" type="button">← Back</button>
     <div id="privacyContent" class="privacy-body"></div>
+  </section>
+
+  <!-- v218 (Jeff, Nov 30, 2026): Rules — the same construction as
+       Privacy Policy above (bundled /rules.html fetched once and
+       injected; top + bottom back buttons, both to Settings). -->
+  <section id="profileRulesScreen" class="screen hidden">
+    <button class="back-pill" id="rulesBackBtn" type="button">← Back</button>
+    <div id="rulesContent" class="privacy-body"></div>
   </section>
 
   <section id="authScreen" class="screen hidden">
@@ -308,7 +326,7 @@
       <div id="signupStepProfile" class="hidden">
         <input id="suFirstName" placeholder="First name">
         <input id="suLastName" placeholder="Last name">
-        <input id="suUsername" placeholder="Username" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <input id="suUsername" placeholder="Username" maxlength="12" autocapitalize="off" autocorrect="off" spellcheck="false">
         <div class="pw-wrap"><input id="suPassword" type="password" placeholder="Password" autocomplete="off"><button class="pw-eye" type="button" data-target="suPassword" aria-label="Show password"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#b3b2b1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12S6 5 12 5s10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
         <ul class="pw-reqs" id="suPwReqs"><li data-req="len">At least 8 characters</li><li data-req="upper">A capital letter</li><li data-req="lower">A lowercase letter</li><li data-req="digit">A number</li></ul>
         <p id="suError3" class="error"></p>
@@ -372,28 +390,20 @@
       <div class="board-wrap"><div id="board" class="board"></div><div id="innerGlow" class="inner-glow"><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div><div class="glow-cell"></div></div><div id="countdownOverlay" class="countdown-overlay hidden"><div class="countdown-num" id="countdownNum">5</div></div></div>
       <div id="status" class="status">Your move</div>
       <div id="rack" class="rack"></div>
-      <!-- Replay arrows (v124): in the deck's place once the game is
-           finished — the deck is hidden and the arrows sit above the
-           buttons. One shared row for the post-game replay and the
-           Game History review. -->
-      <div id="replayArrows" class="replay-arrows hidden">
-        <button id="replayBackBtn" class="replay-btn" title="Previous move">&#8592;</button>
-        <button id="replayFwdBtn" class="replay-btn" title="Next move">&#8594;</button>
-      </div>
       <div class="controls" id="gameControls">
         <button id="forfeitBtn">Forfeit</button><button id="passBtn">Pass</button>
         <button id="playBtn" disabled>Play</button><button id="recallBtn">Recall</button><button id="shuffleBtn">Shuffle</button>
       </div>
-      <div id="endButtons" class="controls hidden">
-        <button id="mainMenuBtn">Main Menu</button><button id="playAgainBtn">Play Again</button><button id="gameStatsBtn">Game Stats</button>
-      </div>
-      <!-- Game History review (v123, renamed v124): the final board
-           of a finished game from the Game History list. Exit returns
-           to the list; no Play Again here (it is a past game).
+      <!-- Game review (v123, renamed v124): the final board of a
+           finished game — from the Game History list AND from a
+           game that just ended (v218: the old end screen is gone,
+           a just-finished game IS this review at once; Exit goes
+           Home from a post-game review, back to the list from a
+           history review). No Play Again here — a new game starts
+           from Home.
            v215 (Jeff, Nov 30, 2026): the review redesign — five
            buttons in Jeff's order: Exit, Stats, Optimal, ←, →. The
-           arrows and Optimal live in this row now (the shared arrows
-           row above is for a just-finished game only). v216: the
+           arrows and Optimal live in this row now. v216: the
            button reads "Optimal", not "Hint" — no Hint stage in
            the review, it toggles Optimal <-> Hide. -->
       <div id="reviewButtons" class="controls hidden">
@@ -409,8 +419,10 @@
       <div class="stat-reason" id="statReason"></div>
       <div class="stat-grid" id="statGrid"></div>
       <div id="statOptimalList" class="stat-optimal-list hidden"></div>
-      <div class="controls" id="statControls"><button id="statMainMenu">Main Menu</button><button id="statPlayAgain">Play Again</button></div>
-      <button class="back-pill hidden" id="statBackBtn">← Back</button>
+      <!-- v218: no Main Menu / Play Again row any more — the old end
+           screen is gone, so the back pill is the only in-window
+           dismiss control (besides tapping the backdrop). -->
+      <button class="back-pill" id="statBackBtn">← Back</button>
     </div>
     <div id="defPopover" class="def-popover hidden"></div>
   </section>
@@ -421,17 +433,6 @@
       <div class="searching-dots"><span></span><span></span><span></span></div>
       <div class="searching-text" id="searchingText">Searching for opponent…</div>
       <button class="btn primary" id="searchCancelBtn">Cancel</button>
-    </div>
-  </section>
-
-  <section id="rematchScreen" class="screen hidden">
-    <img class="logo-img home-logo" src="/assets/logo.png?v=2" alt="DUELLO">
-    <div class="rematch-box">
-      <div class="rematch-text" id="rematchText">Request sent — waiting for your opponent to accept…</div>
-      <div class="controls hidden" id="rematchActions">
-        <button id="rematchHomeBtn">Back Home</button>
-        <button id="rematchNewBtn">Find a new opponent</button>
-      </div>
     </div>
   </section>
 
@@ -490,5 +491,5 @@
   } catch (e) {}
 })();
 </script>
-<script src="/engine.js?v=217" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
-<script src="/app.js?v=217" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>
+<script src="/engine.js?v=218" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
+<script src="/app.js?v=218" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>

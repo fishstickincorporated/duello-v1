@@ -150,7 +150,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 217;
+const APP_VERSION = 218;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -1980,15 +1980,14 @@ function show(id) {
   // its own in enterGameScreen); the stat window is an overlay on
   // the game screen, so it never closes the stream.
   if (id !== 'gameScreen') closeGameStream();
-  // Leaving a matchmaking screen abandons it: a searching or
-  // rematch timer must never start a game after the user walked
-  // away (tab tap, back navigation) — the timers check their flags,
-  // and show() clears them on any navigation away.
+  // Leaving a matchmaking screen abandons it: a searching timer
+  // must never start a game after the user walked away (tab tap,
+  // back navigation) — the timer checks its flag, and show()
+  // clears it on any navigation away.
   if (id !== 'searchingScreen') cancelSearch();
-  if (id !== 'rematchScreen') cancelRematch();
   // v142: puzzleBoardScreen is a full screen like gameScreen — it hides
   // the tab bar (it has its own Exit button) and is not a menu screen.
-  ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'authScreen', 'gameScreen', 'searchingScreen', 'rematchScreen', 'puzzleBoardScreen', 'puzzleLogScreen', 'profileFieldScreen', 'profilePhotoScreen', 'profilePasswordScreen', 'profileProScreen', 'profilePrivacyScreen', 'profilePushScreen'].forEach(s => { const el = $(s); if (el) el.classList.toggle('hidden', s !== id); });
+  ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'authScreen', 'gameScreen', 'searchingScreen', 'puzzleBoardScreen', 'puzzleLogScreen', 'profileFieldScreen', 'profilePhotoScreen', 'profilePasswordScreen', 'profileProScreen', 'profilePrivacyScreen', 'profileRulesScreen', 'profilePushScreen'].forEach(s => { const el = $(s); if (el) el.classList.toggle('hidden', s !== id); });
   const isMenu = ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'puzzleLogScreen'].includes(id);
   // Warm the offline engine when the bot screen opens (v107): the
   // dictionary + solver index build used to run on the first bot tap,
@@ -2308,8 +2307,8 @@ function preloadHomeTabs() {
 // Friends page, and accepting it makes you friends. Personas
 // have no account, so a request to one still lives only in
 // localStorage, exactly as before. A challenge to a persona is
-// answered by the same simulated accept/decline as a rematch
-// request.
+// answered by a simulated accept/decline (a persona has no real
+// app for the request to pop up on).
 let lbScope = 'friends', deleteMode = false;
 // Friend whose row is showing the inline "Remove?" button (set
 // when the red × is tapped, cleared when it is tapped, when
@@ -2799,7 +2798,17 @@ async function renderFriendsUI() {
   // — before the early return, so a tab tap re-gates even when
   // the list is already rendered. show() gates it the same way
   // on every navigation (leaving Friends hides it at once).
-  const ctOn = lbScope === 'friends';
+  // v218 (Jeff, Nov 30, 2026): show() gates on the SCREEN
+  // (id === 'friendsScreen'), but this function did not — it un-hid
+  // the fixed "Invite Friends" button + mask whenever lbScope was
+  // 'friends' (the default), on ANY screen. closePersonModal calls
+  // this on every card dismiss, so dismissing a player card from a
+  // game review or a live game floated the green button over the
+  // board and the mask covered the bottom button row. Gate on
+  // friendsScreen being the visible screen — the same rule show()
+  // uses. (All renderFriendsUI callers are covered at once, incl.
+  // the background refresh at line 8563.)
+  const ctOn = lbScope === 'friends' && !$('friendsScreen').classList.contains('hidden');
   $('challengeTextBtn').classList.toggle('hidden', !ctOn);
   $('ctMask').classList.toggle('hidden', !ctOn);
   $('friendsScreen').classList.toggle('ct-visible', ctOn);
@@ -3244,7 +3253,39 @@ function renderPushDetail() {
 function openPushScreen() {
   loadPushDiag();
   renderPushDetail();
+  renderPushPrefs();
   show('profilePushScreen');
+}
+// v218 (Jeff, Nov 30, 2026): per-type push preferences — the four
+// toggles on the Push Notifications screen. Defaults mirror the
+// server columns (everything on except Marketing); a missing
+// pushPrefs (an older cached me) reads the same way.
+function pushPrefs() {
+  const p = (me && me.pushPrefs) || {};
+  return {
+    challenges: p.challenges !== false,
+    friendRequests: p.friendRequests !== false,
+    puzzleReminders: p.puzzleReminders !== false,
+    marketing: p.marketing === true,
+  };
+}
+function renderPushPrefs() {
+  const p = pushPrefs();
+  const map = { challenges: 'pushPrefChallenges', friendRequests: 'pushPrefFriendRequests', puzzleReminders: 'pushPrefPuzzleReminders', marketing: 'pushPrefMarketing' };
+  for (const k of Object.keys(map)) { const el = $(map[k]); if (el) el.classList.toggle('on', !!p[k]); }
+}
+async function setPushPref(key, on) {
+  const el = $('pushPref' + key[0].toUpperCase() + key.slice(1));
+  if (el) el.classList.toggle('on', !!on);
+  try {
+    const d = await api('/api/push/preference', { method: 'POST', body: JSON.stringify({ pref: key, enabled: !!on }) });
+    if (me) { me.pushPrefs = (d && d.pushPrefs) || Object.assign(pushPrefs(), { [key]: !!on }); persistMe(); }
+    renderPushPrefs();
+  } catch {
+    // A failed save reverts the switch instead of lying about it.
+    renderPushPrefs();
+    const h = $('pushDetailHint'); if (h) { h.textContent = 'Could not save the push setting. Check your connection and try again.'; h.classList.remove('hidden'); }
+  }
 }
 function refreshPushToggle() {
   // v180: the old toggle is gone; the Push row owns the status now.
@@ -3345,6 +3386,12 @@ async function openChallengeFromPush(challengeId) {
   // the tap still lands on the Friends page, where the row is.
   if (!challengeModalChallenge) show('friendsScreen');
 }
+// v218: a friend-request push tap lands on the Friends page,
+// where incoming requests sit at the top — the same landing as
+// the Friends tab (showFriendsTab re-renders the requests list).
+function openFriendRequestsFromPush() {
+  showFriendsTab();
+}
 function maybeOpenPushChallenge() {
   try {
     const raw = localStorage.getItem('duello-pending-push-challenge'); if (!raw) return;
@@ -3396,6 +3443,7 @@ function initPushNotifications() {
     P.addListener('pushNotificationActionPerformed', (action) => {
       const d = (action && action.notification && action.notification.data) || {};
       if (d.type === 'challenge' && d.challengeId != null) openChallengeFromPush(d.challengeId);
+      else if (d.type === 'friend-request') openFriendRequestsFromPush();
     });
   } catch (e) {
     updatePushDiag({ registrationEvent: 'error: ' + (e && e.message ? e.message : 'listener attach failed') });
@@ -3667,7 +3715,7 @@ $('puzzleLogBackBtn').onclick = () => show('homeScreen');
 $('puzzleLogMoreBtn').onclick = () => { puzzleLogShown += 7; renderPuzzleLog(); };
 // v149: on Free the Pro badge is replaced by this pill, which opens
 // the Duello Pro settings page.
-$('homeUpgradePill').onclick = () => { hapticLight(); openProScreen(); };
+$('homeUpgradePill').onclick = () => { hapticLight(); openProScreen('homeScreen'); };
 $('puzzleBoardExitBtn').onclick = closeDailyPuzzle;
 $('puzzleBoardRecallBtn').onclick = puzzleBoardRecall;
 $('puzzleBoardShuffleBtn').onclick = puzzleBoardShuffle;
@@ -3687,9 +3735,8 @@ $('puzzleBoard').onclick = (e) => { if (suppressNextClick) { suppressNextClick =
 // the match. Cancel, or any navigation away, abandons the search.
 // Challenging a friend reuses the same screen: it says "Waiting for
 // {name} to accept…" instead, ticks 5-7 seconds, and the friend
-// accepts half the time — the same simulated accept/decline as a
-// rematch request, because a persona has no real app for the
-// request to pop up on. A real friend's phone would need the
+// accepts half the time — a simulated accept/decline, because a
+// persona has no real app for the request to pop up on. A real friend's phone would need the
 // friends backend to deliver it; until then a real player just
 // never answers, and the screen says so plainly instead of
 // hanging on the wait.
@@ -3887,7 +3934,7 @@ function showGameGone() {
   $('searchCancelBtn').textContent = 'Back to Friends';
 }
 async function joinChallengeGame(gameId) {
-  currentBot = 'human'; currentPersonaId = null; botTurnTapTime = Date.now();
+  currentBot = 'human'; botTurnTapTime = Date.now();
   try {
     game = await api(`/api/games/${gameId}`);
   } catch (e) {
@@ -3964,8 +4011,13 @@ function enterGameScreen() {
   if (!(game.offline && resumeSkipCountdown)) { game.clocks.human = 240000; game.clocks.bot = 240000; }
   gameFetchAt = Date.now(); pending = []; selectedRack = null; armed = {};
   clearStatDelay(); statShownGameId = null;
-  // A rematch accepted from the stat window (or a challenge that
-  // arrived while it was open) must start clean: the stat window is
+  // v218: a new game never starts in review mode — a challenge
+  // accepted while a review was open used to leak reviewMode into
+  // the fresh game (the old Play Again path cleared it; the new
+  // flow has no Play Again, so the shared game entry clears it).
+  reviewMode = false;
+  // A challenge accepted while the stat window was open must start
+  // clean: the stat window is
   // a top-level overlay, not part of any screen, so show('gameScreen')
   // leaves it up — and the countdown overlay (z-index 15) then
   // counts down over the last game's stats (z-index 10). Hide it
@@ -4079,39 +4131,11 @@ $('searchCancelBtn').onclick = () => {
   else show('homeScreen');
 };
 $('playOnlineBtn').onclick = () => { hapticLight(); startSearching(); };
-// Rematch requests, persona games only: Play Again sends the
-// opponent a request instead of starting at once. The request
-// screen waits a random 5-7 seconds, then the persona accepts
-// (50%) and the rematch starts, or declines and the screen offers
-// a way home or a new search. Bots keep instant Play Again.
-let rematchTimer = null, rematchActive = false;
-function cancelRematch() { rematchActive = false; if (rematchTimer) { clearTimeout(rematchTimer); rematchTimer = null; } }
-function requestRematch() {
-  const name = (game && game.persona && game.persona.firstName) || 'your opponent';
-  cancelRematch();
-  rematchActive = true;
-  $('rematchText').textContent = `Request sent — waiting for ${name} to accept…`;
-  $('rematchActions').classList.add('hidden');
-  show('rematchScreen');
-  rematchTimer = setTimeout(() => {
-    if (!rematchActive) return;
-    rematchActive = false; rematchTimer = null;
-    if (Math.random() < 0.5) {
-      startGame('persona', currentPersonaId);
-    } else {
-      $('rematchText').textContent = `${name} declined the rematch.`;
-      $('rematchActions').classList.remove('hidden');
-    }
-  }, 5000 + Math.floor(Math.random() * 2000));
-}
-$('rematchHomeBtn').onclick = () => { cancelRematch(); show('homeScreen'); };
-$('rematchNewBtn').onclick = () => { cancelRematch(); startSearching(); };
 $('botBackBtn').onclick = () => show('homeScreen');
 $('competitiveBtn').onclick = () => { hapticLight(); startGame('competitive'); };
 $('fishstickBtn').onclick = () => { hapticLight(); startGame('fishstick'); };
-let currentPersonaId = null;
 async function startGame(bot, personaId) {
-  currentBot = bot; currentPersonaId = personaId || null; botTurnTapTime = Date.now();
+  currentBot = bot; botTurnTapTime = Date.now();
   // Bot games are always native (Jeff, Nov 16, 2026): Fishstick and
   // Competitive run on the local engine in the app, online or offline.
   // A game started online broke when the network dropped mid-game —
@@ -4141,9 +4165,6 @@ async function startGame(bot, personaId) {
   })();
   try {
     game = await Promise.race([online, new Promise((_, rej) => setTimeout(() => rej(new Error('server-timeout')), 1500))]);
-    // A random Play Online match learns its persona here, so Play
-    // Again rematches the same person instead of drawing a new one.
-    if (game.persona) currentPersonaId = game.persona.id;
   } catch (e) {
     // No guest fallback anymore: sign-in is required. A rejected session
     // sends the user to the auth screen; anything else is a transient
@@ -4510,6 +4531,13 @@ function renderReviewMoveLine(n) {
 // first move (n === 1) plays on the empty board, so isFirst.
 function reviewOptimalMove(n) {
   if (!localEngine || n < 1) return null;
+  // v218 (Jeff, Nov 30, 2026): the Optimal button is clickable
+  // ONLY on the viewing player's own moves. On the opponent's
+  // steps your rack does not apply, so no optimal is computed or
+  // shown for them at all — the choke point is here (both the
+  // button bubble and the tap go through this function).
+  const lm = (game.moveLog || [])[n - 1];
+  if (!lm || lm.side !== 'human') return null;
   const rack = replayRackAt(n);
   if (!rack) return null;
   const st = replayStateAt(n - 1);
@@ -4598,7 +4626,9 @@ function reviewApplyGold(mv, n) {
 // GOLD outline and GOLD numbers showing the optimal move's score
 // for THIS review step (to entice the tap). The Hide state keeps
 // the gold border but has NO bubble; the DISABLED state (optimal
-// already played / no rack) stays grey as-is, no border, no bubble.
+// already played / no rack / the opponent's step — v218, Jeff Nov
+// 30, 2026: Optimal is clickable ONLY on YOUR moves) stays grey
+// as-is, no border, no bubble.
 // The score is computed at render time via the per-game/step/rack
 // cache (reviewOptCache*) so stepping to another step updates the
 // bubble; reviewBoardHint reuses the same cached move on tap. The
@@ -4632,6 +4662,12 @@ function reviewBoardHint() {
     renderReplay();
     return;
   }
+  // v218 (Jeff, Nov 30, 2026): Optimal is only for YOUR moves —
+  // on the opponent's steps the button is disabled and a tap does
+  // nothing (your rack does not apply there). The revealed branch
+  // above runs first, so Hide always works.
+  const hm = (game.moveLog || [])[n - 1];
+  if (!hm || hm.side !== 'human') return;
   // v217: the optimal was already played at this step — the button
   // is disabled (see renderReplay) and a tap does nothing; there
   // is nothing to reveal (the optimal tiles are already on the
@@ -4743,11 +4779,14 @@ function renderReplay() {
     // optimal — there is nothing to reveal (the optimal tiles are
     // already on the board). Step 0 is unchanged: replayMoveIsOptimal
     // is false below move 1, so only the rack condition governs it.
-    if (hintBtn) hintBtn.disabled = !(n >= 1 && !!replayRackAt(n) && !!localEngine) || replayMoveIsOptimal(n);
-    const back = $('replayBackBtn'), fwd = $('replayFwdBtn');
+    // v218 (Jeff, Nov 30, 2026): Optimal is clickable ONLY on the
+    // viewing player's own moves — on the opponent's steps your
+    // rack does not apply, so the button is disabled there too
+    // (grey, no border, no bubble).
+    const stepMove = n >= 1 ? log[n - 1] : null;
+    const isMyStep = !!stepMove && stepMove.side === 'human';
+    if (hintBtn) hintBtn.disabled = !(n >= 1 && isMyStep && !!replayRackAt(n) && !!localEngine) || replayMoveIsOptimal(n);
     const rback = $('reviewBackBtn'), rfwd = $('reviewFwdBtn');
-    if (back) back.disabled = n === 0;
-    if (fwd) fwd.disabled = n === total;
     if (rback) rback.disabled = n === 0;
     if (rfwd) rfwd.disabled = n === total;
     // v217: same-step re-render — put the gold back and restore
@@ -4763,57 +4802,20 @@ function renderReplay() {
     reviewSyncOptimalButton(n);
     return;
   }
-  // A just-finished game (not a review) keeps the old status line:
-  // it names the step, without the move count (v124). v133: the
-  // final board names the last play too ("You played CAT"), no
-  // +score — the same who logic as the intermediate steps. A log
-  // with no moves falls back to 'Final board'.
-  // v148: every "___ played ___" line was Duello blue, with
-  // "• Optimal move!" when that move was optimal (same optimality
-  // data as the stat window's tally). v160: blue ONLY when the move
-  // was optimal — a plain played line stays the default color.
-  // Start / Final board stay the default color.
-  const statusEl = $('status');
-  const playedLine = (who, m, withScore) => {
-    const opt = replayMoveIsOptimal(n);
-    const optMark = opt ? ' • Optimal move!' : '';
-    statusEl.textContent = `${who} played ${m.mainWord || ''}${withScore ? ' +' + (m.score || 0) : ''}${optMark}`;
-    statusEl.classList.toggle('review-played', opt);
-  };
-  // v216: step 0 shows nothing here too — no "Start of game"
-  // (same as renderReviewMoveLine; this is the just-finished-game
-  // replay path, reviewMode false).
-  if (n === 0) { statusEl.textContent = ''; statusEl.classList.remove('review-played'); }
-  else if (n === total) {
-    const m = log[total - 1];
-    if (m) {
-      const who = m.side === 'human' ? 'You' : ($('botName').textContent || 'Opponent');
-      playedLine(who, m, false);
-    } else { statusEl.textContent = 'Final board'; statusEl.classList.remove('review-played'); }
-  }
-  else {
-    const m = log[n - 1];
-    const who = m.side === 'human' ? 'You' : ($('botName').textContent || 'Opponent');
-    playedLine(who, m, true);
-  }
-  // One shared arrows row now (v124): the review buttons are gone,
-  // so only these two exist.
-  const back = $('replayBackBtn'), fwd = $('replayFwdBtn');
-  if (back) back.disabled = n === 0;
-  if (fwd) fwd.disabled = n === total;
+  // v218 (Jeff, Nov 30, 2026): the old end screen is gone, so
+  // there is no non-review replay path any more — renderReplay
+  // only ever runs in review mode now (a finished game enters
+  // review mode in renderGame, before this is called). The
+  // just-finished status-line branch and the shared arrows row
+  // are deleted with it.
 }
 function stepReplay(dir) {
   if (!replayCanStep()) return;
-  // v217 item 4 (Jeff, Nov 30, 2026): a just-finished game's replay
-  // IS the new review screen — the first arrow tap after the stat
-  // window enters review mode (the same enterReviewScreen the Game
-  // History review uses), so the post-game review shows the new
-  // layout (move line, buttons, rack at the move, blank step 0)
-  // instead of the old status-line layout.
-  if (!reviewMode && game && game.status === 'finished') {
-    reviewMode = true; reviewOrigin = 'game';
-    enterReviewScreen();
-  }
+  // v218 (Jeff, Nov 30, 2026): the old end screen is gone — a
+  // finished game is ALREADY in review mode by the time the
+  // arrows can be tapped (renderGame enters it at the finish),
+  // so there is no first-tap review entry any more. This just
+  // steps the replay.
   const total = game.moveLog.length;
   if (replayIndex === null) replayIndex = total;
   replayIndex = Math.max(0, Math.min(total, replayIndex + dir));
@@ -4822,6 +4824,42 @@ function stepReplay(dir) {
 function clearReplay() { replayIndex = null; }
 function renderGame() {
   if (!game) return;
+  // v218 (Jeff, Nov 30, 2026): the old post-game end screen is
+  // gone — there is no Main Menu / Play Again / Game Stats screen
+  // any more. A finished game IS the new review board at once
+  // (reviewOrigin 'game'): the stat window pops over it, and
+  // dismissing the window leaves the review. History reviews
+  // already set reviewMode before rendering, so finished &&
+  // !reviewMode is only a game that just ended. wasReviewMode is
+  // kept for the profile-refresh block below (it must still run
+  // for a game that just finished online).
+  const wasReviewMode = reviewMode;
+  if (game.status === 'finished' && !reviewMode) {
+    reviewMode = true; reviewOrigin = 'game';
+    // A fresh review starts with no Optimal state (same reset as
+    // enterReviewScreen — a previous review left mid-Reveal must
+    // not leak its label or tiles into this one).
+    reviewHintStage = null; reviewHintMove = null; reviewHintStep = -1;
+    reviewOptCacheGame = null; reviewOptCacheStep = -1; reviewOptCacheMove = null; reviewOptCacheRack = null;
+    const reviewHintBtn = $('reviewHintBtn');
+    if (reviewHintBtn) reviewHintBtn.textContent = 'Optimal';
+    // A forfeit during the countdown ends the game while the
+    // countdown is still up — clear it so it never sits over the
+    // review board.
+    countdownActive = false;
+    $('countdownOverlay').classList.add('hidden');
+    $('gameScreen').classList.remove('counting');
+    // v218: the review deck for a just-finished LOCAL game comes
+    // from this device's own per-move rack log (offlinePlays) —
+    // the server plays have not arrived yet (the sync is async,
+    // and a rejected sync never brings them), so without this the
+    // rack would be empty dark tiles and Optimal disabled until
+    // a poll returned. Online games carry their racks in
+    // game.plays, which arrives with the finished payload, so
+    // they need no local log — and the game.offline gate keeps a
+    // stale log from an earlier local game off an online one.
+    if (game.offline && !game._reviewPlays && offlinePlays.length) game._reviewPlays = offlinePlays.slice();
+  }
   // v148: live play never shows the review's blue "played" line.
   const statusEl = $('status'); if (statusEl) statusEl.classList.remove('review-played');
   // Never rebuild the board/rack while a drag is live: re-creating the
@@ -5016,23 +5054,15 @@ function renderGame() {
   // (it comes earlier in the document), so finishing a real game
   // hid the puzzle's Exit / Share buttons until the next game.
   $('gameControls').classList.toggle('hidden', finished);
-  // Post-game buttons (v123, arrows moved out in v124): a finished
-  // game shows Main Menu / Play Again / Game Stats — except a game
-  // opened from Game History, which shows Exit / Game Stats instead
-  // (no Play Again — it is a past game).
-  $('endButtons').classList.toggle('hidden', !finished || reviewMode);
+  // v218 (Jeff, Nov 30, 2026): no end screen any more — a finished
+  // game shows the review buttons (Exit / Stats / Optimal / ← / →)
+  // and the deck STAYS (it shows the rack at the replay step); the
+  // arrows live inside the review buttons row. The old end-screen
+  // button row and shared-arrows row are deleted.
   $('reviewButtons').classList.toggle('hidden', !finished || !reviewMode);
   // v215 (Jeff, Nov 30, 2026): the review has no status line — the
   // move shows in the .lastplay slot instead.
   $('status').classList.toggle('hidden', reviewMode);
-  // Deck / arrows (v124): once the game is finished the deck goes
-  // away and the shared arrows row sits in its place, above the
-  // buttons. A live game keeps the deck and hides the arrows.
-  // v215: in a review the deck STAYS (it shows the rack at the
-  // replay step) and the arrows live inside the review buttons row
-  // instead, so the shared arrows row hides.
-  $('rack').classList.toggle('hidden', finished && !reviewMode);
-  $('replayArrows').classList.toggle('hidden', !finished || reviewMode);
   $('gameDim').classList.toggle('dimmed', finished && !$('statWindow').classList.contains('hidden'));
   // Every finish shows the stats window at once now, including
   // time expiry (Nov 5, 2026 — the old 3s final-board view is
@@ -5045,7 +5075,7 @@ function renderGame() {
   // flag resets on any active render); reviews and offline games
   // never trigger it (reviews are not new finishes; offline games
   // are covered by the local merge).
-  if (finished && game && !game.offline && !reviewMode) {
+  if (finished && game && !game.offline && !wasReviewMode) {
     if (lastFinishedProfileGameId !== game.id) { lastFinishedProfileGameId = game.id; try { refreshProfileStats(); } catch {} }
   } else if (!finished) { lastFinishedProfileGameId = null; }
   tickClocks();
@@ -5083,11 +5113,15 @@ function renderGame() {
   if (finished && replayIndex === null && replayCanStep()) replayIndex = game.moveLog.length;
   if (replayIndex !== null && game.status === 'finished') renderReplay();
   // No replay possible (no moveLog): the arrows stay disabled
-  // instead of looking live and doing nothing (v124).
+  // instead of looking live and doing nothing (v124) — the
+  // review row's arrows now, and Optimal too (there is no rack
+  // to solve from).
   if (finished && !replayCanStep()) {
-    const back = $('replayBackBtn'), fwd = $('replayFwdBtn');
-    if (back) back.disabled = true;
-    if (fwd) fwd.disabled = true;
+    const rback = $('reviewBackBtn'), rfwd = $('reviewFwdBtn');
+    if (rback) rback.disabled = true;
+    if (rfwd) rfwd.disabled = true;
+    const hintBtn = $('reviewHintBtn');
+    if (hintBtn) hintBtn.disabled = true;
   }
 }
 let runoffUntil = 0, humanRunoffUntil = 0, timeoutFetching = false, timeoutLastAttempt = 0, timeoutFlipUnconfirmed = false;
@@ -7706,13 +7740,12 @@ function showStatWindow(stats) {
   rankCache.clear();
   clearStatDelay(); if (game) statShownGameId = game.id;
   const w = $('statWindow'); w.classList.remove('hidden');
-  // v183: in a game review the stats window has no Main Menu / Play
-  // Again at all — the whole controls row hides and the standard
-  // grey back button (.back-pill, same as the bot selector's) sits
-  // below it instead. It closes the window back to the board view,
-  // exactly like tapping outside it.
-  $('statControls').classList.toggle('hidden', reviewMode);
-  $('statBackBtn').classList.toggle('hidden', !reviewMode);
+  // v218 (Jeff, Nov 30, 2026): the old end screen is gone, so the
+  // stat window has no Main Menu / Play Again row at all any more
+  // (the statControls row is deleted) — the standard grey back
+  // button (.back-pill, same as the bot selector's) is the only
+  // in-window dismiss control. It closes the window back to the
+  // board view, exactly like tapping outside it.
   // v148: a fresh stat window starts with the optimal-moves list closed.
   const optListEl = $('statOptimalList'); if (optListEl) optListEl.classList.add('hidden');
   statOptimalSide = null;
@@ -7866,27 +7899,11 @@ async function refreshLeaderboards() {
   await loadServerFriends(true);
 }
 function goHome() { clearStatDelay(); clearReplay(); reviewMode = false; $('statWindow').classList.add('hidden'); show('homeScreen'); refreshLeaderboards(); }
-$('mainMenuBtn').onclick = goHome; $('statMainMenu').onclick = goHome;
-function playAgain() {
-  $('statWindow').classList.add('hidden');
-  clearReplay(); reviewMode = false;
-  if (currentBot === 'persona') requestRematch();
-  // Play Again against a real player is another challenge to the
-  // same opponent: they accept it like the first one. (The stat
-  // window's button used to call startGame directly, which the
-  // server rejects for real games — so it silently did nothing.)
-  else if (currentBot === 'human' && game && game.opponent) startChallenge({ name: [game.opponent.firstName, game.opponent.lastName].filter(Boolean).join(' ') || 'Player', username: game.opponent.username, elo: game.botElo, photoData: game.opponent.photoData || null, isPersona: false });
-  else startGame(currentBot, currentPersonaId);
-}
-$('playAgainBtn').onclick = playAgain;
-$('statPlayAgain').onclick = playAgain;
-$('gameStatsBtn').onclick = () => { if (game && game.stats) showStatWindow(game.stats); };
-// Replay arrows (v123, item 5; one shared row since v124): step the
-// finished game back/forward through its move sequence. Disabled at
-// the ends (renderReplay sets them); a game with no moveLog cannot
-// replay at all (stepReplay returns early).
-$('replayBackBtn').onclick = () => stepReplay(-1);
-$('replayFwdBtn').onclick = () => stepReplay(1);
+// v218 (Jeff, Nov 30, 2026): the old end screen is gone — its
+// Main Menu / Play Again / Game Stats buttons are deleted with it,
+// and the stat window's Main Menu / Play Again row with them.
+// Exit covers Main Menu, Stats covers Game Stats, and a new game
+// starts from Home (no Play Again anywhere).
 // v215 (Jeff, Nov 30, 2026): game-review redesign — the arrows
 // and Hint live in the review buttons row (Exit / Stats / Hint /
 // ← / →); they step the same replay and run the review Hint.
@@ -7895,7 +7912,10 @@ $('reviewFwdBtn').onclick = () => stepReplay(1);
 $('reviewHintBtn').onclick = () => reviewBoardHint();
 // Game History review (v123, item 6; renamed v124): Exit returns to
 // the list; Game Stats opens the stat window for that game.
-$('reviewExitBtn').onclick = () => { reviewMode = false; clearReplay(); if (reviewOrigin === 'profile') { show('profileScreen'); if (!profileData) renderProfileUI(); else drawEloChart(); } else if (reviewOrigin === 'game') { renderGame(); } else showPastGamesCached(); };
+// v218 (Jeff, Nov 30, 2026): Exit from a POST-GAME review goes
+// HOME — the old end screen it used to return to is gone, and
+// starting a new game happens from Home.
+$('reviewExitBtn').onclick = () => { reviewMode = false; clearReplay(); if (reviewOrigin === 'profile') { show('profileScreen'); if (!profileData) renderProfileUI(); else drawEloChart(); } else if (reviewOrigin === 'game') { goHome(); } else showPastGamesCached(); };
 $('reviewStatsBtn').onclick = () => { if (game && game.stats) showStatWindow(game.stats); };
 const defCache = new Map();
 // Local definitions bundle (v115): the client copy of every bundled
@@ -8852,8 +8872,15 @@ let historyState = {
 // fires a second fetch for a scope that is cached or in flight.
 const historyWarmInFlight = new Set();
 function historyScopeState() { return historyState[historyScope] || historyState.aggregate; }
+// v218 (Jeff, Nov 30, 2026): the game log pages at 10 — Jeff
+// reported "always seems to be the 2 before load more". No
+// hardcoded 2 exists anywhere on this path (the client asked
+// limit=25, the server honours it, the list renders every row it
+// is given, no CSS cap, /api/games is network-only in the service
+// worker), so the page size is set to the 10 he asked for: 10
+// entries before "Load more", 10 per page.
 async function fetchHistoryPage(scope, offset) {
-  const r = await api('/api/games?limit=25&offset=' + offset + '&scope=' + scope);
+  const r = await api('/api/games?limit=10&offset=' + offset + '&scope=' + scope);
   return { games: (r && r.games) || [], hasMore: !!(r && r.hasMore) };
 }
 // Warm one scope's first page in the background (v133): a scope
@@ -8936,7 +8963,15 @@ function pastGameLocalRowEl(rec) {
   else picEl.textContent = '🤖';
   const oppEl = document.createElement('span');
   oppEl.className = 'past-game-opp';
-  oppEl.textContent = rec.botType === 'fishstick' ? 'Fishstick' : 'Doppelgänger';
+  // v218 (Jeff, Nov 30, 2026): the Doppelgänger bot always shows
+  // as @doppelganger in the game log — the synced rows already get
+  // '@doppelganger' from the server (server.js:3416), but this
+  // offline row hardcoded the display name 'Doppelgänger'. The
+  // stored handle is 'doppelganger' (no ä; server.js:68-69) — that
+  // is the canonical handle, with the @ prefix. (Fishstick has the
+  // same split — '@fishstick' synced vs 'Fishstick' here — but
+  // Jeff only named dopp, so Fishstick is left alone.)
+  oppEl.textContent = rec.botType === 'fishstick' ? 'Fishstick' : '@doppelganger';
   const scoreEl = document.createElement('span');
   scoreEl.className = 'past-game-score num ' + (myScore > oppScore ? 'past-game-score-win' : 'past-game-score-loss');
   scoreEl.textContent = `${myScore}–${oppScore}`;
@@ -9030,7 +9065,7 @@ function setHistoryScope(scope) {
     if (historyScope === scope) list.innerHTML = '<div class="past-games-note">Could not load game history.</div>';
   });
 }
-// Load more (v128, item 5): append the next 25 games for the active
+// Load more (v128, item 5): append the next 10 games for the active
 // filter. The button disables while the fetch is in flight and
 // stays up on a failure so the user can retry.
 async function loadMoreHistory() {
@@ -9247,7 +9282,7 @@ $('editLastNameRow').onclick = () => openFieldEditor('lastName');
 $('editUsernameRow').onclick = () => openFieldEditor('username');
 $('editEmailRow').onclick = () => openFieldEditor('email');
 $('editPasswordRow').onclick = () => openPasswordScreen();
-$('editProRow').onclick = () => openProScreen();
+$('editProRow').onclick = () => openProScreen('profileEditScreen');
 $('editPhotoRow').onclick = () => openPhotoScreen();
 // v183: tapping the Push row opens the drill-in with the status +
 // instructions. The retry lives on the drill-in's Retry button:
@@ -9269,6 +9304,10 @@ $('pushRetryBtn').onclick = async () => {
   refreshPushStatusRow();
 };
 $('pushBackBtn').onclick = () => show('profileEditScreen');
+$('pushPrefChallenges').onclick = () => setPushPref('challenges', !$('pushPrefChallenges').classList.contains('on'));
+$('pushPrefFriendRequests').onclick = () => setPushPref('friendRequests', !$('pushPrefFriendRequests').classList.contains('on'));
+$('pushPrefPuzzleReminders').onclick = () => setPushPref('puzzleReminders', !$('pushPrefPuzzleReminders').classList.contains('on'));
+$('pushPrefMarketing').onclick = () => setPushPref('marketing', !$('pushPrefMarketing').classList.contains('on'));
 // v151: the policy opens inside the app. window.open('/privacy.html',
 // '_blank') is a no-op in the Capacitor WebView (no Browser plugin,
 // WKWebView swallows _blank), so the row did nothing on Jeff's
@@ -9294,6 +9333,29 @@ async function openPrivacyScreen() {
 }
 $('privacyRow').onclick = () => openPrivacyScreen();
 $('privacyBackBtn').onclick = () => show('profileEditScreen');
+// v218 (Jeff, Nov 30, 2026): Rules — the same construction as the
+// Privacy Policy above: the bundled /rules.html stays the single
+// source of truth, its <main> is fetched once and injected here,
+// and both back buttons go to Settings.
+async function openRulesScreen() {
+  show('profileRulesScreen');
+  const box = $('rulesContent');
+  if (!box || box.dataset.loaded) return;
+  try {
+    const r = await fetch('/rules.html');
+    if (!r.ok) throw new Error('Rules could not be loaded.');
+    const html = await r.text();
+    const m = html.match(/<main>([\s\S]*?)<\/main>/);
+    box.innerHTML = m ? m[1] : html;
+    // The rules' bottom back button lives in the injected <main>,
+    // so it is wired here, after the injection — like the policy's.
+    const bb = box.querySelector('#rulesBottomBackBtn');
+    if (bb) bb.onclick = () => show('profileEditScreen');
+    box.dataset.loaded = '1';
+  } catch { box.innerHTML = '<p>Could not load the Rules. Check your connection and try again.</p>'; }
+}
+$('rulesRow').onclick = () => openRulesScreen();
+$('rulesBackBtn').onclick = () => show('profileEditScreen');
 // v152: Cancel is gone from every settings screen — a standard back
 // button (the grey .back-pill, same as the bot selector's) sits below
 // each Save, and in the Cancel spot on the photo screen (which has
@@ -9301,7 +9363,7 @@ $('privacyBackBtn').onclick = () => show('profileEditScreen');
 $('fieldBackBtn').onclick = () => show('profileEditScreen');
 $('editPhotoBackBtn').onclick = () => show('profileEditScreen');
 $('editPasswordBackBtn').onclick = () => show('profileEditScreen');
-$('proBackBtn').onclick = () => show('profileEditScreen');
+$('proBackBtn').onclick = () => show(proScreenReturnTo);
 // v147: one field at a time. Each editor saves that field alone via
 // /api/me/update (the endpoint always sets first/last/username, so
 // the untouched ones are sent back unchanged; email is only sent
@@ -9333,6 +9395,10 @@ function openFieldEditor(kind) {
   input.autocapitalize = kind === 'username' ? 'off' : 'sentences';
   input.autocorrect = kind === 'username' ? 'off' : 'on';
   input.spellcheck = kind !== 'username';
+  // v218 (Jeff, Nov 30, 2026): usernames are capped at 12
+  // characters — the shared field input takes the cap only for
+  // the username kind (first/last names and email are uncapped).
+  if (kind === 'username') input.setAttribute('maxlength', '12'); else input.removeAttribute('maxlength');
   $('fieldError').textContent = '';
   // v199: a previous email-code attempt never leaks into the next open.
   pendingEmailChange = '';
@@ -9393,7 +9459,7 @@ $('fieldSaveBtn').onclick = async () => {
   const body = { firstName: u.firstName, lastName: u.lastName, username: u.username };
   if (editFieldKind === 'firstName') { if (!v) { $('fieldError').textContent = 'Add a first name.'; return; } body.firstName = v; }
   if (editFieldKind === 'lastName') body.lastName = v;
-  if (editFieldKind === 'username') { const un = v.toLowerCase(); if (!/^[a-z0-9_]{3,}$/.test(un)) { $('fieldError').textContent = 'Usernames are 3+ lowercase letters, numbers, or underscores.'; return; } body.username = un; }
+  if (editFieldKind === 'username') { const un = v.toLowerCase(); if (!/^[a-z0-9_]{3,12}$/.test(un)) { $('fieldError').textContent = 'Usernames are 3-12 lowercase letters, numbers, or underscores.'; return; } body.username = un; }
   if (editFieldKind === 'email') {
     if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { $('fieldError').textContent = 'Enter a valid email.'; return; }
     const newEmail = v ? v.toLowerCase() : '';
@@ -9489,7 +9555,14 @@ function renderProScreen() {
   $('proProCheck').textContent = on ? '✓' : '';
   $('proError').textContent = '';
 }
-function openProScreen() { renderProScreen(); show('profileProScreen'); }
+// v218 (Jeff, Nov 30, 2026): the Subscription page's Back button
+// returns to wherever it was opened from — Home when opened from
+// the Home screen's "Upgrade to Pro" pill, Settings when opened
+// from Settings. The opener is recorded here; anything else
+// defaults to Settings, so a future opener that forgets to pass
+// one still lands somewhere sensible.
+let proScreenReturnTo = 'profileEditScreen';
+function openProScreen(from) { proScreenReturnTo = (from === 'homeScreen') ? 'homeScreen' : 'profileEditScreen'; renderProScreen(); show('profileProScreen'); }
 async function setPro(on) {
   if (!me || !!me.pro === on) { renderProScreen(); return; }
   $('proError').textContent = '';
@@ -9840,7 +9913,7 @@ $('suCreateBtn').onclick = async () => {
   const firstName = $('suFirstName').value.trim(), lastName = $('suLastName').value.trim(), username = $('suUsername').value.trim().toLowerCase(), password = $('suPassword').value;
   try {
     if (!firstName || !lastName) throw new Error('First and last name are required.');
-    if (!/^[a-z0-9_]{3,}$/.test(username)) throw new Error('Username: lowercase letters, numbers, and underscores only, at least 3 characters.');
+    if (!/^[a-z0-9_]{3,12}$/.test(username)) throw new Error('Username: lowercase letters, numbers, and underscores only, 3 to 12 characters.');
     if (!pwPolicyOk(password)) throw new Error('Password needs 8+ characters, a capital letter, a lowercase letter, and a number.');
     const d = await api('/api/signup', { method: 'POST', body: JSON.stringify({ firstName, lastName, username, email: suEmail, password, verifiedToken: suVerifiedToken }) });
     token = d.token; storeSet('duello_token', token); me = d.user; persistMe(); profileData = null;

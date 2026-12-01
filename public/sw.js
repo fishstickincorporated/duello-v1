@@ -20,16 +20,17 @@
 // preserves that). Old caches are deleted on activate.
 'use strict';
 
-var CACHE_NAME = 'duello-v217';
+var CACHE_NAME = 'duello-v218';
 
 // Precached on install (small shell only). /api/words is deliberately NOT
 // precached — it is a 1.2 MB lazy fetch, cached on first use (see below).
 var PRECACHE_URLS = [
   '/',
-  '/app.js?v=217',
-  '/engine.js?v=217',
-  '/style.css?v=217',
-  '/privacy.html'
+  '/app.js?v=218',
+  '/engine.js?v=218',
+  '/style.css?v=218',
+  '/privacy.html',
+  '/rules.html' // v218: Rules, like the Privacy Policy above
 ];
 
 function isSameOrigin(url) {
@@ -44,6 +45,7 @@ function isCacheableShell(url) {
   if (url.pathname === '/engine-worker.js') return true;
   if (url.pathname === '/style.css') return true;
   if (url.pathname === '/privacy.html') return true;
+  if (url.pathname === '/rules.html') return true; // v218: Rules
   if (url.pathname === '/api/words') return true;
   if (url.pathname === '/daily-puzzles.json') return true; // v142: cached on first fetch, so the puzzle works offline after the first load
   if (url.pathname.indexOf('/assets/') === 0) return true;

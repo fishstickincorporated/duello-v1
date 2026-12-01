@@ -1202,6 +1202,13 @@ body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzl
 .privacy-body h2{color:#03eaff;font-size:19px;margin-top:28px}
 .privacy-body a{color:#03eaff}
 .privacy-body .small{color:#b3b2b1}
+/* v221 (Jeff, Dec 1, 2026): the Rules table grid — openRulesScreen
+   injects only rules.html's <main>, so its <head> <style> never
+   reaches the app; the grid rules live here instead, matching the
+   standalone page exactly (thin 1px #3a3f4b borders, blue headers). */
+.privacy-body table{border-collapse:collapse;margin:14px 0}
+.privacy-body th,.privacy-body td{border:1px solid #3a3f4b;padding:5px 14px;text-align:center}
+.privacy-body th{color:#03eaff}
 
 /* ---------- v153 ---------- */
 /* Privacy: the top back button is the standard back button, but

@@ -150,7 +150,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 222;
+const APP_VERSION = 223;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -497,6 +497,60 @@ function puzzleStreak() {
   while (solved.has(localDateKey(d))) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
+// v223: the home header streak is a GAME streak — consecutive days
+// on which the user finished at least one game (Play Online, Play
+// Friends, or Play Bots). The puzzle streak is untouched and still
+// shows on the Daily Puzzle button. Server finished timestamps
+// (games.updated_at for state.status='finished') are converted to
+// LOCAL date keys — the server cannot know the user's timezone —
+// and merged with finished offline games that have not synced yet,
+// so an offline finish counts at once (a synced game leaves the
+// outbox and the server list picks it up after, deduped by the
+// date-key Set). Same anchor as puzzleStreak: count back from
+// today, or from yesterday when today has no finished game yet.
+// Follow-up: the offline merge runs even when the server fetch is
+// skipped (offline) or fails — a failed fetch keeps the previous
+// server keys instead of rebuilding from empty, so the streak
+// never drops on a transient error. The last-fetch time drives
+// the once-a-minute re-fetch on home show (renderHomeHeader).
+let gameStreakServerSynced = false;
+let gameFinishedDatesFetchedAt = 0; // ms timestamp of the last finished-dates sync (0 = never)
+let gameFinishedDateKeys = null; // Set of local YYYY-MM-DD keys, null until the first sync lands
+async function gameSyncFinishedDates() {
+  if (!token) return false;
+  let serverDates = null; // null = skipped (offline) or failed — keep the previous server keys
+  if (!isOffline()) {
+    try {
+      const j = await api('/api/games/finished-dates');
+      serverDates = Array.isArray(j.finishedAt) ? j.finishedAt : [];
+    } catch { serverDates = null; }
+  }
+  const keys = serverDates === null ? new Set(gameFinishedDateKeys || []) : new Set();
+  for (const ts of serverDates || []) {
+    const d = new Date(ts);
+    if (!Number.isNaN(d.getTime())) keys.add(localDateKey(d));
+  }
+  try {
+    const recs = await offlineStoreGetAll();
+    for (const r of recs || []) {
+      if (r && r.status === 'finished' && r.finishedAt) {
+        const d = new Date(r.finishedAt);
+        if (!Number.isNaN(d.getTime())) keys.add(localDateKey(d));
+      }
+    }
+  } catch {}
+  gameFinishedDateKeys = keys;
+  gameFinishedDatesFetchedAt = Date.now();
+  return true;
+}
+function gameStreak() {
+  const finished = gameFinishedDateKeys || new Set();
+  const d = new Date();
+  if (!finished.has(localDateKey(d))) d.setDate(d.getDate() - 1);
+  let n = 0;
+  while (finished.has(localDateKey(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
 function renderHomeHeader() {
   if (!me) return;
   // v144: once per session, pull the account's solved dates so the
@@ -504,6 +558,13 @@ function renderHomeHeader() {
   // just this device. The re-render after the sync picks the change
   // up; the flag stops it looping.
   if (!puzzleServerSynced) { puzzleServerSynced = true; puzzleSyncFromServer().then(ok => { if (ok) renderHomeHeader(); }).catch(() => {}); }
+  // v223: same once-per-session pattern for the game streak — the
+  // header flame is the GAME streak now, not the puzzle streak.
+  // Follow-up: re-fetch at most once a minute on home show, so a
+  // game finished this session moves the header streak without
+  // waiting for the next app open. The fetchedAt > 0 guard keeps a
+  // directly-set synced flag (harness) from triggering a fetch.
+  if (!gameStreakServerSynced || (gameFinishedDatesFetchedAt > 0 && Date.now() - gameFinishedDatesFetchedAt > 60000)) { gameStreakServerSynced = true; gameSyncFinishedDates().then(ok => { if (ok) renderHomeHeader(); }).catch(() => {}); }
   const pfp = $('homePfp');
   if (pfp) { pfp.innerHTML = pfpHTML(me); pfp.classList.toggle('no-photo', !usablePhoto(me)); }
   const elo = $('homeElo'); if (elo) elo.textContent = me.elo ?? '';
@@ -512,7 +573,7 @@ function renderHomeHeader() {
   // pill shows in its place instead, opening the Pro screen.
   const proBadge = document.querySelector('.home-pro'); if (proBadge) proBadge.classList.toggle('hidden', !me.pro);
   const upPill = $('homeUpgradePill'); if (upPill) upPill.classList.toggle('hidden', !!me.pro);
-  const streak = $('homeStreak'); if (streak) streak.textContent = puzzleStreak();
+  const streak = $('homeStreak'); if (streak) streak.textContent = gameStreak(); // v223: the header flame is the GAME streak now (puzzleStreak stays on the Daily Puzzle button below)
   // Daily Puzzle button subtitle is the live streak (v132): "N day
   // streak!🔥". Updated here so it refreshes on every home show and
   // right after a puzzle is solved (renderHomeHeader is called there).

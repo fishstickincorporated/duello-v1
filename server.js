@@ -644,14 +644,25 @@ async function runStreakReminders(now) {
     const solves = (await q('SELECT user_id, date FROM daily_puzzle_solves WHERE date IN ($1, $2)', [today, yesterday])).rows || [];
     const solvedToday = new Set(), solvedYesterday = new Set();
     for (const s of solves) {
-      if (s.date === today) solvedToday.add(s.user_id);
-      else if (s.date === yesterday) solvedYesterday.add(s.user_id);
+      // v223 (Dec 1, 2026 — the live 4pm run sent 0 with 2 users
+      // eligible): production types — daily_puzzle_solves.user_id
+      // is TEXT while users.id is INTEGER, so a Set holding one
+      // never .has() the other; and a DATE column arrives as a
+      // Date, which never === a YYYY-MM-DD string. Normalize both
+      // sides before comparing. The duck-type toISOString check,
+      // not instanceof — the harness FakePool builds its Dates
+      // outside the server vm, same as solved_at in the
+      // daily-puzzle GET above.
+      const uid = String(s.user_id);
+      const dkey = (s.date && typeof s.date.toISOString === 'function') ? s.date.toISOString().slice(0, 10) : String(s.date);
+      if (dkey === today) solvedToday.add(uid);
+      else if (dkey === yesterday) solvedYesterday.add(uid);
     }
     let sent = 0, attempted = 0;
     for (const u of users) {
       // Streak >= 1 means they solved yesterday; today unsolved
       // means the streak is about to lapse.
-      if (!solvedYesterday.has(u.id) || solvedToday.has(u.id)) continue;
+      if (!solvedYesterday.has(String(u.id)) || solvedToday.has(String(u.id))) continue;
       const toks = await q('SELECT token FROM push_tokens WHERE user_id=$1', [u.id]);
       const tokens = (toks.rows || []).map(r => r.token).filter(Boolean);
       if (!tokens.length) continue;
@@ -3550,6 +3561,25 @@ const server = http.createServer(async (req, res) => {
     // Fishstick + Doppelgänger). The scope filter runs in SQL on
     // bot_type, which is set at INSERT for every game. One extra row
     // is fetched so hasMore is exact without a second count query.
+    // v223: home header game streak — consecutive days with a
+    // finished game. Returns only the finish timestamps
+    // (games.updated_at — saveGameRow bumps it on every save, and
+    // endGame saves the row when the game finishes, so for a
+    // finished game it IS the finish time; the history list
+    // already reads it as finishedAt). The client converts to
+    // local dates — the server doesn't know the user's timezone.
+    // Finished = state.status 'finished', any end outcome (win,
+    // loss, forfeit, shot-clock/time expiry, disconnect
+    // auto-lose); free exits delete their row, so they never
+    // appear. Capped at 5000 rows (a streak needs consecutive
+    // days — 5000 covers ~13 years of daily play).
+    if (pathname === '/api/games/finished-dates' && req.method === 'GET') {
+      const user = await authUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
+      const r = await q("SELECT updated_at FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='finished' ORDER BY updated_at DESC LIMIT 5000", [user.id]);
+      const finishedAt = (r.rows || []).map((x) => (x.updated_at && typeof x.updated_at.toISOString === 'function') ? x.updated_at.toISOString() : String(x.updated_at));
+      return sendJson(res, 200, { finishedAt });
+    }
     if (pathname === '/api/games' && req.method === 'GET') {
       const user = await authUser(req);
       if (!user) return sendJson(res, 401, { error: 'Not signed in.' });

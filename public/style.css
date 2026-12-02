@@ -581,7 +581,7 @@ same 52px column, right-aligned, on every row including your own
    (.dict-row), tappable here. Search sizes the word column per query
    (--dict-word-w on #dictSearchResults, set in runDictSearch to the
    widest match in the query; lists never set it, so they keep 52px). */
-#dictSearchResults:not(:empty){margin-top:22px}
+#dictSearchResults:not(:empty){margin-top:11px}
 #dictSearchResults .dict-row{cursor:pointer}
 #dictHomeBtns{margin-top:22px}
 #dictHomeBtns .menu-btn + .menu-btn{margin-top:12px}

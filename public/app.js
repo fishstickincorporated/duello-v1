@@ -150,7 +150,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 227;
+const APP_VERSION = 228;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -9609,7 +9609,7 @@ $('rulesBackBtn').onclick = () => show('profileEditScreen');
 // word list + definitions the game uses (ensureLocalWords + the
 // definitions bundle), so the 15,153 new words are in here too.
 // Search mirrors the friends search: 250ms debounce, live filtering
-// as you type, results capped at 50. The word lists live on their
+// as you type, results capped at 5. The word lists live on their
 // own screen (profileDictionaryListScreen): every word with its
 // definition to the right, full scroll, fixed Back + fade mask.
 // Tapping a search result shows its definition in the centered box
@@ -9651,11 +9651,11 @@ function dictDefText(word) {
   return (e.pos ? '(' + e.pos + ') ' : '') + '— ' + e.def;
 }
 function dictSearchRow(word) {
-  // Search results: word only — tapping one opens its definition
-  // in the centered box (showWordDefinition).
-  const row = document.createElement('div');
-  row.className = 'ten-letter-word ten-letter-word-clickable';
-  row.textContent = word;
+  // Search results: the same row as the 2/3-letter lists — word left
+  // in the fixed column, definition left-justified on one line.
+  // Tapping one still opens its definition in the centered box
+  // (showWordDefinition).
+  const row = dictListRow(word);
   row.onclick = () => showWordDefinition(word);
   return row;
 }
@@ -9710,11 +9710,15 @@ async function runDictSearch() {
   const q = $('dictSearch').value.trim().toUpperCase();
   const el = $('dictSearchResults');
   const mySearch = ++dictSearchSeq;
-  if (!q) { el.innerHTML = ''; return; }
+  if (!q) { el.innerHTML = ''; el.style.removeProperty('--dict-word-w'); el.style.removeProperty('--dict-row-h'); return; }
   const words = await ensureDictWords();
   if (mySearch !== dictSearchSeq) return;
   if (!words) { el.innerHTML = '<div class="small">Dictionary could not be loaded. Check your connection and try again.</div>'; return; }
-  const matches = dictPrefixMatches(q, 50);
+  // Definitions come from the bundled chunks (offline-first) — wait
+  // for the preload so every row's sync lookup hits.
+  await preloadDefinitions();
+  if (mySearch !== dictSearchSeq) return;
+  const matches = dictPrefixMatches(q, 5);
   const frag = document.createDocumentFragment();
   if (!matches.length) {
     const none = document.createElement('div');
@@ -9723,15 +9727,37 @@ async function runDictSearch() {
     frag.appendChild(none);
   } else {
     matches.forEach(w => frag.appendChild(dictSearchRow(w)));
-    if (matches.length === 50) {
-      const more = document.createElement('div');
-      more.className = 'dict-count';
-      more.textContent = 'Showing the first 50 — keep typing to narrow it down.';
-      frag.appendChild(more);
-    }
   }
   el.innerHTML = '';
   el.appendChild(frag);
+  if (matches.length) {
+    // Per-query word column: lists never have words longer than 3
+    // letters, but search does — size the column to the widest match
+    // in this query so no word touches its definition. Measure the
+    // actual rendered text (a Range over the word's contents, not
+    // the 52px box the text overflows), add a small cushion, never
+    // narrower than the lists' 52px. Set it before the row-height
+    // measurement below: widening the column narrows the definition
+    // column, which can change how definitions wrap.
+    el.style.removeProperty('--dict-word-w');
+    let widest = 0;
+    const range = document.createRange();
+    el.querySelectorAll('.dict-word').forEach(w => {
+      range.selectNodeContents(w);
+      widest = Math.max(widest, range.getBoundingClientRect().width);
+    });
+    el.style.setProperty('--dict-word-w', Math.max(52, Math.ceil(widest) + 4) + 'px');
+    // Uniform row height like the lists: measure the rendered rows at
+    // their natural height (clear the var first — it persists from the
+    // last query), take the tallest, add a little room.
+    el.style.removeProperty('--dict-row-h');
+    let h = 0;
+    el.querySelectorAll('.dict-row').forEach(r => { h = Math.max(h, r.offsetHeight); });
+    el.style.setProperty('--dict-row-h', Math.max(44, h + 8) + 'px');
+  } else {
+    el.style.removeProperty('--dict-word-w');
+    el.style.removeProperty('--dict-row-h');
+  }
 }
 async function openDictionaryScreen() {
   show('profileDictionaryScreen');

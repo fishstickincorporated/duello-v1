@@ -1,0 +1,152 @@
+{
+  "add": [
+    {
+      "form": "ABOS",
+      "base": "ABO",
+      "type": "plural-S",
+      "via": "A+B",
+      "bpos": "noun",
+      "bdef": "offensive term for an Aboriginal Australian",
+      "verdict": "ADD",
+      "newPos": "noun",
+      "src": "WWF"
+    },
+    {
+      "form": "EMFS",
+      "base": "EMF",
+      "type": "plural-S",
+      "via": "A+B",
+      "bpos": "noun",
+      "bdef": "electromotive force produced by a source",
+      "verdict": "ADD",
+      "newPos": "noun",
+      "src": "WWF"
+    },
+    {
+      "form": "LEZZES",
+      "base": "LEZ",
+      "type": "plural-ES-doubled",
+      "via": "A+B",
+      "bpos": "noun",
+      "bdef": "offensive slang term for a lesbian",
+      "verdict": "ADD",
+      "newPos": "noun",
+      "src": "WWF"
+    },
+    {
+      "form": "LEZZIE",
+      "base": "LEZ",
+      "type": "variant-IE-doubled",
+      "via": "A+B",
+      "bpos": "noun",
+      "bdef": "offensive slang term for a lesbian",
+      "verdict": "ADD",
+      "newPos": "noun",
+      "src": "WWF"
+    },
+    {
+      "form": "LEZZIES",
+      "base": "LEZ",
+      "type": "variant-IES-doubled",
+      "via": "A",
+      "bpos": "noun",
+      "bdef": "offensive slang term for a lesbian",
+      "verdict": "ADD",
+      "newPos": "noun",
+      "src": "WWF"
+    },
+    {
+      "form": "LEZZY",
+      "base": "LEZ",
+      "type": "variant-Y-doubled",
+      "via": "A+B",
+      "bpos": "noun",
+      "bdef": "offensive slang term for a lesbian",
+      "verdict": "ADD",
+      "newPos": "noun",
+      "src": "WWF"
+    },
+    {
+      "form": "WOPS",
+      "base": "WOP",
+      "type": "plural-S",
+      "via": "A+B",
+      "bpos": "noun",
+      "bdef": "offensive term for a person of Italian descent",
+      "verdict": "ADD",
+      "newPos": "noun",
+      "src": "WWF"
+    },
+    {
+      "form": "YIDS",
+      "base": "YID",
+      "type": "plural-S",
+      "via": "A+B",
+      "bpos": "noun",
+      "bdef": "offensive term for a Jewish person",
+      "verdict": "ADD",
+      "newPos": "noun",
+      "src": "WWF"
+    }
+  ],
+  "amb": [
+    {
+      "form": "ITER",
+      "base": "IT",
+      "type": "comparative-ER",
+      "via": "A",
+      "bpos": "pronoun",
+      "bdef": "neuter pronoun",
+      "verdict": "AMBIGUOUS: comparative/superlative of non-adjective base",
+      "newPos": null,
+      "src": "WWF"
+    },
+    {
+      "form": "PITTER",
+      "base": "PIT",
+      "type": "comparative-ER-doubled",
+      "via": "A+B",
+      "bpos": "noun",
+      "bdef": "a sizeable hole",
+      "verdict": "AMBIGUOUS: comparative/superlative of non-adjective base",
+      "newPos": null,
+      "src": "WWF"
+    },
+    {
+      "form": "TOMMED",
+      "base": "TOM",
+      "type": "past-ED-doubled",
+      "via": "A+B",
+      "bpos": "noun",
+      "bdef": "a flat gong",
+      "verdict": "AMBIGUOUS: verb form of non-verb base",
+      "newPos": null,
+      "src": "WWF"
+    },
+    {
+      "form": "TOMMING",
+      "base": "TOM",
+      "type": "ing-doubled",
+      "via": "A+B",
+      "bpos": "noun",
+      "bdef": "a flat gong",
+      "verdict": "AMBIGUOUS: verb form of non-verb base",
+      "newPos": null,
+      "src": "WWF"
+    }
+  ],
+  "deriv": [
+    {
+      "form": "PAPIST",
+      "base": "PAP",
+      "type": "deriv-IST",
+      "via": "A+B",
+      "bpos": "noun",
+      "bdef": "food in the form of a soft paste",
+      "verdict": "DERIVATIONAL (not inflectional — flag, do not add)",
+      "newPos": null,
+      "src": "WWF"
+    }
+  ],
+  "stemOnly": []
+}

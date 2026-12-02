@@ -630,15 +630,15 @@
     "src": "manual"
   },
   "AMRITA": {
-    "def": "Immorality.",
-    "pos": "",
-    "reason": "multisense",
+    "def": "The nectar conferring immortality.",
+    "pos": "noun",
+    "reason": "v227-fix",
     "src": "manual"
   },
   "AMRITAS": {
-    "def": "Immorality.",
-    "pos": "",
-    "reason": "multisense",
+    "def": "The nectar conferring immortality.",
+    "pos": "noun",
+    "reason": "v227-fix",
     "src": "manual"
   },
   "AMULET": {
@@ -2914,7 +2914,7 @@
     "src": "manual"
   },
   "CANAPE": {
-    "def": "A hors d\u2019oeuvre.",
+    "def": "A hors d’oeuvre.",
     "pos": "noun",
     "reason": "refetch",
     "src": "dictapi-fetch"
@@ -3496,10 +3496,10 @@
     "src": "manual"
   },
   "CHARR": {
-    "def": "An One of the several species of fishes.",
+    "def": "one of the several species of fishes.",
     "pos": "noun",
-    "reason": "latin",
-    "src": "latin-strip"
+    "reason": "v227-formatfix",
+    "src": "manual"
   },
   "CHARRED": {
     "def": "A fish.",
@@ -4828,7 +4828,7 @@
     "src": "dictapi-fetch"
   },
   "CYBERCAFE": {
-    "def": "A caf\u00e9 in which customers may access the Internet.",
+    "def": "A café in which customers may access the Internet.",
     "pos": "noun",
     "reason": "refetch",
     "src": "dictapi-fetch"
@@ -5114,15 +5114,15 @@
     "src": "dictapi-fetch"
   },
   "DEIL": {
-    "def": "Devil.",
-    "pos": "",
-    "reason": "multisense",
+    "def": "the devil.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
     "src": "manual"
   },
   "DEILS": {
-    "def": "Devil.",
-    "pos": "",
-    "reason": "multisense",
+    "def": "the devil.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
     "src": "manual"
   },
   "DEIXIS": {
@@ -7054,15 +7054,15 @@
     "src": "dictapi-fetch"
   },
   "FILARIID": {
-    "def": "A Relating.",
+    "def": "a filarial worm.",
     "pos": "adjective",
-    "reason": "latin",
-    "src": "latin-strip"
+    "reason": "v227-formatfix",
+    "src": "manual"
   },
   "FILARIIDS": {
-    "def": "A Relating.",
+    "def": "a filarial worm.",
     "pos": "adjective",
-    "reason": "latin",
+    "reason": "v227-formatfix",
     "src": "manual"
   },
   "FINCH": {
@@ -7558,16 +7558,16 @@
     "src": "latin-strip"
   },
   "FUSULINID": {
-    "def": "An Any.",
+    "def": "a fossil foraminifer.",
     "pos": "noun",
-    "reason": "latin",
-    "src": "latin-strip"
+    "reason": "v227-formatfix",
+    "src": "manual"
   },
   "FUSULINIDS": {
-    "def": "An Any.",
+    "def": "a fossil foraminifer.",
     "pos": "noun",
-    "reason": "latin",
-    "src": "latin-strip"
+    "reason": "v227-formatfix",
+    "src": "manual"
   },
   "FUTHORC": {
     "def": "The Runic alphabet.",
@@ -9760,9 +9760,9 @@
     "src": "dictapi-fetch"
   },
   "ITSELF": {
-    "def": "The neuter reciprocal pronoun of It.",
-    "pos": "",
-    "reason": "multisense",
+    "def": "the neuter reciprocal pronoun.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
     "src": "manual"
   },
   "IXIA": {
@@ -10712,7 +10712,7 @@
     "src": "dictapi-fetch"
   },
   "LIGROIN": {
-    "def": "A petroleum fraction boiling 75\u00b0-125\u00b0C.",
+    "def": "A petroleum fraction boiling 75°-125°C.",
     "pos": "noun",
     "reason": "refetch",
     "src": "dictapi-fetch"
@@ -12092,10 +12092,10 @@
     "src": "manual"
   },
   "MYNAS": {
-    "def": "An One of the South and East Asian birds of the starling.",
+    "def": "one of the South and East Asian birds of the starling family.",
     "pos": "noun",
-    "reason": "latin",
-    "src": "latin-strip"
+    "reason": "v227-formatfix",
+    "src": "manual"
   },
   "MYRIAPOD": {
     "def": "Any arthropod of the subphylum Myriapoda.",
@@ -19062,16 +19062,16 @@
     "src": "latin-strip"
   },
   "TUBIFICID": {
-    "def": "An Any.",
+    "def": "a freshwater worm.",
     "pos": "noun",
-    "reason": "latin",
-    "src": "latin-strip"
+    "reason": "v227-formatfix",
+    "src": "manual"
   },
   "TUBIFICIDS": {
-    "def": "An Any.",
+    "def": "a freshwater worm.",
     "pos": "noun",
-    "reason": "latin",
-    "src": "latin-strip"
+    "reason": "v227-formatfix",
+    "src": "manual"
   },
   "TULARAEMIA": {
     "def": "An infectious disease caused by the bacterium Francisella tularensis.",
@@ -19230,9 +19230,9 @@
     "src": "manual"
   },
   "UNDE": {
-    "def": "Waving or wavy.",
-    "pos": "",
-    "reason": "multisense",
+    "def": "wavy.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
     "src": "manual"
   },
   "UNDERCOAT": {
@@ -19890,7 +19890,7 @@
     "src": "manual"
   },
   "WAINSCOT": {
-    "def": "An area of wooden panelling on the lower part of a room\u2019s walls.",
+    "def": "An area of wooden panelling on the lower part of a room’s walls.",
     "pos": "noun",
     "reason": "refetch",
     "src": "dictapi-fetch"
@@ -20635,11 +20635,11 @@
   },
   "DUELLO": {
     "pos": "noun",
-    "def": "\ud83e\udd3a"
+    "def": "🤺"
   },
   "DUELLOS": {
     "pos": "noun",
-    "def": "\ud83e\udd3a"
+    "def": "🤺"
   },
   "FINE": {
     "pos": "adjective",
@@ -20904,49 +20904,49 @@
     "src": "manual"
   },
   "ETHINYL": {
-    "def": "the univalent radical hc\u2261c",
+    "def": "the univalent radical hc≡c",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "ETHINYLS": {
-    "def": "the univalent radical hc\u2261c",
+    "def": "the univalent radical hc≡c",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "ETHOXIES": {
-    "def": "the univalent radical ch\u2083ch\u2082o",
+    "def": "the univalent radical ch₃ch₂o",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "ETHOXY": {
-    "def": "the univalent radical ch\u2083ch\u2082o",
+    "def": "the univalent radical ch₃ch₂o",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "ETHOXYL": {
-    "def": "the radical ch\u2083-ch\u2082-o",
+    "def": "the radical ch₃-ch₂-o",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "ETHOXYLS": {
-    "def": "the radical ch\u2083-ch\u2082-o",
+    "def": "the radical ch₃-ch₂-o",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "ETHYNYL": {
-    "def": "the univalent radical hc\u2261c",
+    "def": "the univalent radical hc≡c",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "ETHYNYLS": {
-    "def": "the univalent radical hc\u2261c",
+    "def": "the univalent radical hc≡c",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
@@ -21066,13 +21066,13 @@
     "src": "manual"
   },
   "ISOPROPYL": {
-    "def": "the univalent organic radical \u2082ch",
+    "def": "the univalent organic radical ₂ch",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "ISOPROPYLS": {
-    "def": "the univalent organic radical \u2082ch",
+    "def": "the univalent organic radical ₂ch",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
@@ -21102,7 +21102,7 @@
     "src": "manual"
   },
   "METHOXY": {
-    "def": "the univalent radical ch\u2083-o",
+    "def": "the univalent radical ch₃-o",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
@@ -21192,13 +21192,13 @@
     "src": "manual"
   },
   "PHENOXY": {
-    "def": "the univalent radical c\u2086h\u2085o",
+    "def": "the univalent radical c₆h₅o",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "PHIS": {
-    "def": "\u03c6, the 21st letter of the euclidean and modern greek alphabet, usually romanized as ph",
+    "def": "φ, the 21st letter of the euclidean and modern greek alphabet, usually romanized as ph",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
@@ -21282,13 +21282,13 @@
     "src": "manual"
   },
   "SULFONYL": {
-    "def": "the bivalent radical or functional group -so\u2082",
+    "def": "the bivalent radical or functional group -so₂",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "SULFONYLS": {
-    "def": "the bivalent radical or functional group -so\u2082",
+    "def": "the bivalent radical or functional group -so₂",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
@@ -21330,13 +21330,13 @@
     "src": "manual"
   },
   "BISULFATE": {
-    "def": "the univalent anion hso\u2084",
+    "def": "the univalent anion hso₄",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "BISULFATES": {
-    "def": "the univalent anion hso\u2084",
+    "def": "the univalent anion hso₄",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
@@ -21354,25 +21354,25 @@
     "src": "manual"
   },
   "CARBACHOL": {
-    "def": "a synthetic parasympathomimetic drug c\u2086h\u2081\u2085n\u2082o\u2082",
+    "def": "a synthetic parasympathomimetic drug c₆h₁₅n₂o₂",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "CARBACHOLS": {
-    "def": "a synthetic parasympathomimetic drug c\u2086h\u2081\u2085n\u2082o\u2082",
+    "def": "a synthetic parasympathomimetic drug c₆h₁₅n₂o₂",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "CARBANION": {
-    "def": "any organic anion of general formula r\u2083c",
+    "def": "any organic anion of general formula r₃c",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "CARBANIONS": {
-    "def": "any organic anion of general formula r\u2083c",
+    "def": "any organic anion of general formula r₃c",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
@@ -21510,13 +21510,13 @@
     "src": "manual"
   },
   "SULFURYL": {
-    "def": "the divalent radical and functional group so\u2082",
+    "def": "the divalent radical and functional group so₂",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
   },
   "SULFURYLS": {
-    "def": "the divalent radical and functional group so\u2082",
+    "def": "the divalent radical and functional group so₂",
     "pos": "noun",
     "reason": "v212-trailing-punct",
     "src": "manual"
@@ -21555,6 +21555,3546 @@
     "def": "the univalent radical ch2=ch",
     "pos": "noun",
     "reason": "v212-trailing-punct",
+    "src": "manual"
+  },
+  "ARABESQUE": {
+    "def": "a ballet pose with one leg raised behind.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "ARABESQUES": {
+    "def": "a ballet pose with one leg raised behind.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "BELTWAY": {
+    "def": "a highway that encircles an urban area.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "BELTWAYS": {
+    "def": "a highway that encircles an urban area.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "BIOASSAY": {
+    "def": "a test of a substance on a living thing.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "BIOASSAYED": {
+    "def": "a test of a substance on a living thing.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "BIOASSAYS": {
+    "def": "a test of a substance on a living thing.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "BREAKPOINT": {
+    "def": "a point where a program can pause for debugging.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "BYPASS": {
+    "def": "a road that goes around a town.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "BYPASSED": {
+    "def": "a road that goes around a town.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "BYPASSES": {
+    "def": "a road that goes around a town.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "BYPASSING": {
+    "def": "a road that goes around a town.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "CANTHARIS": {
+    "def": "a bright green blister beetle.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "COHOMOLOGY": {
+    "def": "a branch of math linking shapes to groups.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "EPHEDRA": {
+    "def": "a leafless desert shrub.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "EPHEDRAS": {
+    "def": "a leafless desert shrub.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "HALFBEAK": {
+    "def": "a fish with a long lower jaw.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "HALFBEAKS": {
+    "def": "a fish with a long lower jaw.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "IONONE": {
+    "def": "a rose-scented chemical.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "IONONES": {
+    "def": "a rose-scented chemical.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "IRIDOLOGY": {
+    "def": "diagnosing illness from the iris of the eye.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "ISOGRAPH": {
+    "def": "a line marking where a language feature is used.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "ISOGRAPHS": {
+    "def": "a line marking where a language feature is used.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "JACOBIN": {
+    "def": "a radical of the French Revolution.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "JACOBINS": {
+    "def": "a radical of the French Revolution.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "LEADS": {
+    "def": "a heavy soft grey metal.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "MASCON": {
+    "def": "a dense region inside a moon or planet.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "MASCONS": {
+    "def": "a dense region inside a moon or planet.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "MILLIPED": {
+    "def": "a many-legged arthropod.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "MILLIPEDES": {
+    "def": "a many-legged arthropod.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "MILLIPEDS": {
+    "def": "a many-legged arthropod.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "PHORESIES": {
+    "def": "one animal travelling on another.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "PHORESY": {
+    "def": "one animal travelling on another.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "PIETISM": {
+    "def": "a Lutheran movement stressing personal piety.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "PIETISMS": {
+    "def": "a Lutheran movement stressing personal piety.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "PUTLOCK": {
+    "def": "a timber holding up scaffold planks.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "PUTLOCKS": {
+    "def": "a timber holding up scaffold planks.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "PUTLOG": {
+    "def": "a timber holding up scaffold planks.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "PUTLOGS": {
+    "def": "a timber holding up scaffold planks.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "RETWEET": {
+    "def": "to repost a message on Twitter.",
+    "pos": "verb",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "RETWEETED": {
+    "def": "to repost a message on Twitter.",
+    "pos": "verb",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "RETWEETING": {
+    "def": "to repost a message on Twitter.",
+    "pos": "verb",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "RETWEETS": {
+    "def": "a reposted message on Twitter.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "SUMPWEED": {
+    "def": "a marsh plant of North America.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "SUMPWEEDS": {
+    "def": "a marsh plant of North America.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "SUPERCROSS": {
+    "def": "off-road motorcycle racing on a dirt track.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "TISSUE": {
+    "def": "a mass of similar cells in a body.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "TISSUED": {
+    "def": "a mass of similar cells in a body.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "TISSUES": {
+    "def": "a mass of similar cells in a body.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "TISSUING": {
+    "def": "a mass of similar cells in a body.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "UHLAN": {
+    "def": "a light cavalry soldier.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "UHLANS": {
+    "def": "a light cavalry soldier.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "ULAN": {
+    "def": "a light cavalry soldier.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "ULANS": {
+    "def": "a light cavalry soldier.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "ZYMOGRAM": {
+    "def": "a strip showing separated enzymes.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "ZYMOGRAMS": {
+    "def": "a strip showing separated enzymes.",
+    "pos": "noun",
+    "reason": "v227-over100",
+    "src": "manual"
+  },
+  "ADSUKI": {
+    "def": "a small red bean from Asia.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "AETATIS": {
+    "def": "a Latin word meaning of age.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "AGGADA": {
+    "def": "a Jewish tale or legend.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "AILANTHIC": {
+    "def": "relating to the ailanthus tree.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "AIRVAC": {
+    "def": "a vacuum cleaner powered by air.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ALIMONIED": {
+    "def": "receiving alimony.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ANALCIMIC": {
+    "def": "relating to the mineral analcime.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ANAPLASMA": {
+    "def": "a genus of tick-borne bacteria.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ANDANTINI": {
+    "def": "short pieces in a moderate tempo.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ANIMATI": {
+    "def": "lively musical passages.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ARRIBA": {
+    "def": "up, as a shout.",
+    "pos": "interjection",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ASSURABLE": {
+    "def": "able to be assured.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "AVIAPHOBE": {
+    "def": "one who fears flying.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "AVIAPHOBIA": {
+    "def": "fear of flying.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "AVIAPHOBIC": {
+    "def": "fearing flying.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "AVIATRICE": {
+    "def": "a female aviator.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "AVIOPHOBIC": {
+    "def": "fearing flying.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BANKIT": {
+    "def": "a raised sidewalk.",
+    "pos": "noun",
+    "reason": "v227-hand-verified",
+    "src": "manual"
+  },
+  "BARBOT": {
+    "def": "a type of French pottery.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BATONNIER": {
+    "def": "the head of a French bar.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BAYNODDY": {
+    "def": "a bayman.",
+    "pos": "noun",
+    "reason": "v227-hand-verified",
+    "src": "manual"
+  },
+  "BAZZ": {
+    "def": "to buzz.",
+    "pos": "verb",
+    "reason": "v227-hand-verified",
+    "src": "manual"
+  },
+  "BEIGNE": {
+    "def": "a French doughnut.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BELON": {
+    "def": "a flat European oyster.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BELSNICKLE": {
+    "def": "a German Christmas figure.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BIGARREAU": {
+    "def": "a large sweet cherry.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BIGSTICK": {
+    "def": "a large stick.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BIOCHEMIC": {
+    "def": "relating to biochemistry.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BITURBO": {
+    "def": "having two turbochargers.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BLINDGUT": {
+    "def": "the caecum of the intestine.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BLOWINESS": {
+    "def": "windiness.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BOATPORT": {
+    "def": "a harbour for boats.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BOMBONIERE": {
+    "def": "a small box of sweets.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BOUJIER": {
+    "def": "fancier or more showy.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BOUJIEST": {
+    "def": "fanciest or most showy.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BOURSIN": {
+    "def": "a soft French cheese.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BRIERROOT": {
+    "def": "briar root used for pipes.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BRITTANIA": {
+    "def": "a pewter-like alloy.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BROIER": {
+    "def": "one who broils.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "BUSHWORKER": {
+    "def": "a worker in the Australian bush.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CALABOGUS": {
+    "def": "a West Indian rum drink.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CAMPSHIRT": {
+    "def": "a loose short-sleeved shirt.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CASSENE": {
+    "def": "an evergreen holly.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CASSINA": {
+    "def": "a holly shrub.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CASSINE": {
+    "def": "a holly tree.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CATHEPTIC": {
+    "def": "relating to cathexis.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CELIBATIC": {
+    "def": "relating to celibacy.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CENTAI": {
+    "def": "a unit of weight.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CENTU": {
+    "def": "a hundred.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CERVEZA": {
+    "def": "beer.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CHEVRET": {
+    "def": "goatskin leather.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CHOKEABLE": {
+    "def": "able to be choked.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CIPAILLE": {
+    "def": "a Quebec meat pie.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CLASSON": {
+    "def": "a type of trumpet.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "COLLOTYPY": {
+    "def": "a photographic printing process.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CONFERVAL": {
+    "def": "relating to freshwater algae.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CORNBRAID": {
+    "def": "a braid made of corn husks.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "COYAU": {
+    "def": "a small roof slope.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CREOSOTIC": {
+    "def": "relating to creosote.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CRONISH": {
+    "def": "like an old woman.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CROSTINO": {
+    "def": "Italian toasted bread.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CROUTE": {
+    "def": "a crust of bread.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CRYPSES": {
+    "def": "hidden things.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CUISINART": {
+    "def": "a food processor.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CURREJONG": {
+    "def": "an Australian tree.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "CURSILLO": {
+    "def": "a short religious retreat.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "DEEPFROZE": {
+    "def": "froze deeply.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "DEMENTI": {
+    "def": "a formal denial.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "DILATABLY": {
+    "def": "in a way that can be dilated.",
+    "pos": "adverb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "DISSOLUBLY": {
+    "def": "in a dissoluble way.",
+    "pos": "adverb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "DOGHANGED": {
+    "def": "deserving to be hanged.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "DRACENA": {
+    "def": "a tropical plant.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "DRAEGERMAN": {
+    "def": "a mine rescue worker.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "DRAEGERMEN": {
+    "def": "mine rescue workers.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "DRAGGERMAN": {
+    "def": "a mine rescue worker.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "DRAGGERMEN": {
+    "def": "mine rescue workers.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "DRINKABLY": {
+    "def": "in a drinkable way.",
+    "pos": "adverb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "DUKKA": {
+    "def": "an Egyptian spice mix.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ECHAPPE": {
+    "def": "a ballet jump.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ECORCHE": {
+    "def": "a figure showing muscles.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ENDAMEBIC": {
+    "def": "relating to intestinal amoebae.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "EPATER": {
+    "def": "to shock.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "EPICENTRA": {
+    "def": "points above earthquake foci.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "EPICENTRUM": {
+    "def": "the point above an earthquake focus.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "EPIROGENY": {
+    "def": "the uplift of continents.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ESPOIR": {
+    "def": "hope.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ETHIONAMID": {
+    "def": "a tuberculosis drug.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FABRIQUE": {
+    "def": "a factory.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FADEIN": {
+    "def": "a gradual film appearance.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FALCONOID": {
+    "def": "like a falcon.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FASCIITES": {
+    "def": "inflammations of fascia.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FASCITES": {
+    "def": "a type of rock.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FASCITIDES": {
+    "def": "inflammations of fascia.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FEUILLETE": {
+    "def": "a layered pastry.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FEZZY": {
+    "def": "like a fez.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FIDELISMO": {
+    "def": "support for Castro.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FIORATURA": {
+    "def": "a vocal ornament.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FIORATURAE": {
+    "def": "vocal ornaments.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FIRECHERRY": {
+    "def": "a wild cherry tree.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FIREFLOOD": {
+    "def": "burning oil underground to extract it.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FIREREEL": {
+    "def": "a reel for a fire hose.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FLATPICKER": {
+    "def": "a guitarist using a flat pick.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FLOATHOUSE": {
+    "def": "a floating house.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FLOREAT": {
+    "def": "may it flourish.",
+    "pos": "interjection",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FOOTSTOCK": {
+    "def": "the base of a machine tool.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FRINGETREE": {
+    "def": "a tree with fringy flowers.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "FUDDY": {
+    "def": "old-fashioned.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "GAGEABLE": {
+    "def": "able to be gauged.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "GASTRITIC": {
+    "def": "relating to gastritis.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "GAWMOGE": {
+    "def": "a clownish person.",
+    "pos": "noun",
+    "reason": "v227-hand-verified",
+    "src": "manual"
+  },
+  "GLISSE": {
+    "def": "a gliding ballet step.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "GRAFFITING": {
+    "def": "writing graffiti.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "GREENCHAIN": {
+    "def": "a sawmill conveyor.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "GUANCIALI": {
+    "def": "cured pork cheeks.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "GUARDDOG": {
+    "def": "a dog that guards.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "HAFTOROS": {
+    "def": "a Biblical selection.",
+    "pos": "noun",
+    "reason": "v227-hand-verified",
+    "src": "manual"
+  },
+  "HALACHIST": {
+    "def": "an expert in Jewish law.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "HALAKHAH": {
+    "def": "Jewish religious law.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "HANDLOGGER": {
+    "def": "a logger using hand tools.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "HEATHBIRD": {
+    "def": "a grouse of the heath.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "HEKTOGRAM": {
+    "def": "a hundred grams.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "HEMATOSES": {
+    "def": "formations of blood.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "HOMOTAXES": {
+    "def": "similar rock arrangements.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "HOOKTENDER": {
+    "def": "a logging signalman.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "HOOPHOUSE": {
+    "def": "a hoop greenhouse.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "HOUSECARLE": {
+    "def": "a Viking retainer.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "HOUSIER": {
+    "def": "more house-like.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "HOUSIEST": {
+    "def": "most house-like.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "HRYVNA": {
+    "def": "Ukrainian currency.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ILLUMINATO": {
+    "def": "one of the Illuminati.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "INSULBRICK": {
+    "def": "an insulating brick.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ISEIKONIA": {
+    "def": "equal retinal images.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ISOSTACY": {
+    "def": "balance of the earth crust.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "JAGDWURST": {
+    "def": "a German sausage.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "JOCKEYISH": {
+    "def": "like a jockey.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "JUNGLEGYM": {
+    "def": "a playground climbing frame.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "KABALISM": {
+    "def": "Jewish mysticism.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "KETAINE": {
+    "def": "a chemical compound.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "KETCHUPIER": {
+    "def": "more like ketchup.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "KHAKILIKE": {
+    "def": "like khaki.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "LASERDISK": {
+    "def": "an optical video disc.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "LATILLA": {
+    "def": "a small roof pole.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "LINGUISA": {
+    "def": "a Portuguese sausage.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "LIPOIDOSES": {
+    "def": "fat metabolism disorders.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "LIPOLITIC": {
+    "def": "breaking down fat.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "LOIASES": {
+    "def": "eye worm infections.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "LOVIER": {
+    "def": "more lovely.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "LOVIEST": {
+    "def": "most lovely.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MACROMOLE": {
+    "def": "a large molecule.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MAIASAURA": {
+    "def": "a duck-billed dinosaur.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MALVASIAN": {
+    "def": "relating to Malvasia wine.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MARANATHA": {
+    "def": "come, Lord.",
+    "pos": "interjection",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MATELASSE": {
+    "def": "a quilted fabric.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MAUSIER": {
+    "def": "more damp.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MAUSIEST": {
+    "def": "most damp.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MAUSY": {
+    "def": "damp and mouldy.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MENSHEN": {
+    "def": "a Chinese door god.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MEPHITES": {
+    "def": "foul smells.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MEPHITIDES": {
+    "def": "foul smells.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MOSASAURUS": {
+    "def": "a large extinct marine reptile.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MOURVEDRE": {
+    "def": "a red wine grape.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "MOUTONNEE": {
+    "def": "fleecy like a sheep.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "NAISSANCE": {
+    "def": "birth.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "NAPHTHOUS": {
+    "def": "relating to naphtha.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "NARCOMATA": {
+    "def": "narcotic comas.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "NEWWAVER": {
+    "def": "a new wave musician.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "NICOISE": {
+    "def": "from Nice in France.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "NIMBYNESS": {
+    "def": "opposition to nearby building.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "NORTENA": {
+    "def": "a Mexican music style.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OCHEROID": {
+    "def": "like ochre.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OLICOOK": {
+    "def": "a Dutch fried cake.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OUTCITY": {
+    "def": "outside a city.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OUTOFFICE": {
+    "def": "away from the office.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OUTPEOPLE": {
+    "def": "to exceed in population.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OUTPUPIL": {
+    "def": "to surpass as a student.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OUTPURSUE": {
+    "def": "to outdo in pursuing.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OUTSAID": {
+    "def": "said more than.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OUTSAY": {
+    "def": "to outdo in speaking.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OUTSTRIVE": {
+    "def": "to outdo in striving.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OUTSTRIVEN": {
+    "def": "outdone in striving.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OUTSTROVE": {
+    "def": "outdid in striving.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OUTTHIEVE": {
+    "def": "to outdo in stealing.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OVERACUTE": {
+    "def": "too acute.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OVERTHICK": {
+    "def": "too thick.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OVERTIMID": {
+    "def": "too timid.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "OZALID": {
+    "def": "a blueprint copying process.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PADRONA": {
+    "def": "a female boss.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PADRONISM": {
+    "def": "rule by a political boss.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PANCRATIA": {
+    "def": "ancient Greek combat events.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PARAPENTE": {
+    "def": "a paraglider.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PASHKA": {
+    "def": "a Russian Easter dessert.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PASSALONG": {
+    "def": "a thing passed on.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PASTITSO": {
+    "def": "a Greek baked pasta dish.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PAVISSE": {
+    "def": "a large medieval shield.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PEPSINATE": {
+    "def": "to treat with pepsin.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PEPTALK": {
+    "def": "a talk to encourage.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PERITRICHA": {
+    "def": "ciliate protozoans.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PERORATOR": {
+    "def": "one who ends a speech.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PHONATHON": {
+    "def": "a phone fundraising drive.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PHOTOSCAN": {
+    "def": "a scanned photo.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PHYTIN": {
+    "def": "a plant salt.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PIANI": {
+    "def": "soft musical passages.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PICANTE": {
+    "def": "spicy.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PICHOLINE": {
+    "def": "a French green olive.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PICOWAVE": {
+    "def": "a very short microwave.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PINWRENCH": {
+    "def": "a pin wrench.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PISTOLERO": {
+    "def": "a gunman.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PIZZAIOLE": {
+    "def": "pizza makers.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PLANTSCAPE": {
+    "def": "a planting design.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PLIOFILM": {
+    "def": "a clear plastic film.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PLOTTINESS": {
+    "def": "having a strong plot.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PONNUKOKUR": {
+    "def": "an Indian sweet.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PORTOBELLA": {
+    "def": "a large brown mushroom.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "POTATOBUG": {
+    "def": "a potato beetle.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "POWERSLID": {
+    "def": "slid a vehicle sideways.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PREACCUSE": {
+    "def": "to accuse in advance.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PREASSURE": {
+    "def": "to pressure in advance.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PREATTUNE": {
+    "def": "to tune in advance.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PREBADE": {
+    "def": "bid beforehand.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PREBIDDEN": {
+    "def": "bid beforehand.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PREEXEMPT": {
+    "def": "to exempt in advance.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PREFUND": {
+    "def": "to fund in advance.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PREGUIDE": {
+    "def": "to guide in advance.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PREHANDLE": {
+    "def": "to handle in advance.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PREINVITE": {
+    "def": "to invite in advance.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PRESTORE": {
+    "def": "to store in advance.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PRIVATIST": {
+    "def": "one favouring privatisation.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PROMETRIC": {
+    "def": "relating to measurement.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PROMODERN": {
+    "def": "favouring modern things.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PRONEPHRA": {
+    "def": "primitive kidneys.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PROVENCALE": {
+    "def": "from Provence in France.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PUMPHANDLE": {
+    "def": "a handle of a pump.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "PYRALIDID": {
+    "def": "a snout moth.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "QUERCETIC": {
+    "def": "relating to oak trees.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "RAMBLA": {
+    "def": "a Spanish boulevard.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "RAMTILLA": {
+    "def": "an oilseed plant.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "RAVIEST": {
+    "def": "most raving.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "REACCLAIM": {
+    "def": "to acclaim again.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "RECAUTION": {
+    "def": "caution taken again.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "REGLORIFY": {
+    "def": "to glorify again.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "RELLENO": {
+    "def": "a stuffed chilli.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "REREADABLE": {
+    "def": "able to be reread.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "RESOPHONIC": {
+    "def": "relating to a resonator guitar.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "REZERO": {
+    "def": "to reset to zero.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "RIBOZYMAL": {
+    "def": "relating to ribozymes.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "RIPSAWN": {
+    "def": "cut along the grain.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ROSACE": {
+    "def": "a circular window.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ROUGHBACK": {
+    "def": "a rough-backed book.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ROYALMAST": {
+    "def": "a ship topmast.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SACRARIAL": {
+    "def": "relating to a sacred place.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SALUT": {
+    "def": "a greeting.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SAMIER": {
+    "def": "more same.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SAMIEST": {
+    "def": "most same.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SANDALFEET": {
+    "def": "feet in sandals.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SANDALFOOT": {
+    "def": "a foot wearing a sandal.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SANSEVERIA": {
+    "def": "a snake plant.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SAPONATED": {
+    "def": "made into soap.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SAPROBIAL": {
+    "def": "living on dead matter.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SARCINA": {
+    "def": "a bacterial genus.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SARCINAE": {
+    "def": "bacterial genera.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SCULCH": {
+    "def": "rubbish.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SCULTCH": {
+    "def": "rubbish.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SEMICURED": {
+    "def": "partly cured.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SEMIPIOUS": {
+    "def": "partly pious.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SEMISTIFF": {
+    "def": "partly stiff.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SEXOLOGIC": {
+    "def": "relating to sexology.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SHAMEABLY": {
+    "def": "in a shameful way.",
+    "pos": "adverb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SHEKELIM": {
+    "def": "Israeli coins.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SHIVITI": {
+    "def": "a Jewish plaque.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SHNAPPS": {
+    "def": "a strong spirit.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SHORTHEAD": {
+    "def": "a short-headed fish.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SIDECHECK": {
+    "def": "a check from the side.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SKUNKBRUSH": {
+    "def": "an artist brush.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SLIEVE": {
+    "def": "an Irish mountain.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SMORG": {
+    "def": "a smorgasbord.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SNOCOACH": {
+    "def": "a vehicle for snow.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SNOWFLEA": {
+    "def": "a tiny jumping insect.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SNUGGERIE": {
+    "def": "a cosy room.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SOAPSUDSY": {
+    "def": "full of soap suds.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SOLEPRINT": {
+    "def": "a footprint.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SPALDEEN": {
+    "def": "a hollow rubber ball.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SPIFFIED": {
+    "def": "dressed up.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SPINCASTER": {
+    "def": "a fishing reel.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SPOROZOAL": {
+    "def": "relating to sporozoans.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SPOROZOIC": {
+    "def": "relating to sporozoans.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SQUATTILY": {
+    "def": "in a squat way.",
+    "pos": "adverb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SUBCONSUL": {
+    "def": "a deputy consul.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SUBDEPUTY": {
+    "def": "a lesser deputy.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SUBDUABLY": {
+    "def": "in a subduable way.",
+    "pos": "adverb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SUBINFEUD": {
+    "def": "to grant land as a sub-fief.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SUETE": {
+    "def": "a sweating fever.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SUPERSAUR": {
+    "def": "a giant dinosaur.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "SYNOVITES": {
+    "def": "joint inflammations.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TACKHAMMER": {
+    "def": "a hammer for tacks.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TELESHOP": {
+    "def": "to shop by television.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TENDINOSES": {
+    "def": "tendon degenerations.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TENDONOSES": {
+    "def": "tendon degenerations.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TENDONOSIS": {
+    "def": "degeneration of a tendon.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TEVATRON": {
+    "def": "a particle accelerator.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "THETRI": {
+    "def": "a theatrical piece.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TICKLACE": {
+    "def": "a lace for mattress fabric.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TINKERTOY": {
+    "def": "a toy building set.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TITCHIE": {
+    "def": "a small child.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TOFUTTI": {
+    "def": "a dairy-free dessert.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TOMOPHOBE": {
+    "def": "one fearing surgery.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TOMOPHOBIC": {
+    "def": "fearing surgery.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TOUPIE": {
+    "def": "a spinning top.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TOWPLANE": {
+    "def": "a glider-towing plane.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TRADEVMAN": {
+    "def": "a tradesman.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TRADEVMEN": {
+    "def": "tradesmen.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TROPAEOLA": {
+    "def": "nasturtium plants.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TURNIPIER": {
+    "def": "more like a turnip.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "TURNIPIEST": {
+    "def": "most like a turnip.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "UNCINARIA": {
+    "def": "a hookworm genus.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "UNENSURED": {
+    "def": "not ensured.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "UNINSTAL": {
+    "def": "to remove software.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "UNMANNISH": {
+    "def": "not mannish.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "UNMORTISE": {
+    "def": "to unfasten a joint.",
+    "pos": "verb",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "UNQUAKING": {
+    "def": "not quaking.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "VERSICOLOR": {
+    "def": "changing colour.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "VILLAGIER": {
+    "def": "more village-like.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "VILLAGIEST": {
+    "def": "most village-like.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "VOMITORIA": {
+    "def": "stadium exits.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "WABBLINESS": {
+    "def": "wobbliness.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "WALLYDRAG": {
+    "def": "a weak person.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "WHITECOMB": {
+    "def": "a white honeycomb.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "WITHEROD": {
+    "def": "a viburnum shrub.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "WOOPY": {
+    "def": "making a whooping sound.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "WUDDY": {
+    "def": "woody.",
+    "pos": "adjective",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ZUCCHETTI": {
+    "def": "priests skullcaps.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "ZYMOLYSES": {
+    "def": "fermentations.",
+    "pos": "noun",
+    "reason": "v227-hand",
+    "src": "manual"
+  },
+  "DEEPFROZEN": {
+    "def": "frozen deeply.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "PEGLEGGED": {
+    "def": "having a peg leg.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "SHARIAT": {
+    "def": "religious law of Islam.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "SHARIATS": {
+    "def": "religious law of Islam.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "ABLINS": {
+    "def": "perhaps.",
+    "pos": "adverb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "BRYOLOGIES": {
+    "def": "the study of mosses.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "CUPRUM": {
+    "def": "copper.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "CUPRUMS": {
+    "def": "copper.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "DONNEE": {
+    "def": "the given premise of a story.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "ECHE": {
+    "def": "to increase.",
+    "pos": "verb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "ECHED": {
+    "def": "increased.",
+    "pos": "verb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "ECHES": {
+    "def": "increases.",
+    "pos": "verb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "ECHING": {
+    "def": "increasing.",
+    "pos": "verb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "EGLATERE": {
+    "def": "a sweetbrier rose.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "EGLATERES": {
+    "def": "a sweetbrier rose.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "EUPEPSIES": {
+    "def": "good digestion.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "EUTAXIES": {
+    "def": "good order.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "FLANERIE": {
+    "def": "aimless strolling.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "GENTIL": {
+    "def": "gentle.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "GEOGNOSIES": {
+    "def": "the study of earth materials.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "GOWD": {
+    "def": "gold.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "GOWDS": {
+    "def": "gold.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "HANSA": {
+    "def": "a medieval trade league.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "HANSAS": {
+    "def": "a medieval trade league.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "LENTAMENTE": {
+    "def": "slowly.",
+    "pos": "adverb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "MOUILLE": {
+    "def": "softened, as a consonant.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "MYOPIES": {
+    "def": "nearsightedness.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "NUDICAUL": {
+    "def": "having leafless stems.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "ODOMETRIES": {
+    "def": "distance measurement.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "OWSE": {
+    "def": "a tanning liquor.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "PANSOPHIES": {
+    "def": "universal wisdom.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "PYROLOGIES": {
+    "def": "the study of fire.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "RAISONNE": {
+    "def": "arranged systematically.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "REPOUSSE": {
+    "def": "formed in relief.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "REPOUSSES": {
+    "def": "formed in relief.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "SENHORA": {
+    "def": "a married lady.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "SENHORAS": {
+    "def": "a married lady.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "SIEUR": {
+    "def": "sir.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "SIEURS": {
+    "def": "sir.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "SNAW": {
+    "def": "snow.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "SNAWED": {
+    "def": "snowed.",
+    "pos": "verb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "SNAWING": {
+    "def": "snowing.",
+    "pos": "verb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "SNAWS": {
+    "def": "snows.",
+    "pos": "verb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "STICKIT": {
+    "def": "stuck.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "SWITHE": {
+    "def": "quickly.",
+    "pos": "adverb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "THRAW": {
+    "def": "to twist.",
+    "pos": "verb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "THRAWED": {
+    "def": "twisted.",
+    "pos": "verb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "THRAWING": {
+    "def": "twisting.",
+    "pos": "verb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "THRAWS": {
+    "def": "twists.",
+    "pos": "verb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "TORQUATE": {
+    "def": "collared.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "URSA": {
+    "def": "a northern constellation.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "URSAE": {
+    "def": "northern constellations.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "WAUR": {
+    "def": "worse.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "XENOGAMIES": {
+    "def": "cross fertilization.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "XYLOTOMIES": {
+    "def": "the art of cutting wood sections.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "ZOOPHILIES": {
+    "def": "love of animals.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "AGEMATE": {
+    "def": "a person of the same age.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "ANSATZ": {
+    "def": "a guess used to solve a problem.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "BAREBONED": {
+    "def": "with nothing extra.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "BENEDICITE": {
+    "def": "a song of blessing.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "BICEP": {
+    "def": "an arm muscle that bends the elbow.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "BOURGIER": {
+    "def": "more bourgeois.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "BOURGIEST": {
+    "def": "most bourgeois.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "CHAMPERSES": {
+    "def": "bottles of champagne.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "CHONKY": {
+    "def": "adorably chunky.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "CONCASSE": {
+    "def": "chopped tomatoes.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "CROWSFOOT": {
+    "def": "a buttercup plant.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "CULCHIER": {
+    "def": "more rubbishy.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "CULCHIEST": {
+    "def": "most rubbishy.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "CULSHIER": {
+    "def": "more rubbishy.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "CULSHIEST": {
+    "def": "most rubbishy.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "DECADELONG": {
+    "def": "lasting ten years.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "DEIONISER": {
+    "def": "a device that removes ions.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "DOWNBALLOT": {
+    "def": "lower on a ballot.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "DURAG": {
+    "def": "a cloth worn on the head.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "EYEOPENER": {
+    "def": "a surprising thing.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "FLEXTIMER": {
+    "def": "a flexible timer.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "FOLDUP": {
+    "def": "able to be folded.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "FOUREYED": {
+    "def": "wearing glasses.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "GAUCH": {
+    "def": "to feel drowsy.",
+    "pos": "verb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "GYNIE": {
+    "def": "a gynaecologist.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "HAGRIDER": {
+    "def": "one who rides a hag.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "IMMUNER": {
+    "def": "more immune.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "IMMUNEST": {
+    "def": "most immune.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "INSINCERER": {
+    "def": "more insincere.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "IXNAY": {
+    "def": "to forbid.",
+    "pos": "verb",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "JAKER": {
+    "def": "finer.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "JAKEST": {
+    "def": "finest.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "JOCOSER": {
+    "def": "more joking.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "JOCOSEST": {
+    "def": "most joking.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "KITCHENET": {
+    "def": "a small kitchen.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "LIGNALOES": {
+    "def": "fragrant woods.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "LONGFORM": {
+    "def": "in a long format.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "MACABRER": {
+    "def": "more macabre.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "MARGHERITA": {
+    "def": "a tomato and cheese pizza.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "MAZELTOV": {
+    "def": "congratulations.",
+    "pos": "interjection",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "MEIKLER": {
+    "def": "bigger.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "MEIKLEST": {
+    "def": "biggest.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "MISPRIZER": {
+    "def": "one who undervalues.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "MOSSGROWN": {
+    "def": "covered in moss.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "NONAVIAN": {
+    "def": "not a bird.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "NORTENO": {
+    "def": "a northern Mexican.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "OOMPAHPAH": {
+    "def": "brass band music.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "OSSOBUCO": {
+    "def": "braised veal shanks.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "OVERDYER": {
+    "def": "one who dyes too much.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "POSTOP": {
+    "def": "after surgery.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "PURFLER": {
+    "def": "one who adds purfling.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "QUADRICEP": {
+    "def": "a thigh muscle.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "RAGDOLL": {
+    "def": "a breed of cat.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "REDOUBLER": {
+    "def": "one who doubles again.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "SHEARLEGS": {
+    "def": "lifting tripods.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "SWILER": {
+    "def": "a heavy drinker.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "TARANTISTS": {
+    "def": "tarantella dancers.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "TATSOIS": {
+    "def": "Chinese leafy greens.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "TENNY": {
+    "def": "orange-brown.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "TORCHLIT": {
+    "def": "lit by a torch.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "TORTIERE": {
+    "def": "a French-Canadian meat pie.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "TRICEP": {
+    "def": "an arm muscle that straightens the elbow.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "UNCHASTER": {
+    "def": "less chaste.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "UNCHASTEST": {
+    "def": "least chaste.",
+    "pos": "adjective",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "YINGYANG": {
+    "def": "the yin-yang symbol.",
+    "pos": "noun",
+    "reason": "v227-hand-final",
+    "src": "manual"
+  },
+  "ADNOMINAL": {
+    "def": "of or pertaining to an adnoun.",
+    "pos": "adjective",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "ALFREDO": {
+    "def": "the sauce made from butter and Parmesan cheese used in dishes such as fettuccine Alfredo.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "BALDFACED": {
+    "def": "having white markings on the face.",
+    "pos": "adjective",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "BIERWURST": {
+    "def": "a smoked, seasoned sausage originally from Bavaria in Germany.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "BIERWURSTS": {
+    "def": "a smoked, seasoned sausage originally from Bavaria in Germany.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "BORK": {
+    "def": "to defeat a person's appointment or election.",
+    "pos": "verb",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "BUTTHEAD": {
+    "def": "an annoying person.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "CALLOUT": {
+    "def": "an outgoing telephone call.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "EBOOK": {
+    "def": "electronic book.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "EPISEMATIC": {
+    "def": "that serves to assist individuals of the same species to identify each other.",
+    "pos": "adjective",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "ERUV": {
+    "def": "a ritual enclosure for carrying on the Sabbath.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "GRANDMAMA": {
+    "def": "grandmother.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "ISOBUTYL": {
+    "def": "the univalent hydrocarbon radical.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "ISOKINETIC": {
+    "def": "relating to exercise at constant speed.",
+    "pos": "adjective",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "JEEZE": {
+    "def": "used as an intensifier.",
+    "pos": "interjection",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "LOOKY": {
+    "def": "look.",
+    "pos": "verb",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "LOTO": {
+    "def": "a safety procedure for locking out machines.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "MATRILOCAL": {
+    "def": "living with the family of the wife.",
+    "pos": "adjective",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "MILF": {
+    "def": "short for mother I'd like to fuck.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "MOREISH": {
+    "def": "causing one to want to have more.",
+    "pos": "adjective",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "MORNAY": {
+    "def": "served with a white sauce containing cheese.",
+    "pos": "adjective",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "MORNAYS": {
+    "def": "served with a white sauce containing cheese.",
+    "pos": "adjective",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "MOSCHATEL": {
+    "def": "a small woodland plant.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "NECROPHILE": {
+    "def": "one who is subject to necrophilia.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "NONCOUNT": {
+    "def": "not a count noun.",
+    "pos": "adjective",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "PERP": {
+    "def": "perpetrator.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "PROCHOICE": {
+    "def": "supportive of a person's right to choose whether or not to have an abortion.",
+    "pos": "adjective",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "RIBEYES": {
+    "def": "ribeye steaks.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "ROOFIE": {
+    "def": "the date rape drug flunitrazepam.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "SALTCHUCK": {
+    "def": "any body of saltwater.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "SLIPSHEET": {
+    "def": "sheet material.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "STAN": {
+    "def": "an extremely obsessive fan of a person.",
+    "pos": "noun",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "SUBSTELLAR": {
+    "def": "having a mass less than the minimum necessary mass for hydrogen fusion.",
+    "pos": "adjective",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "TROPPO": {
+    "def": "crazy, mad, strangely behaving.",
+    "pos": "adjective",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "UNBLIND": {
+    "def": "to free from blindness.",
+    "pos": "verb",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "UNBLINDING": {
+    "def": "to free from blindness.",
+    "pos": "verb",
+    "reason": "v227-capfix",
+    "src": "manual"
+  },
+  "BALLBOY": {
+    "def": "a person, usually male, responsible for retrieving balls from the area of play.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "BALLBOYS": {
+    "def": "a person, usually male, responsible for retrieving balls from the area of play.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "COULOMETER": {
+    "def": "a device, used in coulometry.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "CREASERS": {
+    "def": "a tool, or a sewing-machine attachment, for making lines or creases on leather or cloth.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "EPIDOTES": {
+    "def": "a yellowish green mineral.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "FUSEL": {
+    "def": "a hot, acrid, oily liquid, accompanying many alcoholic liquors, as an undesirable ingredient.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "FUSELS": {
+    "def": "a hot, acrid, oily liquid, accompanying many alcoholic liquors, as an undesirable ingredient.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "KERATOSE": {
+    "def": "a tough, horny animal substance entering into the composition of the skeleton of sponges.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "MUDHOLES": {
+    "def": "a hole, or hollow place, containing mud.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "PARAMO": {
+    "def": "a high, bleak plateau or district, with stunted trees, and cold, damp atmosphere.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "PARAMOS": {
+    "def": "a high, bleak plateau or district, with stunted trees, and cold, damp atmosphere.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "ROCKAWAY": {
+    "def": "formerly, a light, low, four-wheeled carriage, with standing top, open at the sides.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "ROCKAWAYS": {
+    "def": "formerly, a light, low, four-wheeled carriage, with standing top, open at the sides.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "SHEAVE": {
+    "def": "a grooved wheel for a rope.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "SHEAVES": {
+    "def": "a grooved wheel for a rope.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "SHEAVING": {
+    "def": "a grooved wheel for a rope.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "SHEEVE": {
+    "def": "a grooved wheel for a rope.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "SHEEVES": {
+    "def": "a grooved wheel for a rope.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "SIENITE": {
+    "def": "a rock composed of quartz, hornblende, and feldspar, anciently quarried at Syene.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "SIENITES": {
+    "def": "a rock composed of quartz, hornblende, and feldspar, anciently quarried at Syene.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "STATAL": {
+    "def": "of, pertaining to, or existing with reference to, a state of the American union.",
+    "pos": "adverb",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "SYLLEPSES": {
+    "def": "use of a word to govern two or more words.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "SYLLEPSIS": {
+    "def": "use of a word to govern two or more words.",
+    "pos": "noun",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "WIDTHWAYS": {
+    "def": "widthwise.",
+    "pos": "adjective",
+    "reason": "v227-formatfix",
+    "src": "manual"
+  },
+  "DI": {
+    "def": "a meaningless syllable sung to indicate rhythm or melody.",
+    "pos": "noun",
+    "reason": "v227-phase5",
+    "src": "manual"
+  },
+  "ABO": {
+    "def": "offensive term for an Aboriginal Australian.",
+    "pos": "noun",
+    "reason": "v227-phase6",
+    "src": "manual"
+  },
+  "DUX": {
+    "def": "top student in a school or class.",
+    "pos": "noun",
+    "reason": "v227-phase6",
+    "src": "manual"
+  },
+  "EMF": {
+    "def": "electromotive force produced by a source.",
+    "pos": "noun",
+    "reason": "v227-phase6",
+    "src": "manual"
+  },
+  "KED": {
+    "def": "wingless fly that infests sheep.",
+    "pos": "noun",
+    "reason": "v227-phase6",
+    "src": "manual"
+  },
+  "LEZ": {
+    "def": "offensive slang term for a lesbian.",
+    "pos": "noun",
+    "reason": "v227-phase6",
+    "src": "manual"
+  },
+  "VON": {
+    "def": "of or from, used in German surnames.",
+    "pos": "preposition",
+    "reason": "v227-phase6",
+    "src": "manual"
+  },
+  "WOP": {
+    "def": "offensive term for a person of Italian descent.",
+    "pos": "noun",
+    "reason": "v227-phase6",
+    "src": "manual"
+  },
+  "YID": {
+    "def": "offensive term for a Jewish person.",
+    "pos": "noun",
+    "reason": "v227-phase6",
+    "src": "manual"
+  },
+  "ABOS": {
+    "def": "offensive term for an Aboriginal Australian.",
+    "pos": "noun",
+    "reason": "v227-phase7",
+    "src": "manual"
+  },
+  "EMFS": {
+    "def": "electromotive force produced by a source.",
+    "pos": "noun",
+    "reason": "v227-phase7",
+    "src": "manual"
+  },
+  "LEZZES": {
+    "def": "offensive slang term for a lesbian.",
+    "pos": "noun",
+    "reason": "v227-phase7",
+    "src": "manual"
+  },
+  "LEZZIE": {
+    "def": "offensive slang term for a lesbian.",
+    "pos": "noun",
+    "reason": "v227-phase7",
+    "src": "manual"
+  },
+  "LEZZIES": {
+    "def": "offensive slang term for a lesbian.",
+    "pos": "noun",
+    "reason": "v227-phase7",
+    "src": "manual"
+  },
+  "LEZZY": {
+    "def": "offensive slang term for a lesbian.",
+    "pos": "noun",
+    "reason": "v227-phase7",
+    "src": "manual"
+  },
+  "WOPS": {
+    "def": "offensive term for a person of Italian descent.",
+    "pos": "noun",
+    "reason": "v227-phase7",
+    "src": "manual"
+  },
+  "YIDS": {
+    "def": "offensive term for a Jewish person.",
+    "pos": "noun",
+    "reason": "v227-phase7",
+    "src": "manual"
+  },
+  "ITER": {
+    "def": "a narrow passage in the brain.",
+    "pos": "noun",
+    "reason": "v227-phase7",
+    "src": "manual"
+  },
+  "PAPIST": {
+    "def": "offensive term for a Roman Catholic.",
+    "pos": "noun",
+    "reason": "v227-phase7",
+    "src": "manual"
+  },
+  "PITTER": {
+    "def": "to make a rapid light tapping sound.",
+    "pos": "verb",
+    "reason": "v227-phase7",
+    "src": "manual"
+  },
+  "TOMMED": {
+    "def": "prowled like a tomcat.",
+    "pos": "verb",
+    "reason": "v227-phase7",
+    "src": "manual"
+  },
+  "TOMMING": {
+    "def": "prowling like a tomcat.",
+    "pos": "verb",
+    "reason": "v227-phase7",
     "src": "manual"
   }
 }

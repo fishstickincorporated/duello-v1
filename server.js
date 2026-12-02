@@ -99,7 +99,7 @@ function loadDefsFile(file, src) {
 // rejected gloss (a rare sense, a pointer, a proper name) can never
 // resurface through the base file.
 try { DEFS = {}; } catch (e) { DEFS = {}; }
-for (const extraFile of ['definitions-curated-a.json', 'definitions-curated-b.json', 'definitions-curated-c.json', 'definitions-curated-d.json', 'definitions-curated-e.json', 'definitions-curated-f.json', 'definitions-curated-g.json', 'definitions-curated-h.json', 'definitions-curated-i.json', 'definitions-curated-j.json']) loadDefsFile(extraFile, 'curated');
+for (const extraFile of ['definitions-curated-a.json', 'definitions-curated-b.json', 'definitions-curated-c.json', 'definitions-curated-d.json', 'definitions-curated-e.json', 'definitions-curated-f.json', 'definitions-curated-g.json', 'definitions-curated-h.json', 'definitions-curated-i.json', 'definitions-curated-j.json', 'definitions-curated-k.json']) loadDefsFile(extraFile, 'curated');
 
 // ---------- Shared engine (public/engine.js) ----------
 // The pure game logic (solver, validation, scoring, pickers, rack
@@ -718,8 +718,13 @@ function sendResendEmail(to, subject, text) {
 // recipient's games are the rows where they are opponent_id, and every
 // per-side stat below is read from that player's own side.
 async function profileStatsFor(userId) {
-  const rows = (await q("SELECT id, state, bot_type FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='finished'", [userId])).rows;
-  function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, uniqueWords: 0, wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0 }; }
+  // v227: ORDER BY updated_at DESC — saveGameRow bumps updated_at on
+  // every save, so this is most-recently-finished first (the same
+  // order the finished-dates endpoint already reads as finishedAt).
+  // The three averages below window over the most recent 100 games
+  // in that order; every other stat stays all-time.
+  const rows = (await q("SELECT id, state, bot_type, updated_at FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='finished' ORDER BY updated_at DESC", [userId])).rows;
+  function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0 }; }
   // Record-word provenance (v128, item 6): which game and which move
   // a record word came from, so tapping it can open that board at
   // that move. The replay index is 1-based (moveLog[i] is replay
@@ -766,6 +771,14 @@ async function profileStatsFor(userId) {
       g.id = r.id;
       gs.push(g);
     }
+    // v227: the 100-window for the averages. gs is newest-first
+    // (ORDER BY updated_at DESC above), so the first 100
+    // non-Fishstick games in this scope are the most recent 100.
+    // Only the averages use this set — gamesPlayed, W-L, bingos,
+    // wordsOver50/100, uniqueWords, longest/best word and the
+    // ten-letter list still accumulate over every game below.
+    const windowIds = new Set();
+    for (const g of gs) { if (skip(g)) continue; if (g.botType === 'fishstick') continue; if (windowIds.size >= 100) break; windowIds.add(g.id); }
     for (const g of gs) {
       if (skip(g)) continue;
       // v205/v206: Fishstick games reach here now, but only for the
@@ -799,10 +812,16 @@ async function profileStatsFor(userId) {
         // 50+ count never moved).
         const ms = m.score || 0;
         if (!isFish) {
-          st.totalMoves++;
-          if (m.isOptimal) st.optimalMoves++;
+          // v227: only the averages window — totalMoves,
+          // optimalMoves and the word-score sum/count accumulate from
+          // the most recent 100 games in this scope (windowIds).
+          // Bingos and wordsOver50/100 stay all-time.
+          if (windowIds.has(g.id)) {
+            st.totalMoves++;
+            if (m.isOptimal) st.optimalMoves++;
+            wordScoreSum += ms; wordCount++;
+          }
           if (m.bingo) st.bingos++;
-          wordScoreSum += ms; wordCount++;
           if (ms >= 50) st.wordsOver50++;
           if (ms >= 100) st.wordsOver100++;
         }
@@ -840,7 +859,10 @@ async function profileStatsFor(userId) {
     // it counts as a game played, but never toward the average.
     // Fishstick games are excluded here too (v205): their clocks do
     // expire, but their scores never count toward any average.
-    for (const g of gs) { if (skip(g)) continue; if (g.botType === 'fishstick') continue; if (g.reason === 'By forfeit') continue; const mySide = (g.userId === userId) ? 'human' : 'bot'; if (!(g.clocks && g.clocks[mySide] <= 0)) continue; totalScore += (g.scores && g.scores[mySide]) || 0; played++; }
+    // v227: most recent 100 qualifying games only — gs is
+    // newest-first, so stop once 100 clock-expired, non-forfeit,
+    // non-Fishstick games have been counted.
+    for (const g of gs) { if (played >= 100) break; if (skip(g)) continue; if (g.botType === 'fishstick') continue; if (g.reason === 'By forfeit') continue; const mySide = (g.userId === userId) ? 'human' : 'bot'; if (!(g.clocks && g.clocks[mySide] <= 0)) continue; totalScore += (g.scores && g.scores[mySide]) || 0; played++; }
     st.avgGameScore = played ? Math.round(totalScore / played) : 0;
     st.avgWordScore = wordCount ? Math.round(wordScoreSum / wordCount * 10) / 10 : 0;
     st.optimalPct = st.totalMoves ? Math.round(st.optimalMoves / st.totalMoves * 1000) / 10 : 0;
@@ -850,7 +872,23 @@ async function profileStatsFor(userId) {
     st.record = `${st.wins}W-${st.losses}L` + (st.draws ? `-${st.draws}D` : '');
     return st;
   }
-  return { aggregate: scope('aggregate'), vsBots: scope('vsBots'), vsHumans: scope('vsHumans') };
+  // v227: Average puzzle score — most recent 100 solved puzzles
+  // only. Same SELECT shape as the puzzle-history endpoint, so the
+  // harness FakePool serves it; solved_at is the first-solve time.
+  // Rows with no scored word (best_score null) are excluded.
+  // Puzzles have no bot/human scope, so all three scopes carry the
+  // same value.
+  let avgPuzzleScore = 0;
+  const solves = (await q('SELECT date, placements, solved_at, best_score FROM daily_puzzle_solves WHERE user_id=$1 ORDER BY date', [userId])).rows || [];
+  const scored = solves.filter((s) => s && typeof s.best_score === 'number').sort((a, b) => {
+    const ta = a.solved_at ? new Date(a.solved_at).getTime() : 0;
+    const tb = b.solved_at ? new Date(b.solved_at).getTime() : 0;
+    return (tb - ta) || String(b.date || '').localeCompare(String(a.date || ''));
+  }).slice(0, 100);
+  if (scored.length) avgPuzzleScore = Math.round(scored.reduce((s, x) => s + x.best_score, 0) / scored.length * 10) / 10;
+  const out = { aggregate: scope('aggregate'), vsBots: scope('vsBots'), vsHumans: scope('vsHumans') };
+  for (const s of [out.aggregate, out.vsBots, out.vsHumans]) s.avgPuzzleScore = avgPuzzleScore;
+  return out;
 }
 
 
@@ -2117,7 +2155,7 @@ function stemCandidates(w) {
 // scripts/build-dictionary.js, applied at runtime so an older
 // definitions.json (pos '' for all 118) still shows a part of speech
 // in the same "(pos) — definition" format as other words.
-const JEFF2_POS = {AA:"noun",AB:"noun",AD:"noun",AE:"noun",AG:"adjective",AH:"interjection",AI:"noun",AL:"noun",AM:"verb",AN:"article",AR:"noun",AS:"adverb",AT:"preposition",AW:"interjection",AX:"noun",AY:"noun",BA:"noun",BE:"verb",BI:"noun",BO:"noun",BY:"noun",DA:"noun",DE:"preposition",DO:"noun",ED:"adjective",EE:"interjection",EF:"noun",EH:"interjection",EL:"noun",EM:"noun",EN:"noun",EO:"noun",ER:"interjection",ES:"noun",ET:"verb",EW:"interjection",EX:"noun",FA:"noun",FE:"noun",FI:"noun",FU:"noun",GI:"noun",GO:"verb",HA:"interjection",HE:"pronoun",HI:"interjection",HM:"interjection",HO:"interjection",ID:"noun",IF:"conjunction",IN:"verb",IO:"noun",IS:"verb",IT:"pronoun",JA:"interjection",JE:"noun",JO:"noun",KA:"noun",KI:"noun",LA:"noun",LI:"noun",LO:"interjection",MA:"noun",ME:"pronoun",MI:"noun",MM:"interjection",MO:"noun",MU:"noun",MY:"pronoun",NA:"adverb",NE:"adjective",NO:"noun",NU:"noun",OD:"noun",OE:"noun",OF:"preposition",OH:"interjection",OI:"interjection",OK:"adjective",OM:"noun",ON:"noun",OO:"noun",OP:"noun",OR:"noun",OS:"noun",OU:"noun",OW:"interjection",OX:"noun",OY:"interjection",PA:"noun",PE:"noun",PI:"noun",PO:"noun",QI:"noun",RE:"noun",SH:"interjection",SI:"noun",SO:"noun",TA:"interjection",TE:"noun",TI:"noun",TO:"preposition",UH:"interjection",UM:"interjection",UN:"noun",UP:"verb",US:"pronoun",UT:"noun",VU:"preposition",WE:"pronoun",WO:"noun",XI:"noun",XU:"noun",YA:"pronoun",YE:"pronoun",YI:"pronoun",YO:"interjection",ZA:"noun"};
+const JEFF2_POS = {AA:"noun",AB:"noun",AD:"noun",AE:"noun",AG:"adjective",AH:"interjection",AI:"noun",AL:"noun",AM:"verb",AN:"article",AR:"noun",AS:"adverb",AT:"preposition",AW:"interjection",AX:"noun",AY:"noun",BA:"noun",BE:"verb",BI:"noun",BO:"noun",BY:"noun",DA:"noun",DE:"preposition",DI:"noun",DO:"noun",ED:"adjective",EF:"noun",EH:"interjection",EL:"noun",EM:"noun",EN:"noun",ER:"interjection",ES:"noun",ET:"verb",EW:"interjection",EX:"noun",FA:"noun",FE:"noun",FI:"noun",GI:"noun",GO:"verb",HA:"interjection",HE:"pronoun",HI:"interjection",HM:"interjection",HO:"interjection",ID:"noun",IF:"conjunction",IN:"verb",IS:"verb",IT:"pronoun",JO:"noun",KA:"noun",KI:"noun",LA:"noun",LI:"noun",LO:"interjection",MA:"noun",ME:"pronoun",MI:"noun",MM:"interjection",MO:"noun",MU:"noun",MY:"pronoun",NA:"adverb",NE:"adjective",NO:"noun",NU:"noun",OD:"noun",OE:"noun",OF:"preposition",OH:"interjection",OI:"interjection",OK:"adjective",OM:"noun",ON:"noun",OP:"noun",OR:"noun",OS:"noun",OW:"interjection",OX:"noun",OY:"interjection",PA:"noun",PE:"noun",PI:"noun",PO:"noun",QI:"noun",RE:"noun",SH:"interjection",SI:"noun",SO:"noun",TA:"interjection",TE:"noun",TI:"noun",TO:"preposition",UH:"interjection",UM:"interjection",UN:"noun",UP:"verb",US:"pronoun",UT:"noun",WE:"pronoun",WO:"noun",XI:"noun",XU:"noun",YA:"pronoun",YE:"pronoun",YO:"interjection",ZA:"noun"};
 // No definition may ever read "plural of X", "past tense of X",
 // "form of X — ...", or a Webster "See X" pointer ("See Note under
 // Our."): those are replaced with the core word's own definition,

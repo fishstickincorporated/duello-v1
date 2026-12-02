@@ -572,6 +572,36 @@ same 52px column, right-aligned, on every row including your own
 .ten-letter-list{text-align:left;font-size:16px;line-height:2;max-height:50vh;overflow-y:auto;margin-top:8px}
 .ten-letter-word{border-bottom:1px solid #333}
 .ten-letter-word:last-child{border-bottom:0}
+/* v227: Dictionary browser — home screen: the two list buttons sit
+   below the search bar with the same gap as buttons -> Back (22px,
+   the .back-pill's top margin). */
+#dictHomeBtns{margin-top:22px}
+#dictHomeBtns .menu-btn + .menu-btn{margin-top:12px}
+.dict-count{color:#b3b2b1;font-size:13px;padding:10px 4px 4px}
+/* v227: Dictionary word list — one row per word, word left in a
+   fixed-width column, definition left-justified along one invisible
+   vertical line in smaller muted text, wrapping as needed. Rows
+   share one uniform height (--dict-row-h, measured in JS so even
+   the longest definition in the list fits with room). */
+#dictListRows{text-align:left}
+.dict-row{display:flex;align-items:center;gap:12px;border-bottom:1px solid #333;height:var(--dict-row-h,auto)}
+.dict-row:last-child{border-bottom:0}
+.dict-row .dict-word{flex:none;width:52px;font-size:16px;font-weight:800}
+.dict-row .dict-def{flex:1;min-width:0;font-size:13px;line-height:1.35;color:#b3b2b1;text-align:left}
+/* v227: Dictionary word list — fixed Back + fade mask, mirroring
+   the Invite Friends button on the Friends tab (.ct-mask, z-index
+   40 under the button's 41; top 28px gradient transparent ->
+   solid #1a1d24 with the dot grid painted OVER it so the texture
+   never fades; solid below). The tab bar is hidden on Dictionary
+   screens, so the button sits 24px above the viewport bottom and
+   the mask runs to the viewport bottom: mask height = 28 (fade) +
+   24 (gap below the button) + the pill height (measured in JS into
+   --dict-pill-h, fallback 33px) + safe-area. The section's bottom
+   padding matches the mask height so the last row scrolls clear of
+   the mask's top edge. */
+#profileDictionaryListScreen{padding-bottom:calc(52px + var(--dict-pill-h,33px) + env(safe-area-inset-bottom))}
+.dict-mask{position:fixed;left:0;right:0;bottom:0;height:calc(52px + var(--dict-pill-h,33px) + env(safe-area-inset-bottom));background-color:transparent;background-image:radial-gradient(rgba(3,234,255,.07) 1px,transparent 1.4px),linear-gradient(to bottom,rgba(26,29,36,0) 0,#1a1d24 28px);background-size:16px 16px,100% 100%;background-position:0 calc(-100vh + 52px + var(--dict-pill-h,33px) + env(safe-area-inset-bottom)),0 0;pointer-events:none;z-index:40}
+.dict-list-back{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));width:max-content;margin:0;z-index:41}
 /* A 10-letter word with a stored game/move (v128, item 6): tappable,
    normal text colour (v170, Jeff: not blue), opens that game's board at that move. */
 .ten-letter-word-clickable{cursor:pointer}

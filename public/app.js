@@ -150,7 +150,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 226;
+const APP_VERSION = 227;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2048,7 +2048,7 @@ function show(id) {
   if (id !== 'searchingScreen') cancelSearch();
   // v142: puzzleBoardScreen is a full screen like gameScreen — it hides
   // the tab bar (it has its own Exit button) and is not a menu screen.
-  ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'authScreen', 'gameScreen', 'searchingScreen', 'puzzleBoardScreen', 'puzzleLogScreen', 'profileFieldScreen', 'profilePhotoScreen', 'profilePasswordScreen', 'profileProScreen', 'profilePrivacyScreen', 'profileRulesScreen', 'profilePushScreen'].forEach(s => { const el = $(s); if (el) el.classList.toggle('hidden', s !== id); });
+  ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'authScreen', 'gameScreen', 'searchingScreen', 'puzzleBoardScreen', 'puzzleLogScreen', 'profileFieldScreen', 'profilePhotoScreen', 'profilePasswordScreen', 'profileProScreen', 'profilePrivacyScreen', 'profileRulesScreen', 'profileDictionaryScreen', 'profileDictionaryListScreen', 'profilePushScreen'].forEach(s => { const el = $(s); if (el) el.classList.toggle('hidden', s !== id); });
   const isMenu = ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'puzzleLogScreen'].includes(id);
   // Warm the offline engine when the bot screen opens (v107): the
   // dictionary + solver index build used to run on the first bot tap,
@@ -4508,6 +4508,16 @@ function replayMainWordLastCell(board, m) {
 // rack. No rack data (a synced past game — the outbox record is
 // deleted on sync, and persona games never had one) returns null,
 // and the review shows empty dark tiles instead (Jeff, Nov 30).
+// v227 Phase 4 (Jeff, Dec 2, 2026): the review shows ONLY the
+// human's deck. A human step shows the human's rack before that
+// move (the plays entry's own rack). A bot step shows the human's
+// rack from the human's most recent move at or before that step —
+// frozen across consecutive bot moves (e.g. when the human is out
+// of time and the bot plays move after move, the deck does not
+// change). If no human move has happened yet (bot moved first),
+// show the human's initial rack (the first human plays entry's
+// rack, which is pre-first-move). The old behaviour returned the
+// MOVER's rack, so bot steps showed Dopp's deck.
 function replayRackAt(n) {
   if (!game || n < 1) return null;
   const log = game.moveLog || [];
@@ -4531,26 +4541,53 @@ function replayRackAt(n) {
   if (!Array.isArray(rackLog) || !rackLog.length) return null;
   const key = (ps) => (ps || []).map((p) => p.row + ',' + p.col + ',' + p.letter).sort().join('|');
   const want = key(m.placements);
-  for (const p of rackLog) {
-    if (p && key(p.placements) === want && Array.isArray(p.rack) && p.rack.length === 6) return p.rack.slice();
+  // Find the plays entry for this step (by placements, else by
+  // non-pass index) and keep its INDEX — the human's frozen rack
+  // is found by position in the log, not by re-matching.
+  let idx = -1;
+  for (let i = 0; i < rackLog.length; i++) {
+    const p = rackLog[i];
+    if (p && key(p.placements) === want && Array.isArray(p.rack) && p.rack.length === 6) { idx = i; break; }
   }
-  // v222: the index fallback counts NON-PASS entries only — plays
-  // has one entry per real move, while the log may also hold pass
-  // steps, so the plain log index would drift after a pass.
-  // v225b: count only entries that are both non-pass AND
-  // placement-bearing — a stripped pass (no passed flag, no
-  // placements) is not a real move either, or the rack drifts
-  // by one after it.
-  let nonPass = 0;
-  for (let i = 0; i < n; i++) if (log[i] && !log[i].passed && (log[i].placements || []).length) nonPass++;
-  const byIdx = rackLog[nonPass - 1];
-  if (byIdx && Array.isArray(byIdx.rack) && byIdx.rack.length === 6) return byIdx.rack.slice();
+  if (idx === -1) {
+    // v222: the index fallback counts NON-PASS entries only — plays
+    // has one entry per real move, while the log may also hold pass
+    // steps, so the plain log index would drift after a pass.
+    // v225b: count only entries that are both non-pass AND
+    // placement-bearing — a stripped pass (no passed flag, no
+    // placements) is not a real move either, or the rack drifts
+    // by one after it.
+    let nonPass = 0;
+    for (let i = 0; i < n; i++) if (log[i] && !log[i].passed && (log[i].placements || []).length) nonPass++;
+    idx = nonPass - 1;
+    const byIdx = rackLog[idx];
+    if (!byIdx || !Array.isArray(byIdx.rack) || byIdx.rack.length !== 6) return null;
+  }
+  const entry = rackLog[idx];
+  const entrySide = (entry && entry.side) || m.side;
+  // Human step: the entry's own rack is the human's rack before
+  // that move.
+  if (entrySide === 'human') return entry.rack.slice();
+  // Bot step: the human's rack from the human's most recent move
+  // at or before this step — scan backwards for the latest human
+  // entry. Frozen across consecutive bot moves.
+  for (let i = idx - 1; i >= 0; i--) {
+    const p = rackLog[i];
+    if (p && p.side === 'human' && Array.isArray(p.rack) && p.rack.length === 6) return p.rack.slice();
+  }
+  // No human move yet (bot moved first): the first human entry's
+  // rack is the human's initial rack (pre-first-move).
+  for (let i = 0; i < rackLog.length; i++) {
+    const p = rackLog[i];
+    if (p && p.side === 'human' && Array.isArray(p.rack) && p.rack.length === 6) return p.rack.slice();
+  }
   return null;
 }
-// v215: the review deck — the mover's rack at this step, display
-// only (no drag, no tap). No rack data: six empty dark tiles, the
-// same blank slots the live rack shows for placed tiles, so the
-// space and layout never shift.
+// v215: the review deck — the HUMAN's rack at this step, display
+// only (no drag, no tap). v227 Phase 4: bot steps show the human's
+// deck frozen at the human's last move, never the bot's. No rack
+// data: six empty dark tiles, the same blank slots the live rack
+// shows for placed tiles, so the space and layout never shift.
 function renderReviewRack(rack) {
   const rackEl = $('rack');
   rackEl.innerHTML = '';
@@ -6015,12 +6052,29 @@ let localProfileStats = null; // {aggregate, vsBots, vsHumans} | null
 
 function localScopeStats(records) {
   function empty() {
-    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, uniqueWords: 0, wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
+    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
   }
   function scope(mode) {
     const st = empty();
     const tenLetter = new Map();
     const uniq = new Set();
+    // v227: same 100-window as the server averages — the most recent
+    // 100 non-Fishstick finished games in this scope (by finishedAt),
+    // for totalMoves/optimalMoves/wordScoreSum only. Every other
+    // local stat stays all-time, like the server's.
+    const windowSet = new Set(records.filter((rec) => {
+      const g = rec && rec.game;
+      if (!g || g.status !== 'finished') return false;
+      const bt = rec.botType || g.botType;
+      if (bt === 'fishstick') return false;
+      if (mode === 'vsHumans') return false;
+      if (mode === 'vsBots' && bt !== 'competitive') return false;
+      return true;
+    }).sort((a, b) => {
+      const ta = a.finishedAt ? new Date(a.finishedAt).getTime() : 0;
+      const tb = b.finishedAt ? new Date(b.finishedAt).getTime() : 0;
+      return tb - ta;
+    }).slice(0, 100));
     for (const rec of records) {
       const g = rec && rec.game;
       if (!g || g.status !== 'finished') continue;
@@ -6051,10 +6105,14 @@ function localScopeStats(records) {
       for (const m of moves) {
         const ms = m.score || 0;
         if (!isFish) {
-          st.totalMoves++;
-          if (m.isOptimal) st.optimalMoves++;
+          // v227: only the averages window (see windowSet above).
+          // Bingos and wordsOver50/100 stay all-time.
+          if (windowSet.has(rec)) {
+            st.totalMoves++;
+            if (m.isOptimal) st.optimalMoves++;
+            st.wordScoreSum += ms;
+          }
           if (m.bingo) st.bingos++;
-          st.wordScoreSum += ms;
           if (ms >= 50) st.wordsOver50++;
           if (ms >= 100) st.wordsOver100++;
         }
@@ -8203,7 +8261,7 @@ function localDefinitionSync(word) {
   if (!entries) return null;
   return entries[w] || null;
 }
-function hideDefinition() { const pop = $('defPopover'); if (pop) { pop.classList.add('hidden'); pop.style.top = ''; pop.style.bottom = ''; } }
+function hideDefinition() { const pop = $('defPopover'); if (pop) { pop.classList.add('hidden'); pop.style.top = ''; pop.style.bottom = ''; pop.style.left = ''; pop.style.transform = ''; } }
 // The first tap anywhere else only hides the definition — including a
 // tap on another played word. A second tap on a word opens that word's
 // definition. The tile's own pointerdown opens the definition in the
@@ -8820,6 +8878,7 @@ function renderStatsList() {
   const lines = [
     ['Average game score', st.avgGameScore], ['Highest game score', st.highestGameScore],
     ['Average word score', fmt1(st.avgWordScore)], ['Highest word score', st.highestWord ? `${st.highestWord} (${st.highestWordScore} pts)` : '—'],
+    ['Average puzzle score', fmt1(st.avgPuzzleScore)],
     ['50+ point words', st.wordsOver50], ['100+ point words', st.wordsOver100],
     ['Lifetime bingos', st.bingos],
     longestLine,
@@ -9409,6 +9468,17 @@ $('pastGamesMoreBtn').onclick = loadMoreHistory;
 document.querySelectorAll('.stats-tab').forEach(b => b.onclick = () => { statsScope = b.dataset.scope; document.querySelectorAll('.stats-tab').forEach(x => x.classList.toggle('active', x === b)); renderStatsList(); });
 document.querySelectorAll('.chart-toggle').forEach(b => b.onclick = () => { chartRange = b.dataset.range; document.querySelectorAll('.chart-toggle').forEach(x => x.classList.toggle('active', x === b)); drawEloChart(); });
 $('gearBtn').onclick = async () => {
+  if (!token) return;
+  // v227: open Settings AT ONCE — the old order awaited
+  // renderProfileUI() first, which stalls ~1.2s offline (the api()
+  // retry loop on a failing /api/me) and left the tap dead; worse,
+  // its late show() could clobber a later navigation (e.g. the
+  // Dictionary screen opened in the meantime). The text values paint
+  // when the data lands (renderEditList below), same as the v203
+  // never-dead-end rule for a failed profile load.
+  show('profileEditScreen');
+  setPushNote('');
+  refreshPushToggle();
   if (!profileData) await renderProfileUI();
   // v203: never dead-end on a failed profile load — Settings still
   // opens (show() paints the photo from the persisted user) instead
@@ -9416,11 +9486,7 @@ $('gearBtn').onclick = async () => {
   // data is in hand, so the text values stay exactly as they were
   // (blank behind the drill-ins by design, per Jeff Nov 27). A
   // missing token means renderProfileUI already routed to auth.
-  if (!token) return;
   if (profileData) renderEditList();
-  setPushNote('');
-  refreshPushToggle();
-  show('profileEditScreen');
 };
 // v203: the Settings Photo row's thumbnail, painted on EVERY entry to
 // Settings — not just the gear/save paths that run renderEditList.
@@ -9539,6 +9605,198 @@ async function openRulesScreen() {
 }
 $('rulesRow').onclick = () => openRulesScreen();
 $('rulesBackBtn').onclick = () => show('profileEditScreen');
+// v227 (Jeff, Dec 2, 2026): Dictionary browser — the same bundled
+// word list + definitions the game uses (ensureLocalWords + the
+// definitions bundle), so the 15,153 new words are in here too.
+// Search mirrors the friends search: 250ms debounce, live filtering
+// as you type, results capped at 50. The word lists live on their
+// own screen (profileDictionaryListScreen): every word with its
+// definition to the right, full scroll, fixed Back + fade mask.
+// Tapping a search result shows its definition in the centered box
+// (showWordDefinition). Two deliberate differences from the friends
+// search: dictionary search is prefix matching (a substring over
+// 145k words floods on short queries), and results do not auto-clear
+// after 10 seconds (a lookup is not a transient people search —
+// clearing it would eat the definition being read).
+let dictWordsSorted = null, dictTwoLetter = null, dictThreeLetter = null;
+async function ensureDictWords() {
+  const set = await ensureLocalWords();
+  if (!set) return null;
+  if (!dictWordsSorted) {
+    dictWordsSorted = [...set].sort();
+    dictTwoLetter = dictWordsSorted.filter(w => w.length === 2);
+    dictThreeLetter = dictWordsSorted.filter(w => w.length === 3);
+  }
+  return dictWordsSorted;
+}
+function dictPrefixMatches(q, limit) {
+  // Binary search the sorted list for the first word >= q, then scan
+  // forward while the prefix holds — no full-list scan per keystroke.
+  const words = dictWordsSorted;
+  let lo = 0, hi = words.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (words[mid] < q) lo = mid + 1; else hi = mid; }
+  const out = [];
+  for (let i = lo; i < words.length && out.length < limit; i++) {
+    if (!words[i].startsWith(q)) break;
+    out.push(words[i]);
+  }
+  return out;
+}
+function dictDefText(word) {
+  // The row format, same as the definition popover minus the word:
+  // "(pos) — definition". Sync lookup only — callers await
+  // preloadDefinitions() first so every word resolves here.
+  const e = localDefinitionSync(word);
+  if (!e) return '';
+  return (e.pos ? '(' + e.pos + ') ' : '') + '— ' + e.def;
+}
+function dictSearchRow(word) {
+  // Search results: word only — tapping one opens its definition
+  // in the centered box (showWordDefinition).
+  const row = document.createElement('div');
+  row.className = 'ten-letter-word ten-letter-word-clickable';
+  row.textContent = word;
+  row.onclick = () => showWordDefinition(word);
+  return row;
+}
+function dictListRow(word) {
+  // List rows: word left, definition right in smaller muted text.
+  // No tap action — the definition is already visible.
+  const row = document.createElement('div');
+  row.className = 'dict-row';
+  const w = document.createElement('span');
+  w.className = 'dict-word';
+  w.textContent = word;
+  const d = document.createElement('span');
+  d.className = 'dict-def';
+  d.textContent = dictDefText(word);
+  row.appendChild(w);
+  row.appendChild(d);
+  return row;
+}
+function dictMeasureRowHeight() {
+  // One uniform row height for the whole list, sized so even the
+  // longest definition fits with a little room: measure every row
+  // at its natural height (the --dict-row-h var is still unset, so
+  // rows are height:auto), take the tallest, add a small buffer.
+  let h = 0;
+  document.querySelectorAll('#dictListRows .dict-row').forEach(r => { h = Math.max(h, r.offsetHeight); });
+  return Math.max(44, h + 8);
+}
+async function openDictList(len) {
+  const words = await ensureDictWords();
+  if (!words) return;
+  const list = len === 2 ? dictTwoLetter : dictThreeLetter;
+  // Definitions come from the bundled chunks (offline-first) — wait
+  // for the preload so every row's sync lookup hits.
+  await preloadDefinitions();
+  $('dictListHeading').textContent = len === 2 ? '2-Letter Words' : '3-Letter Words';
+  show('profileDictionaryListScreen');
+  const el = $('dictListRows');
+  el.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  list.forEach(w => frag.appendChild(dictListRow(w)));
+  el.appendChild(frag);
+  // Uniform row height, then the pill-height var the mask math uses
+  // (the fixed Back button's rendered height, which varies by
+  // viewport — the mask height and the section's bottom padding
+  // both derive from it).
+  el.style.setProperty('--dict-row-h', dictMeasureRowHeight() + 'px');
+  const pill = $('dictListBackBtn');
+  if (pill) $('profileDictionaryListScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
+}
+let dictSearchTimer = null, dictSearchSeq = 0;
+async function runDictSearch() {
+  const q = $('dictSearch').value.trim().toUpperCase();
+  const el = $('dictSearchResults');
+  const mySearch = ++dictSearchSeq;
+  if (!q) { el.innerHTML = ''; return; }
+  const words = await ensureDictWords();
+  if (mySearch !== dictSearchSeq) return;
+  if (!words) { el.innerHTML = '<div class="small">Dictionary could not be loaded. Check your connection and try again.</div>'; return; }
+  const matches = dictPrefixMatches(q, 50);
+  const frag = document.createDocumentFragment();
+  if (!matches.length) {
+    const none = document.createElement('div');
+    none.className = 'dict-count';
+    none.textContent = `No words start with ${q}.`;
+    frag.appendChild(none);
+  } else {
+    matches.forEach(w => frag.appendChild(dictSearchRow(w)));
+    if (matches.length === 50) {
+      const more = document.createElement('div');
+      more.className = 'dict-count';
+      more.textContent = 'Showing the first 50 — keep typing to narrow it down.';
+      frag.appendChild(more);
+    }
+  }
+  el.innerHTML = '';
+  el.appendChild(frag);
+}
+async function openDictionaryScreen() {
+  show('profileDictionaryScreen');
+  // Warm the word list + definitions so the first keystroke and the
+  // first word tap are instant (both are cached after this).
+  ensureDictWords();
+  preloadDefinitions();
+  // Fresh home screen on every open: empty search, no results.
+  const inp = $('dictSearch');
+  if (inp) inp.value = '';
+  $('dictSearchResults').innerHTML = '';
+}
+// A bare word's definition in the same popover the game uses
+// (showDefinition reads words off the board, so it cannot take a
+// word directly). Same markup, same close button, same tap-elsewhere
+// dismissal — but on the Dictionary screen it opens in a box CENTERED
+// on the screen, in the foreground (hideDefinition resets these
+// inline styles; the in-game showDefinition keeps its anchored
+// placement below the board).
+async function showWordDefinition(word) {
+  const w = String(word || '').toUpperCase();
+  if (!w) return;
+  const pop = $('defPopover');
+  pop.innerHTML = `<button class="def-close" aria-label="Close definition">×</button><div class="def-body"><div data-def-word="${w}">${w} — Loading…</div></div>`;
+  pop.querySelector('.def-close').onclick = hideDefinition;
+  pop.classList.remove('hidden');
+  pop.style.top = '50%';
+  pop.style.left = '50%';
+  pop.style.bottom = 'auto';
+  pop.style.transform = 'translate(-50%,-50%)';
+  try {
+    let d = defCache.get(w);
+    if (!d) {
+      // v227: Dictionary browser is offline-first — the bundled
+      // definitions are the ONLY source here, never /api/define
+      // (a server call). The bundle holds every word in the game, so
+      // a miss means the bundle has not loaded yet, not a missing word.
+      const syncLocal = localDefinitionSync(w);
+      if (syncLocal) {
+        d = { word: w, pos: syncLocal.pos || '', definition: syncLocal.def };
+        defCache.set(w, d);
+      } else {
+        const local = await localDefinition(w);
+        if (local) {
+          d = { word: w, pos: local.pos || '', definition: local.def };
+          defCache.set(w, d);
+        }
+      }
+    }
+    const el = pop.querySelector(`[data-def-word="${w}"]`);
+    if (el) el.textContent = d ? `${w} ${d.pos ? '(' + d.pos + ') ' : ''}— ${d.definition}` : `${w} — Could not load definition.`;
+  } catch {
+    const el = pop.querySelector(`[data-def-word="${w}"]`);
+    if (el) el.textContent = `${w} — Could not load definition.`;
+  }
+}
+$('dictionaryRow').onclick = () => openDictionaryScreen();
+$('dictBackBtn').onclick = () => show('profileEditScreen');
+$('dictListBackBtn').onclick = () => show('profileDictionaryScreen');
+$('dictSearch').addEventListener('input', () => {
+  clearTimeout(dictSearchTimer);
+  dictSearchTimer = setTimeout(runDictSearch, 250);
+});
+$('dictTwoBtn').onclick = () => openDictList(2);
+$('dictThreeBtn').onclick = () => openDictList(3);
 // v152: Cancel is gone from every settings screen — a standard back
 // button (the grey .back-pill, same as the bot selector's) sits below
 // each Save, and in the Cancel spot on the photo screen (which has

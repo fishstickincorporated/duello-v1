@@ -281,6 +281,10 @@ present again; a flex-shared cell previously squeezed them to half width. */
    the whole line, words and -30s alike. The .pts rule must
    beat .lastplay .pts blue (three classes to two). */
 .lastplay.auto-pass{color:#ff1303}
+/* v225 (Jeff, Dec 1, 2026): a game ended by no possible moves
+   reads "No possible moves." in red on the status line, live and
+   in review — same red as the v222 auto-pass line. */
+.status.no-moves{color:#ff1303}
 .lastplay.auto-pass .pts{color:#ff1303}
 #gameScreen #rack.review-rack{margin-top:18px}
 .controls button.nav-arrow{font-size:20px;font-weight:800;line-height:1}
@@ -2069,4 +2073,367 @@ body.duo-open-l{--pbw:min(var(--cw), calc((100svh - 16px - var(--sat)) / 1.82))}
   #botScreen{padding-left:10px;padding-right:10px}
   #botScreen .bot-options{gap:36px}
   #botScreen .bot-opt{flex:0 1 calc(var(--hs) * 76);height:auto;min-height:0;font-size:calc(var(--hs) * 22);overflow:hidden}
+}
+
+/* ================================================================
+   v225 (Jeff, Dec 1, 2026) — layout fixes across 4 form factors
+   (Duo open landscape 951x669, Duo open portrait 669x951, iPad
+   landscape 1180x820, iPad portrait 820x1180). iPhone 16 (393x852)
+   and Duo closed are untouched — every rule below is scoped to
+   body.duo-open-l, body.duo-open-p, or one of the two iPad media
+   queries. The standard gap is the inter-button gap: 28px on Duo
+   open-l, Duo open-p and iPad landscape, 36px on iPad portrait.
+   It is applied as the side margin AND the top gap on every
+   non-game screen (home, bot, friends, profile, settings, search);
+   puzzle/gameplay keep their 10px sides and no top gap.
+   Dock +20% everywhere it shows: Duo 39 -> 47px, iPad 65 -> 78px,
+   icons +20% and vertically centred (symmetric dock padding).
+   Two latent bugs fixed along the way (both are calc() unit
+   errors — a length custom property multiplied by a px value is
+   px-squared and the whole declaration drops):
+   (a) the Duo Hint/Share `top:calc(50% + calc(var(--ps)*5.5px))`
+   computed to 0, so the buttons sat centred on the row's TOP edge
+   instead of its visual centre (measured: hint cy == row top on
+   both Duo sizes, while iPad/iPhone centre correctly);
+   (b) `body.duo .panel .clock-row .clock{width:calc(var(--gs) *
+   66px)}` is likewise invalid and falls back to auto — harmless,
+   left alone, and NOT copied to the iPad portrait game rules. */
+
+/* --- Duo puzzle: Hint/Share centring + pill/final alignment.
+   The pill clock must sit at the final score's visual centre and
+   the strength bar must not jump between states. Measured (headless
+   probe): open-l pill clock cy 52.9 vs final visual centre 64.7,
+   strength 112 vs 100.4; open-p clock 139.3 vs 167.8, strength
+   218.9 vs 216.3. The fix moves the pill DOWN and the final row
+   DOWN so both states land the strength bar at its current
+   pill-state position (board and controls do not move):
+   open-l pill margin-top 10ps -> 34ps, row 10ps -> 22ps;
+   open-p pill 10ps+16 -> 34ps+16, row 10ps -> 34ps, and the
+   score's 10ps+16 margin is REMOVED (margin-top:0) — the +16 title
+   compensation belongs on the slot (row/pill), not inside the row
+   on the score, where it pushed the visual centre 16px down and
+   forced a non-standard button offset. Pill margin-bottom
+   25ps -> 1ps on both (the pill is 13ps shorter than the row, so
+   only ~1ps of bottom margin keeps the strength bar aligned once
+   the clock is centred). With the score margin gone the buttons
+   take the standard 5.5ps offset on both Duo sizes. --- */
+body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzleBoardShareBtn{top:calc(50% + calc(var(--ps) * 5.5))}
+body.duo .puzzle-timer-pill{margin-bottom:calc(var(--ps) * 1)}
+body.duo-open-l .puzzle-timer-pill{margin-top:calc(var(--ps) * 34)}
+body.duo-open-l .puzzle-final-row{margin-top:calc(var(--ps) * 22)}
+body.duo-open-p .puzzle-timer-pill{margin-top:calc(var(--ps) * 34 + 16px)}
+body.duo-open-p .puzzle-final-row{margin-top:calc(var(--ps) * 34)}
+body.duo-open-p .puzzle-final-score{margin-top:0}
+
+/* ================================================================
+   Duo OPEN LANDSCAPE (951x669) — body.duo-open-l.
+   --hs 0.79 (height-capped) -> 1px: text 17.4 -> 22px, icons
+   37.9 -> 48px, chevron 23.7 -> 30px, buttons 114.5 -> 145px,
+   pfp 66.3 -> 84px. Vertical fit at hs=1: 28 top + 96.3 logo +
+   84 header + 318 buttons + 47 bottom pad = 620.3 of 669, so the
+   three spacers run ~16.2px each (8px floor, 70px cap). */
+body.duo-open-l{--hs:1px}
+/* Standard 28px gap: sides on home/bot + friends/profile/settings,
+   top on every non-game screen. The logo's -24px margin goes away
+   (screen top padding is the gap now). */
+body.duo-open-l #homeScreen,body.duo-open-l #botScreen{padding-left:28px;padding-right:28px}
+body.duo-open-l #friendsScreen,body.duo-open-l #profileScreen,body.duo-open-l #pastGamesScreen,body.duo-open-l #puzzleLogScreen,body.duo-open-l #profileEditScreen,body.duo-open-l #profileFieldScreen,body.duo-open-l #profilePhotoScreen,body.duo-open-l #profilePasswordScreen,body.duo-open-l #profileProScreen,body.duo-open-l #profilePrivacyScreen,body.duo-open-l #profileRulesScreen{padding-left:28px;padding-right:28px}
+body.duo-open-l .screen{padding-top:calc(28px + var(--sat))}
+body.duo-open-l #friendsScreen,body.duo-open-l #profileScreen,body.duo-open-l #pastGamesScreen,body.duo-open-l #puzzleLogScreen,body.duo-open-l #profileEditScreen,body.duo-open-l #profileFieldScreen,body.duo-open-l #profilePhotoScreen,body.duo-open-l #profilePasswordScreen,body.duo-open-l #profileProScreen,body.duo-open-l #profilePrivacyScreen,body.duo-open-l #profileRulesScreen{padding-top:calc(28px + var(--sat))}
+body.duo-open-l #homeScreen .logo-img.home-logo,body.duo-open-l #botScreen .logo-img.home-logo{margin-top:0}
+/* Search logo = home logo (0.40*cw, top 28+sat) so it does not
+   move when Play Online is tapped. */
+body.duo-open-l #searchingScreen .logo-img.home-logo{width:calc(var(--cw) * 0.40);margin-top:0}
+/* Dock 39 -> 47px (+20%), icons 28 -> 34px, tab button 40 -> 46px.
+   Home bottom padding = dock height (47) so the dock-to-buttons
+   gap equals the spacers (item 4); other screens keep the 15px
+   clearance (54 -> 62). Mask/button ride up 8px with the dock. */
+body.duo-open-l .tab-bar{height:calc(47px + env(safe-area-inset-bottom));padding:0 0 env(safe-area-inset-bottom)}
+body.duo-open-l .tab-btn{height:46px;padding:6px 18px}
+body.duo-open-l .tab-btn svg,body.duo-open-l .tab-btn img{width:34px;height:34px}
+body.duo-open-l .screen{padding-bottom:calc(62px + env(safe-area-inset-bottom))}
+body.duo-open-l #homeScreen{padding-bottom:calc(47px + env(safe-area-inset-bottom))}
+body.duo-open-l .challenge-text-btn{bottom:calc(46px + env(safe-area-inset-bottom) + 24px)}
+body.duo-open-l .ct-mask{bottom:calc(46px + env(safe-area-inset-bottom))}
+body.duo-open-l .ct-mask{background-position:0 calc(-100vh + 98px + var(--hs) * 72.5 + env(safe-area-inset-bottom))}
+body.duo-open-l #friendsScreen.ct-visible{padding-bottom:calc(99px + var(--hs) * 72.5 + env(safe-area-inset-bottom))}
+/* Gear/share sit at the pfp top (28+sat) and the 28px side gap. */
+body.duo-open-l .gear-btn,body.duo-open-l .share-btn{top:calc(28px + var(--sat))}
+body.duo-open-l .gear-btn{right:28px}
+body.duo-open-l .share-btn{left:28px}
+
+/* ================================================================
+   Duo OPEN PORTRAIT (669x951) — body.duo-open-p.
+   Header + buttons shrink "a bit" (iPad-landscape item, applied
+   here too): pfp 45hs -> 40hs, stat value 17hs -> 15hs, label
+   11hs -> 10hs, pill 14px -> 13px, home/bot buttons 76hs -> 68hs
+   (133.3 -> 119.3px) with text/icons/chevron/sub scaled the same
+   ~0.895x. Fit: 28 top + 120.9 logo + 70.2 header + 561.2 buttons
+   + 47 bottom pad = 827.3 of 951, spacers ~41.2px (was 23.3). */
+body.duo-open-p #homeScreen,body.duo-open-p #botScreen{padding-left:28px;padding-right:28px}
+body.duo-open-p #friendsScreen,body.duo-open-p #profileScreen,body.duo-open-p #pastGamesScreen,body.duo-open-p #puzzleLogScreen,body.duo-open-p #profileEditScreen,body.duo-open-p #profileFieldScreen,body.duo-open-p #profilePhotoScreen,body.duo-open-p #profilePasswordScreen,body.duo-open-p #profileProScreen,body.duo-open-p #profilePrivacyScreen,body.duo-open-p #profileRulesScreen{padding-left:28px;padding-right:28px}
+body.duo-open-p .screen{padding-top:calc(28px + var(--sat))}
+body.duo-open-p #friendsScreen,body.duo-open-p #profileScreen,body.duo-open-p #pastGamesScreen,body.duo-open-p #puzzleLogScreen,body.duo-open-p #profileEditScreen,body.duo-open-p #profileFieldScreen,body.duo-open-p #profilePhotoScreen,body.duo-open-p #profilePasswordScreen,body.duo-open-p #profileProScreen,body.duo-open-p #profilePrivacyScreen,body.duo-open-p #profileRulesScreen{padding-top:calc(28px + var(--sat))}
+body.duo-open-p #homeScreen .logo-img.home-logo,body.duo-open-p #botScreen .logo-img.home-logo{margin-top:0}
+/* Search logo = home logo (0.72*cw, top 28+sat). */
+body.duo-open-p #searchingScreen .logo-img.home-logo{width:calc(var(--cw) * 0.72);margin-top:0}
+/* Header shrink. */
+body.duo-open-p .home-pfp{width:calc(var(--hs) * 40);height:calc(var(--hs) * 40);flex:0 0 calc(var(--hs) * 40);font-size:calc(var(--hs) * 20)}
+body.duo-open-p .home-stat-value{font-size:calc(var(--hs) * 15)}
+body.duo-open-p .home-stat-label{font-size:calc(var(--hs) * 10)}
+body.duo-open-p .home-upgrade-pill{padding:10px 16px;font-size:13px}
+/* Home buttons 76hs -> 68hs, text/icons/chevron/sub ~0.895x. */
+body.duo-open-p #homeScreen .mode{flex:0 1 calc(var(--hs) * 68);font-size:calc(var(--hs) * 17)}
+body.duo-open-p #homeScreen .mode .sym svg{width:calc(var(--hs) * 38);height:calc(var(--hs) * 38)}
+body.duo-open-p #homeScreen .mode .chev{font-size:calc(var(--hs) * 27)}
+body.duo-open-p #homeScreen .mode .label-col .sub{font-size:calc(var(--hs) * 10)}
+/* Bot buttons get the same treatment as home (68hs, 17hs font,
+   38hs icons, 27hs chevron, 10hs sub). */
+body.duo-open-p #botScreen .bot-opt{flex:0 1 calc(var(--hs) * 68);height:calc(var(--hs) * 68);font-size:calc(var(--hs) * 17)}
+body.duo-open-p #botScreen .bot-opt .sym svg{width:calc(var(--hs) * 38);height:calc(var(--hs) * 38)}
+body.duo-open-p #botScreen .bot-opt .chev{font-size:calc(var(--hs) * 27)}
+body.duo-open-p #botScreen .bot-opt .sub{font-size:calc(var(--hs) * 10)}
+/* Dock 39 -> 47px, icons 32 -> 38px, tab button 40 -> 46px.
+   Home bottom padding = dock height (47) for the equal gaps. */
+body.duo-open-p .tab-bar{height:calc(47px + env(safe-area-inset-bottom));padding:0}
+body.duo-open-p .tab-btn{height:46px;padding:4px 18px}
+body.duo-open-p .tab-btn svg,body.duo-open-p .tab-btn img{width:38px;height:38px}
+body.duo-open-p .screen{padding-bottom:calc(62px + env(safe-area-inset-bottom))}
+body.duo-open-p #homeScreen{padding-bottom:calc(47px + env(safe-area-inset-bottom))}
+body.duo-open-p .challenge-text-btn{bottom:calc(46px + env(safe-area-inset-bottom) + 24px)}
+body.duo-open-p .ct-mask{bottom:calc(46px + env(safe-area-inset-bottom))}
+/* Gear/share at the pfp top (28+sat) and the 28px side gap. */
+body.duo-open-p .gear-btn,body.duo-open-p .share-btn{top:calc(28px + var(--sat))}
+body.duo-open-p .gear-btn{right:28px}
+body.duo-open-p .share-btn{left:28px}
+/* Invite Friends: 30% narrower (649 -> 454.3px), 20% shorter
+   (100 -> 80px), text/icon/arrow x0.8 (font 18hs -> 14.4hs,
+   icon 48 -> 38px, chevron 30hs -> 24hs). Mask + friends padding
+   follow (mask 52+80=132, friends 46+52+80+1=179). */
+body.duo-open-p #challengeTextBtn{height:80px;width:calc((100% - 20px) * 0.7);font-size:calc(var(--hs) * 14.4)}
+body.duo-open-p #challengeTextBtn .sym svg{width:38px;height:38px}
+body.duo-open-p #challengeTextBtn .chev{font-size:calc(var(--hs) * 24)}
+body.duo-open-p .ct-mask{height:calc(52px + 80px);background-position:0 calc(-100vh + 178px + env(safe-area-inset-bottom)),0 0}
+body.duo-open-p #friendsScreen.ct-visible{padding-bottom:calc(179px + env(safe-area-inset-bottom))}
+
+/* ================================================================
+   iPad LANDSCAPE (1024-1400px wide, landscape, <=1100px tall) —
+   same media query as v212 item 12. Corners 18 -> 24px, header
+   and buttons shrink a bit, dock 65 -> 78px, gaps standardised
+   to 28px, profile text bigger. */
+@media (min-width:1024px) and (max-width:1400px) and (orientation:landscape) and (max-height:1100px){
+  /* Rounder corners on home + bot buttons. */
+  #homeScreen .mode{border-radius:24px}
+  #botScreen .bot-opt{border-radius:24px}
+  /* Standard 28px gap: sides + top. Logo margin -24 -> 0. */
+  #homeScreen,#botScreen{padding-left:28px;padding-right:28px}
+  #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen{padding-left:28px;padding-right:28px}
+  #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen{padding-top:calc(28px + var(--sat))}
+  #homeScreen .logo-img.home-logo,#botScreen .logo-img.home-logo{margin-top:0}
+  /* Search logo = home logo (0.40*cw, top 28+sat). */
+  #searchingScreen .logo-img.home-logo{width:calc(var(--cw) * 0.40);margin-top:0}
+  /* Cancel a bit narrower: 60% -> 50%. */
+  #searchCancelBtn{width:50%}
+  /* Header shrink "a bit": pfp 84hs -> 72hs, stat value 30hs ->
+     26hs, label 17hs -> 15hs, stat icons 24hs -> 21hs, Pro badge
+     80hs -> 68hs, pill text 19hs -> 17hs. */
+  .home-pfp{width:calc(var(--hs) * 72);height:calc(var(--hs) * 72);flex:0 0 calc(var(--hs) * 72);font-size:calc(var(--hs) * 36)}
+  .home-pfp svg{width:calc(var(--hs) * 72);height:calc(var(--hs) * 72)}
+  .home-stat-value{font-size:calc(var(--hs) * 26)}
+  .home-stat-label{font-size:calc(var(--hs) * 15)}
+  .home-stat-icon{width:calc(var(--hs) * 21);flex:0 0 calc(var(--hs) * 21)}
+  .home-stat-icon svg{width:calc(var(--hs) * 21);height:calc(var(--hs) * 21)}
+  .home-pro{flex-basis:calc(var(--hs) * 68);width:calc(var(--hs) * 68);height:calc(var(--hs) * 68)}
+  .home-pro svg{width:calc(var(--hs) * 68);height:calc(var(--hs) * 68)}
+  .home-upgrade-pill{font-size:calc(var(--hs) * 17)}
+  /* Home + bot buttons 145hs -> 132hs (196.6 -> 179px). */
+  #homeScreen .mode{height:calc(var(--hs) * 132)}
+  #botScreen .bot-opt{height:calc(var(--hs) * 132)}
+  /* Dock 65 -> 78px (+20%), icons 28 -> 34px, tab button 40 ->
+     46px, symmetric 16px padding centres the icons. Home bottom
+     padding = dock height + its 1px border (79) so the
+     dock-to-buttons gap equals the spacers. */
+  .tab-bar{padding:calc(16px + env(safe-area-inset-bottom) / 2) 0 calc(16px + env(safe-area-inset-bottom) / 2)}
+  .tab-btn{height:46px;padding:6px 18px}
+  .tab-btn svg,.tab-btn img{width:34px;height:34px}
+  #homeScreen{padding-bottom:calc(79px + env(safe-area-inset-bottom))}
+  #challengeTextBtn{bottom:calc(78px + env(safe-area-inset-bottom) + 24px)}
+  .ct-mask{bottom:calc(78px + env(safe-area-inset-bottom))}
+  /* Invite Friends 20% shorter (98.3 -> 78.6px = 58hs), same
+     width (100vw/3). Mask + friends padding follow
+     (mask 52+58hs, friends 52+78+58hs=130+58hs). */
+  #challengeTextBtn{height:calc(var(--hs) * 58)}
+  .ct-mask{height:calc(52px + var(--hs) * 58);background-position:0 calc(-100vh + 130px + var(--hs) * 58 + env(safe-area-inset-bottom))}
+  #friendsScreen.ct-visible{padding-bottom:calc(130px + var(--hs) * 58 + env(safe-area-inset-bottom))}
+  /* Gear/share at the pfp top (28+sat) and the 28px side gap. */
+  .gear-btn,.share-btn{top:calc(28px + var(--sat))}
+  .gear-btn{right:28px}
+  .share-btn{left:28px}
+  /* Profile + settings text bigger; the 1-month / aggregate /
+     game-history buttons a little taller and larger. */
+  .profile-name{font-size:25px}
+  .profile-username{font-size:18px}
+  .elo-label{font-size:15px}
+  .elo-big{font-size:27px}
+  #statsList{font-size:17px}
+  .chart-toggle{padding:9px;font-size:15px}
+  .stats-tab,.history-tab{padding:12px;font-size:15px}
+  #pastGamesBtn{padding:12px;font-size:15px}
+  .past-game-row{font-size:17px}
+  .past-game-date{font-size:15px}
+  .settings-row{font-size:19px}
+}
+
+/* ================================================================
+   iPad PORTRAIT (>=768px wide, portrait) — same media query as
+   v212 item 11. Corners 18 -> 28px, gaps standardised to 36px,
+   buttons 76hs -> 68hs with proportionally smaller text/icons,
+   dock 65 -> 78px with centred icons, back button +50%, game
+   logo removed and game chrome scaled by --gs (Duo pattern),
+   puzzle buttons +20% with smaller deck tiles, Invite Friends
+   rebuilt, profile text bigger. */
+@media (min-width:768px) and (orientation:portrait){
+  /* Rounder corners on home + bot buttons. */
+  #homeScreen .mode{border-radius:28px}
+  #botScreen .bot-opt{border-radius:28px}
+  /* Standard 36px gap: sides + top. Logo 0.72*cw -> 0.60*cw
+     (576 -> 480px, a little smaller than the 491px game logo)
+     with margin-top 8px so its top is 36+sat (52+8=60). */
+  #homeScreen,#botScreen{padding-left:36px;padding-right:36px}
+  #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen{padding-left:36px;padding-right:36px}
+  #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen{padding-top:calc(36px + var(--sat))}
+  #homeScreen .logo-img.home-logo,#botScreen .logo-img.home-logo{width:calc(var(--cw) * 0.60);margin-top:8px}
+  /* Search logo = home logo (0.60*cw, top 36+sat). */
+  #searchingScreen .logo-img.home-logo{width:calc(var(--cw) * 0.60);margin-top:8px}
+  /* Home buttons 76hs -> 68hs (164.3 -> 147px), text 22hs ->
+     20hs, icons 48hs -> 43hs, chevron 30hs -> 27hs, sub 12hs ->
+     11hs. Solved tag 11hs -> 10hs to stay proportional. */
+  #homeScreen .mode{flex:0 1 calc(var(--hs) * 68);font-size:calc(var(--hs) * 20)}
+  /* The wide query's .modes min-height (100svh-331-cw*0.72/3.866)
+     is stale for the smaller logo/buttons, and its
+     justify-content:space-between spreads the leftover ~4px into
+     the gaps (37.3px instead of 36). Pack the buttons to the top
+     and drop the floor so the gaps are exactly 36px and the
+     spacers absorb the slack; the buttons still flex-shrink on
+     short iPads. */
+  #homeScreen .modes{justify-content:flex-start;min-height:0}
+  #homeScreen .mode .sym svg{width:calc(var(--hs) * 43);height:calc(var(--hs) * 43)}
+  #homeScreen .mode .chev{font-size:calc(var(--hs) * 27)}
+  #homeScreen .mode .label-col .sub{font-size:calc(var(--hs) * 11)}
+  #puzzleSolvedTag{font-size:calc(var(--hs) * 10)}
+  /* Bot buttons: the exact same shape as home (68hs, 20hs font,
+     43hs icons, 27hs chevron, 11hs sub). */
+  #botScreen .bot-opt{flex:0 1 calc(var(--hs) * 68);font-size:calc(var(--hs) * 20)}
+  #botScreen .bot-opt .sym svg{width:calc(var(--hs) * 43);height:calc(var(--hs) * 43)}
+  #botScreen .bot-opt .chev{font-size:calc(var(--hs) * 27)}
+  #botScreen .bot-opt .label-col .sub{font-size:calc(var(--hs) * 11)}
+  /* Standard back button +50% everywhere on portrait iPad. */
+  .back-pill{padding:12px 27px;font-size:21px;border-radius:30px}
+  /* Dock 65 -> 78px (+20%), icons 28 -> 34px, tab button 40 ->
+     46px, symmetric 16px padding centres the icons (they sat
+     10.5px high on the asymmetric base padding). Home bottom
+     padding = dock height + its 1px border (79). */
+  .tab-bar{padding:calc(16px + env(safe-area-inset-bottom) / 2) 0 calc(16px + env(safe-area-inset-bottom) / 2)}
+  .tab-btn{height:46px;padding:6px 18px}
+  .tab-btn svg,.tab-btn img{width:34px;height:34px}
+  #homeScreen{padding-bottom:calc(79px + env(safe-area-inset-bottom))}
+  #challengeTextBtn{bottom:calc(78px + env(safe-area-inset-bottom) + 24px)}
+  .ct-mask{bottom:calc(78px + env(safe-area-inset-bottom))}
+  /* Invite Friends rebuilt: 20% shorter (103.8 -> 83px = 38.4hs),
+     20% wider (358 -> 430px max-width), text shrunk a ton
+     (38.9 -> 16px) so it fits, icon proportional to the text
+     (48 -> 32px), chevron proportional (64.9 -> 27px). Mask +
+     friends padding follow (mask 52+38.4hs, friends 130+38.4hs). */
+  #challengeTextBtn{height:calc(var(--hs) * 38.4);max-width:430px;font-size:16px}
+  #challengeTextBtn .sym svg{width:32px;height:32px}
+  #challengeTextBtn .chev{font-size:27px}
+  .ct-mask{height:calc(52px + var(--hs) * 38.4);background-position:0 calc(-100vh + 130px + var(--hs) * 38.4 + env(safe-area-inset-bottom)),0 0}
+  #friendsScreen.ct-visible{padding-bottom:calc(130px + var(--hs) * 38.4 + env(safe-area-inset-bottom))}
+  /* Gear/share at the pfp top (36+sat) and the 36px side gap. */
+  .gear-btn,.share-btn{top:calc(36px + var(--sat))}
+  .gear-btn{right:36px}
+  .share-btn{left:36px}
+  /* Profile + settings text bigger; the 1-month / aggregate /
+     game-history buttons a little taller and larger. */
+  .profile-name{font-size:25px}
+  .profile-username{font-size:18px}
+  .elo-label{font-size:15px}
+  .elo-big{font-size:27px}
+  #statsList{font-size:17px}
+  .chart-toggle{padding:9px;font-size:15px}
+  .stats-tab,.history-tab{padding:12px;font-size:15px}
+  #pastGamesBtn{padding:12px;font-size:15px}
+  .past-game-row{font-size:17px}
+  .past-game-date{font-size:15px}
+  .settings-row{font-size:19px}
+  /* --- Game: remove the logo (modelled on Duo open portrait)
+     and scale the chrome by --gs (Duo pattern, gs=1.844 here):
+     scoreboard 79.2 -> ~146px, pfp 32 -> 59px, clocks/scores
+     32 -> 59px, name 10 -> 18.4px, elo 12 -> 22.1px. The board
+     stays 682px; the stack fits with ~20px slack (logo's 127px
+     freed vs 67px of scoreboard growth). Buttons are NOT gs
+     scaled — they go 46 -> 55px (+20%) with 17px text, like the
+     puzzle. Status text 14 -> 25.8px (14gs). Deck tiles shrink
+     to a 92%-wide rack with a 10gs gap (108.7 -> ~89px), letters
+     30gs. Board tile letters 24gs so the tiles read as scaled-up
+     iPhone tiles (letter 68% of the cell vs 71% on iPhone). */
+  #gameLogo{display:none}
+  .scoreboard{gap:calc(var(--gs) * 6);margin-top:calc(var(--gs) * 4)}
+  .panel .identity-col{flex-basis:calc(var(--gs) * 92);padding:calc(var(--gs) * 4)}
+  .player-panel .identity-col{padding-left:calc(var(--gs) * 6);padding-right:calc(var(--gs) * 2)}
+  .bot-panel .identity-col{padding-right:calc(var(--gs) * 6);padding-left:calc(var(--gs) * 2)}
+  .panel .clock-col{padding:calc(var(--gs) * 4);min-width:calc(var(--gs) * 50)}
+  .player-panel .clock-col{padding-right:calc(var(--gs) * 6)}
+  .bot-panel .clock-col{padding-left:calc(var(--gs) * 6)}
+  .panel .pfp{width:calc(var(--gs) * 32);height:calc(var(--gs) * 32);flex-basis:calc(var(--gs) * 32);font-size:calc(var(--gs) * 20)}
+  .panel .pfp img,.panel .pfp svg{width:calc(var(--gs) * 32);height:calc(var(--gs) * 32)}
+  .panel .name{font-size:calc(var(--gs) * 10);margin-top:calc(var(--gs) * 3)}
+  .panel .elo{font-size:calc(var(--gs) * 12)}
+  .panel .elo.inf{font-size:calc(var(--gs) * 20);line-height:calc(var(--gs) * 15)}
+  .panel .clock{font-size:calc(var(--gs) * 32)}
+  .panel .game-score{font-size:calc(var(--gs) * 32)}
+  /* The v211 fixed 66px clock box (line 192) is sized for the 32px
+     clock; at 32gs=59px the "4:00" text needs ~118px, so scale the
+     box by gs (66*1.844=121.7px). Same intent as the Duo rule at
+     line 1842, which was written as an invalid px-squared calc
+     (falls back to auto, harmless there). */
+  #gameScreen .panel .clock-row .clock{width:calc(var(--gs) * 66)}
+  .clock-row{gap:calc(var(--gs) * 6);width:calc(var(--gs) * 123)}
+  .byoyomi{width:calc(var(--gs) * 44);height:calc(var(--gs) * 26);font-size:calc(var(--gs) * 28);border-radius:calc(var(--gs) * 9)}
+  .player-panel .byoyomi{margin-right:calc(var(--gs) * 7)}
+  .bot-panel .byoyomi{margin-left:calc(var(--gs) * 7)}
+  .lastplay{font-size:calc(var(--gs) * 11);line-height:calc(var(--gs) * 14);height:calc(var(--gs) * 18);padding:calc(var(--gs) * 2) calc(var(--gs) * 6)}
+  #gameScreen #status{font-size:calc(var(--gs) * 14)}
+  #gameScreen #rack{gap:calc(var(--gs) * 10);width:92%;margin-left:auto;margin-right:auto}
+  #gameScreen #rack .tile{font-size:calc(var(--gs) * 30)}
+  #board .cell .tile{font-size:calc(var(--gs) * 24)}
+  #gameScreen .controls{gap:calc(var(--gs) * 6);margin-top:calc(var(--gs) * 10)}
+  #gameScreen .controls button{height:55px;font-size:17px}
+  /* --- Puzzle: buttons on the bottom 46 -> 55px (+20%), deck
+     tiles shrink to a 92%-wide rack with a 10ps gap
+     (116 -> ~95px), status text 14 -> 18px, board tile letters
+     24ps. Puzzle chrome otherwise untouched (title/date/timer/
+     strength stay unscaled, board stays 725.8px). */
+  #puzzleDim .controls button{height:55px;font-size:17px}
+  #puzzleRack{gap:calc(var(--ps) * 10);width:92%;margin-left:auto;margin-right:auto}
+  #puzzleRack .tile{font-size:calc(var(--ps) * 30)}
+  #puzzleBoard .cell .tile{font-size:calc(var(--ps) * 24)}
+  #puzzleBoardStatus{font-size:18px}
+}
+
+/* v225 (Jeff, Dec 1, 2026) — iPhone Max puzzle: the Hint/Share
+   buttons are not vertically centred on the final score/text group.
+   Root cause is the v208 item-8 rule (line 1735):
+   .puzzle-final-score{margin-top:26px} sits INSIDE the final-score
+   row, so the row is 87px tall (61 + 26) and the score/label group
+   sits 26px down while the buttons centre on the row at
+   50% + 5.5px. Measured at 430x932 and 440x956 (Range glyph rects):
+   the group's visual centre is exactly 13px below the buttons'
+   centre (187.7 vs 174.7; 190.7 vs 177.7). Shift the GROUP up 13px
+   so it centres on the buttons; the buttons, row height, strength
+   bar and board do not move (the strength bar must stay put — the
+   pill/final swap is jump-free). Scoped to the two Pro Max sizes
+   only; iPhone 16 (393x852) keeps its centred base geometry. */
+@media (width:430px) and (height:932px), (width:440px) and (height:956px){
+  .puzzle-final-score-group{transform:translateY(-13px)}
 }

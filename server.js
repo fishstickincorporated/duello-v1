@@ -1018,7 +1018,13 @@ function serializeGame(game, user) {
     // entry), so a legacy partial log never reaches the client.
     // Past games have no log and get nothing — their review shows
     // empty tiles.
-    plays: game.status === 'finished' && Array.isArray(game.plays) && Array.isArray(game.moveLog) && game.plays.length === game.moveLog.filter((e) => !e || !e.passed).length ? game.plays.map((e) => isOpponent ? { ...e, side: e.side === 'human' ? 'bot' : 'human' } : e) : undefined,
+    // v225b (Jeff, Dec 1, 2026 — game 428): count REAL moves by
+    // placements, not by the absence of a passed flag — a pass
+    // stripped by a pre-fix sync payload has no passed flag but
+    // still has placements: [], so the old non-pass count withheld
+    // plays for the whole review. A genuine mismatch still
+    // withholds: real moves always have >= 1 placement.
+    plays: game.status === 'finished' && Array.isArray(game.plays) && Array.isArray(game.moveLog) && game.plays.length === game.moveLog.filter((e) => e && Array.isArray(e.placements) && e.placements.length).length ? game.plays.map((e) => isOpponent ? { ...e, side: e.side === 'human' ? 'bot' : 'human' } : e) : undefined,
     // Presence (v123, item 2): whether the real opponent is
     // currently connected (seen within 10s). The client fades their
     // pfp grey while they are gone. Human games only.
@@ -1594,6 +1600,17 @@ function runBotTurn(game) {
   const isFirst = boardIsEmpty(game.board);
   const moves = findMoves(game.board, game.botRack, isFirst, true);
   if (!moves.length) {
+    // v225 (Jeff, Dec 1, 2026): no possible moves ends the game at
+    // once — no -30s pass, no shot-clock wait — when the human has
+    // no move either, or the human's clock is already 0 (the human
+    // can never play, so a pass would only burn the bot's clock).
+    // Mirrors the local bot branch (runLocalBotTurnInner).
+    const humanMoves = findMoves(game.board, game.humanRack, isFirst, false);
+    if (!humanMoves.length || game.clocks.human <= 0) {
+      // Game ends by score; caller will finish it (needs user for Elo).
+      game._pendingNoMovesEnd = true;
+      return false;
+    }
     game.consecutivePasses++;
     game.consecutiveNoMoves++;
     game.clocks.bot = Math.max(0, game.clocks.bot - 30000);
@@ -1605,8 +1622,8 @@ function runBotTurn(game) {
     (game.moveLog = game.moveLog || []).push({ side: 'bot', passed: true, auto: true, noMoves: true, placements: [], clocks: { human: game.clocks.human, bot: game.clocks.bot } });
     game.turn = 'human'; game.turnStartedAt = Date.now();
     // Neither side has a move: end at once instead of handing the
-    // game to a human turn that can never play.
-    const humanMoves = findMoves(game.board, game.humanRack, isFirst, false);
+    // game to a human turn that can never play. (The pre-check above
+    // already covers this; kept as a backstop.)
     if (!humanMoves.length || game.consecutiveNoMoves >= 2) {
       // Game ends by score; caller will finish it (needs user for Elo).
       game._pendingNoMovesEnd = true;
@@ -1866,7 +1883,7 @@ async function finishIfNeeded(game, user) {
   if (game._pendingNoMovesEnd) {
     delete game._pendingNoMovesEnd;
     const winner = game.scores.human > game.scores.bot ? 'human' : game.scores.bot > game.scores.human ? 'bot' : 'draw';
-    await endGame(game, user, 'No playable moves left', winner);
+    await endGame(game, user, 'No possible moves', winner);
     return true;
   }
   if (game.clocks.human <= 0 && game.clocks.bot <= 0) {

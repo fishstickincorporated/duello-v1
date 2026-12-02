@@ -150,7 +150,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 224;
+const APP_VERSION = 225;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -4436,9 +4436,12 @@ function replayMoveIsOptimal(n) {
   if (!game || !game.moveLog || n < 1 || n > game.moveLog.length) return false;
   const m = game.moveLog[n - 1];
   if (m.passed) return false;
+  // v225b: a STRIPPED pass (pre-fix sync payload, no passed flag)
+  // is placement-less — it has no move to be optimal.
+  if (!(m.placements || []).length) return false;
   const moves = (game.moves && game.moves[m.side]) || [];
   let idx = -1;
-  for (let i = 0; i < n; i++) if (game.moveLog[i].side === m.side && !game.moveLog[i].passed) idx++;
+  for (let i = 0; i < n; i++) if (game.moveLog[i].side === m.side && !game.moveLog[i].passed && (game.moveLog[i].placements || []).length) idx++;
   if (moves[idx] && moves[idx].isOptimal) return true;
   // v196: server games opened from Game History (or a profile stat)
   // carry no game.moves — serializeGame never sends it — so fall
@@ -4515,7 +4518,9 @@ function replayRackAt(n) {
   // with empty placements would fail sync validation, so none
   // exists). The board is likewise unchanged (replayStateAt rebuilds
   // from placements, and a pass has none).
-  if (m.passed) return null;
+  // v225b: a STRIPPED pass (pre-fix sync payload, no passed flag)
+  // is placement-less too — same empty tiles.
+  if (m.passed || !(m.placements || []).length) return null;
   const plays = game._reviewPlays || null;
   // v215: server plays first (future games — persisted on sync /
   // recorded on every online play), the local record second
@@ -4532,8 +4537,12 @@ function replayRackAt(n) {
   // v222: the index fallback counts NON-PASS entries only — plays
   // has one entry per real move, while the log may also hold pass
   // steps, so the plain log index would drift after a pass.
+  // v225b: count only entries that are both non-pass AND
+  // placement-bearing — a stripped pass (no passed flag, no
+  // placements) is not a real move either, or the rack drifts
+  // by one after it.
   let nonPass = 0;
-  for (let i = 0; i < n; i++) if (!log[i].passed) nonPass++;
+  for (let i = 0; i < n; i++) if (log[i] && !log[i].passed && (log[i].placements || []).length) nonPass++;
   const byIdx = rackLog[nonPass - 1];
   if (byIdx && Array.isArray(byIdx.rack) && byIdx.rack.length === 6) return byIdx.rack.slice();
   return null;
@@ -4597,7 +4606,16 @@ function renderReviewMoveLine(n) {
   // No optimal/bingo: a pass has no move to be optimal, and the
   // -30s is not a score. Same textContent/innerHTML pairing as
   // v220 (the harness stub keeps them independent).
-  if (m.passed) {
+  // v225b (Jeff, Dec 1, 2026 — game 428): a pass STRIPPED by a
+  // pre-fix sync payload (buildSyncPayload dropped passed/auto/
+  // noMoves) reaches the review wordless, scoreless and
+  // placement-less, with no passed flag — it is a pass all the
+  // same. No legitimate moveLog entry looks like that: real moves
+  // always have placements + words + score, and manual passes
+  // never create entries — so it renders the same red line
+  // instead of "+0".
+  const isStrippedPass = !(m.placements || []).length && !(m.words || []).length && !m.mainWord && !m.score;
+  if (m.passed || isStrippedPass) {
     moveEl.textContent = 'no possible moves, -30s';
     moveEl.innerHTML = 'no possible moves, <span class="pts">-30s</span>';
     moveEl.classList.remove('optimal');
@@ -4968,7 +4986,7 @@ function renderGame() {
     if (game.offline && !game._reviewPlays && offlinePlays.length) game._reviewPlays = offlinePlays.slice();
   }
   // v148: live play never shows the review's blue "played" line.
-  const statusEl = $('status'); if (statusEl) statusEl.classList.remove('review-played');
+  const statusEl = $('status'); if (statusEl) { statusEl.classList.remove('review-played'); statusEl.classList.remove('no-moves'); }
   // Never rebuild the board/rack while a drag is live: re-creating the
   // captured tile mid-drag destroys it and can strand pointer capture,
   // which is how a drag froze the whole screen. The next render after the
@@ -5183,7 +5201,10 @@ function renderGame() {
   $('reviewButtons').classList.toggle('hidden', !finished || !reviewMode);
   // v215 (Jeff, Nov 30, 2026): the review has no status line — the
   // move shows in the .lastplay slot instead.
-  $('status').classList.toggle('hidden', reviewMode);
+  // v225 (Jeff, Dec 1, 2026): the review hides the status line —
+  // except a game ended by no possible moves, whose red
+  // "No possible moves." line stays visible on the review board.
+  $('status').classList.toggle('hidden', reviewMode && game.reason !== 'No possible moves');
   $('gameDim').classList.toggle('dimmed', finished && !$('statWindow').classList.contains('hidden'));
   // Every finish shows the stats window at once now, including
   // time expiry (Nov 5, 2026 — the old 3s final-board view is
@@ -6538,7 +6559,7 @@ function applyLocalMove(side, move, bestScore) {
 }
 function finishLocalIfNeeded() {
   if (!game || game.status !== 'active') return false;
-  if (game._pendingNoMovesEnd) { delete game._pendingNoMovesEnd; endLocalGame('No playable moves left', winnerByScore()); return true; }
+  if (game._pendingNoMovesEnd) { delete game._pendingNoMovesEnd; endLocalGame('No possible moves', winnerByScore()); return true; }
   if (game.clocks.human <= 0 && game.clocks.bot <= 0) { endLocalGame('Final score', winnerByScore()); return true; }
   return false;
 }
@@ -6737,8 +6758,19 @@ async function runLocalBotTurnInner() {
     renderGame(); finishLocalIfNeeded(); return;
   }
   if (!moves.length) {
-    // No-move auto-pass, -30s (mirrors runBotTurn's no-moves branch):
-    // if neither side has a move the game ends at once.
+    // v225 (Jeff, Dec 1, 2026): no possible moves ends the game at
+    // once — no -30s pass, no shot-clock wait — when the human has
+    // no move either, or the human's clock is already 0 (the human
+    // can never play, so a pass would only burn the bot's clock).
+    // Mirrors runBotTurn's branch on the server.
+    const humanMoves = await solveMoves(game.board, game.humanRack, isFirst, false).catch(() => []);
+    if (!humanMoves.length || game.clocks.human <= 0) {
+      game._pendingNoMovesEnd = true;
+      persistOfflineGame(); renderGame();
+      if (finishLocalIfNeeded()) return;
+      return;
+    }
+    // No-move auto-pass, -30s (mirrors runBotTurn's no-moves branch).
     game.consecutivePasses++; game.consecutiveNoMoves++;
     game.clocks.bot = Math.max(0, game.clocks.bot - 30000);
     game.lastBot = { word: null, points: 0, passed: true, auto: true, noMoves: true };
@@ -6748,7 +6780,9 @@ async function runLocalBotTurnInner() {
     (game.moveLog = game.moveLog || []).push({ side: 'bot', passed: true, auto: true, noMoves: true, placements: [], clocks: { human: game.clocks.human, bot: game.clocks.bot } });
     resetByoyomi('bot'); // v157: an auto-pass is the bot acting — refresh the 12s.
     game.clocks.turn = 'human'; game.clocks.turnStartedAt = Date.now(); gameFetchAt = Date.now(); game.botThinkUntil = null; game.botThinkMs = null;
-    const humanMoves = await solveMoves(game.board, game.humanRack, isFirst, false).catch(() => []);
+    // Backstop: the pre-check above already ends the game when the
+    // human has no move; consecutiveNoMoves >= 2 covers the same
+    // shape if a pass ever lands first.
     if (!humanMoves.length || game.consecutiveNoMoves >= 2) game._pendingNoMovesEnd = true;
     persistOfflineGame(); renderGame();
     if (finishLocalIfNeeded()) return;
@@ -7132,7 +7166,7 @@ function buildSyncPayload(rec) {
       // clocks here left every synced offline game with a clock-less
       // log, so the review fell back to the final clocks for both
       // sides and neither clock moved while stepping.
-      moveLog: (st.moveLog || []).map((m) => ({ side: m.side, placements: (m.placements || []).map((p) => ({ row: p.row, col: p.col, letter: p.letter })), words: (m.words || []).map((w) => ({ ...w })), score: m.score, mainWord: m.mainWord, clocks: m.clocks ? { human: m.clocks.human, bot: m.clocks.bot } : undefined })),
+      moveLog: (st.moveLog || []).map((m) => ({ side: m.side, passed: !!m.passed, auto: !!m.auto, noMoves: !!m.noMoves, placements: (m.placements || []).map((p) => ({ row: p.row, col: p.col, letter: p.letter })), words: (m.words || []).map((w) => ({ ...w })), score: m.score, mainWord: m.mainWord, clocks: m.clocks ? { human: m.clocks.human, bot: m.clocks.bot } : undefined })),
       eloDeltaHuman: st.eloDeltaHuman, eloDeltaBot: st.eloDeltaBot,
       eloAfterHuman: st.eloAfterHuman, eloAfterBot: st.eloAfterBot,
       isFirst: !!st.isFirst,
@@ -7378,7 +7412,14 @@ async function updateStatus() {
   // v204: a dropped online game shows the connection state, not a
   // move prompt — and never fires the server validation below.
   if (isOnlineGameDropped()) { $('status').textContent = 'Connection lost. Reconnecting…'; setPlayState('off'); return; }
-  if (game.status === 'finished') { $('status').textContent = sentence(game.reason || 'Game over'); return; }
+  if (game.status === 'finished') {
+    // v225 (Jeff, Dec 1, 2026): a game ended by no possible moves
+    // reads exactly "No possible moves." in red on the status line.
+    const st = $('status');
+    st.textContent = sentence(game.reason || 'Game over');
+    st.classList.toggle('no-moves', game.reason === 'No possible moves');
+    return;
+  }
   if (game.clocks.turn !== 'human') { $('status').textContent = waitingStatus(); setPlayState('off'); return; }
   if (!pending.length) { $('status').textContent = game.isFirst ? 'First word must fit inside the glowing 6×6.' : 'Your move.'; setPlayState('off'); lastValidate = null; lastValidatePlacements = null; return; }
   if (localWords) {
@@ -9019,8 +9060,12 @@ function historyScopeState() { return historyState[historyScope] || historyState
 // is given, no CSS cap, /api/games is network-only in the service
 // worker), so the page size is set to the 10 he asked for: 10
 // entries before "Load more", 10 per page.
+// v225 (Jeff, Dec 1, 2026): 25 at a time now — same path, the
+// client asks limit=25 and the server honours it (server.js clamps
+// limit to max 50, default 25), so 25 entries before "Load more",
+// 25 per page.
 async function fetchHistoryPage(scope, offset) {
-  const r = await api('/api/games?limit=10&offset=' + offset + '&scope=' + scope);
+  const r = await api('/api/games?limit=25&offset=' + offset + '&scope=' + scope);
   return { games: (r && r.games) || [], hasMore: !!(r && r.hasMore) };
 }
 // Warm one scope's first page in the background (v133): a scope
@@ -9203,7 +9248,7 @@ function setHistoryScope(scope) {
     if (historyScope === scope) list.innerHTML = '<div class="past-games-note">Could not load game history.</div>';
   });
 }
-// Load more (v128, item 5): append the next 10 games for the active
+// Load more (v128, item 5): append the next 25 games for the active
 // filter. The button disables while the fetch is in flight and
 // stays up on a failure so the user can retry.
 async function loadMoreHistory() {

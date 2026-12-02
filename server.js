@@ -1617,7 +1617,7 @@ function runBotTurn(game) {
   // v160 shot clock: when the human clock is at 0 the persona is the
   // countdown player — it plays an easy move, not its Elo pick (the
   // precomputed path in scheduleBotMove branches the same way).
-  const move = game.botType === 'fishstick' ? moves[0] : game.botType === 'persona' ? (game.clocks.human <= 0 ? pickPersonaEasyMove(moves) : pickPersonaMove(moves, game.botElo)) : pickCompetitiveMove(moves, game.botElo);
+  const move = game.botType === 'fishstick' ? moves[0] : game.botType === 'persona' ? (game.clocks.human <= 0 ? pickPersonaEasyMove(moves) : pickPersonaMove(moves, game.botElo, game.board)) : pickCompetitiveMove(moves, game.botElo, game.board); // v224: board feeds the branching tie-break (Fishstick still takes moves[0])
   applyMove(game, 'bot', move, bestScore);
   markPersonaMovePlayed(game);
   game.turn = 'human'; game.turnStartedAt = Date.now();
@@ -1763,7 +1763,7 @@ function scheduleBotMove(game) {
       // v160 shot clock: when the human clock is at 0 the persona is
       // the countdown player — it plays an easy move, not its Elo
       // pick (runBotTurn's on-demand fallback branches the same way).
-      const move = g.botType === 'fishstick' ? moves[0] : g.botType === 'persona' ? (g.clocks.human <= 0 ? pickPersonaEasyMove(moves) : pickPersonaMove(moves, g.botElo)) : pickCompetitiveMove(moves, g.botElo);
+      const move = g.botType === 'fishstick' ? moves[0] : g.botType === 'persona' ? (g.clocks.human <= 0 ? pickPersonaEasyMove(moves) : pickPersonaMove(moves, g.botElo, g.board)) : pickCompetitiveMove(moves, g.botElo, g.board); // v224: board feeds the branching tie-break (Fishstick still takes moves[0])
       const g2 = await loadGameForUser({ id: userId }, gameId);
       if (!g2 || g2.status !== 'active' || g2.turn !== 'bot' || g2.pendingBotMove) return;
       if ((g2.lastBot ? JSON.stringify(g2.lastBot) : '') !== beforeLastBot) return;
@@ -2409,13 +2409,25 @@ async function loadGameForUser(user, id) {
 const PERSONA_SIM_MIN_ELO = 0;
 const PERSONA_SIM_EVERY_MS = 2 * 60 * 1000;
 const PERSONA_SIM_GAMES_PER_TICK = 2;
+// v224 (Dec 1, 2026 — Jeff: upsets should be fairly common, ~40%):
+// the sim's WIN DRAW treats no Elo gap as larger than this, so a big
+// underdog still wins ~39% of sim games instead of ~3-9%. The Elo
+// DELTA still uses the true Elos (standard eloDelta), so an isolated
+// top persona that keeps losing to the field bleeds Elo back toward
+// the pack — that is what compresses the top gap. No persona is
+// special-cased; the cap binds only on lopsided pairings (the ±40
+// matchmaking window is untouched).
+const PERSONA_SIM_MAX_GAP = 75;
 function clampPersonaElo(elo) { return Math.max(0, Math.round(elo)); }
 // Pure: one simulated game between two Elos. The winner is drawn
-// from the standard Elo expected score (the higher Elo is favoured,
-// never certain); the delta is K=32 zero-sum, exactly like a human
-// game (engine eloDelta), then floored at 0 (no ceiling).
+// from the Elo expected score with the gap capped at
+// PERSONA_SIM_MAX_GAP (v224 — see above); the delta is K=32
+// zero-sum on the TRUE Elos, exactly like a human game (engine
+// eloDelta), then floored at 0 (no ceiling).
 function simulatePersonaGame(aElo, bElo, rand) {
-  const expectedA = 1 / (1 + Math.pow(10, (bElo - aElo) / 400));
+  const gap = bElo - aElo;
+  const effGap = Math.max(-PERSONA_SIM_MAX_GAP, Math.min(PERSONA_SIM_MAX_GAP, gap));
+  const expectedA = 1 / (1 + Math.pow(10, effGap / 400));
   const aWins = rand() < expectedA;
   const dA = eloDelta(aElo, bElo, aWins ? 1 : 0);
   return { winner: aWins ? 'a' : 'b', aElo: clampPersonaElo(aElo + dA), bElo: clampPersonaElo(bElo - dA) };

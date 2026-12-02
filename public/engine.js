@@ -432,7 +432,47 @@
     return 0.00;
   }
 
-  function pickPersonaMove(moves, elo) {
+  // v224 (Dec 1, 2026 — Jeff: Dopp + personas should prefer plays
+  // that branch out, giving the player more opportunity to form new
+  // words): the branching score of a move on the pre-move board —
+  // the number of NEW open anchor squares it creates. An anchor is
+  // an empty square orthogonally adjacent to a tile, i.e. a place a
+  // new word could attach; a square counts as new only when it is
+  // adjacent to a newly placed tile and NOT to any pre-existing tile
+  // (those were already anchors). A play tucked into the existing
+  // cluster therefore scores low and a play reaching into empty
+  // board scores high — the "branch out far" part falls out of the
+  // count itself, with no distance term to tune.
+  function branchingScore(board, move) {
+    if (!board || !move || !move.placements || !move.placements.length) return 0;
+    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    const placed = new Set();
+    for (const p of move.placements) placed.add(p.row * SIZE + p.col);
+    let n = 0;
+    const seen = new Set();
+    for (const p of move.placements) {
+      for (const [dr, dc] of dirs) {
+        const r = p.row + dr, c = p.col + dc;
+        if (r < 0 || r >= SIZE || c < 0 || c >= SIZE) continue;
+        if (board[r][c]) continue; // occupied by an existing tile
+        if (placed.has(r * SIZE + c)) continue; // occupied by this move
+        const key = r * SIZE + c;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        let touchesOld = false;
+        for (const [dr2, dc2] of dirs) {
+          const r2 = r + dr2, c2 = c + dc2;
+          if (r2 < 0 || r2 >= SIZE || c2 < 0 || c2 >= SIZE) continue;
+          if (placed.has(r2 * SIZE + c2)) continue;
+          if (board[r2][c2]) { touchesOld = true; break; }
+        }
+        if (!touchesOld) n++;
+      }
+    }
+    return n;
+  }
+
+  function pickPersonaMove(moves, elo, board) {
     // A persona plays like a human at its Elo, not like an engine: it
     // strongly prefers everyday words, and the Elo sets how deep into
     // the pool it reaches. Up to 1300 the persona only considers
@@ -479,7 +519,24 @@
     // ~215 and a 1500 scored no more than a 1300.
     const reach = Math.round(personaReach(elo) * 1000) / 1000;
     const k = Math.max(1, Math.ceil(pool.length * reach));
-    return pool[Math.floor(Math.random() * Math.min(k, pool.length))];
+    const slice = pool.slice(0, Math.min(k, pool.length));
+    const picked = slice[Math.floor(Math.random() * slice.length)];
+    // v224: branching tie-break — among slice moves with EXACTLY the
+    // picked move's score, prefer the one that branches most (see
+    // branchingScore). The score distribution is preserved exactly
+    // (the pick's score never changes), so the Elo calibration
+    // (average game score at each Elo) cannot move; without a board
+    // the pick is unchanged. A higher-branching but lower-scoring
+    // move is never picked.
+    if (!board) return picked;
+    let best = picked, bestBranch = branchingScore(board, picked);
+    for (const m of slice) {
+      if (m.score === picked.score) {
+        const b = branchingScore(board, m);
+        if (b > bestBranch) { best = m; bestBranch = b; }
+      }
+    }
+    return best;
   }
 
   function pickPersonaEasyMove(moves) {
@@ -545,8 +602,8 @@
   // no anchor could close, because the bucket picks randomly from
   // a wide slice instead of the top few moves. botSkillRates is
   // retained (exported) for reference, but nothing calls it now.
-  function pickCompetitiveMove(moves, elo) {
-    return pickPersonaMove(moves, elo);
+  function pickCompetitiveMove(moves, elo, board) {
+    return pickPersonaMove(moves, elo, board);
   }
 
   // ---------- Elo / stats (pure, no WORDS) ----------
@@ -890,7 +947,7 @@
       SIZE, INNER, LETTER_VALUES, VOWELS, FREQ, COMMON_WORDS,
       isInner, isOuter, makePremiums, emptyBoard, boardIsEmpty,
       wordAt, scoreWord, validatePlay, findMoves,
-      botSkillRates, pickPersonaMove, pickPersonaEasyMove, personaThinkMs, personaThinkMsForMove, pickCompetitiveMove, personaReach, personaCommonBias,
+      botSkillRates, pickPersonaMove, pickPersonaEasyMove, personaThinkMs, personaThinkMsForMove, pickCompetitiveMove, personaReach, personaCommonBias, branchingScore,
       drawLetter, drawRack, drawVowel, drawConsonant, drawCapped, refillRack,
       eloDelta, computeStats, gameStatsPayload,
       WORDS, DICT_BY_LEN, FIXED_INDEX, rackSubset, permutationsFromRack,

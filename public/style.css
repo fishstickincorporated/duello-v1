@@ -608,7 +608,7 @@ same 52px column, right-aligned, on every row including your own
    --dict-pill-h, fallback 33px) + safe-area. The section's bottom
    padding matches the mask height so the last row scrolls clear of
    the mask's top edge. */
-#profileDictionaryListScreen{padding-bottom:calc(52px + var(--dict-pill-h,33px) + env(safe-area-inset-bottom))}
+#profileDictionaryListScreen,#profilePrivacyScreen,#profileRulesScreen,#profilePushScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#botScreen,#pastGamesScreen,#puzzleLogScreen,#profileDictionaryScreen{padding-bottom:calc(52px + var(--dict-pill-h,33px) + env(safe-area-inset-bottom))}
 .dict-mask{position:fixed;left:0;right:0;bottom:0;height:calc(52px + var(--dict-pill-h,33px) + env(safe-area-inset-bottom));background-color:transparent;background-image:radial-gradient(rgba(3,234,255,.07) 1px,transparent 1.4px),linear-gradient(to bottom,rgba(26,29,36,0) 0,#1a1d24 28px);background-size:16px 16px,100% 100%;background-position:0 calc(-100vh + 52px + var(--dict-pill-h,33px) + env(safe-area-inset-bottom)),0 0;pointer-events:none;z-index:40}
 .dict-list-back{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));width:max-content;margin:0;z-index:41}
 /* A 10-letter word with a stored game/move (v128, item 6): tappable,
@@ -949,8 +949,13 @@ squares are the premium colours, spread out across the whole screen. */
    row is visible anywhere below the dissolve. The screen's bottom
    padding stays 186px + safe-area (65 tab + 24 gap + 69 button +
    12 gap + 16) so the last row can scroll clear of the mask's top edge. */
-.challenge-text-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(65px + env(safe-area-inset-bottom) + 24px);width:calc(100% - 20px);max-width:358px;height:69px;font-size:22px;z-index:41;background:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(180deg,rgba(50,227,30,.8) 0%,rgba(40,168,28,.8) 100%);background-size:22px 22px,22px 22px,100% 100%}
-.challenge-text-btn .sym svg{width:48px;height:48px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35));transform:translateY(3px)}
+.challenge-text-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(65px + env(safe-area-inset-bottom) + 24px);width:calc(100% - 20px);max-width:358px;height:62.1px;font-size:19.8px;z-index:41;background:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(180deg,rgba(50,227,30,.8) 0%,rgba(40,168,28,.8) 100%);background-size:22px 22px,22px 22px,100% 100%}
+.challenge-text-btn .sym svg{width:2.18em;height:2.18em;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35));transform:translateY(0.136em)}
+/* v231 item 1+4 (fix): .sym is font-size:34px (line 60), so the svg's
+   em above resolved against 34px and the icon rendered 74.1px on
+   every screen — bigger than the v230 48px. Inheriting the button's
+   font-size makes 2.18em = 2.18 x the button font (43.2px base). */
+#challengeTextBtn .sym{font-size:inherit}
 /* v190: the bubble GLYPH is centred, not just its box. The path
    spans y=3..18 in the 24-unit viewBox, so its visual centre is
    1.5 units (3px at 48px) above the box centre even though the
@@ -961,8 +966,14 @@ squares are the premium colours, spread out across the whole screen. */
 .challenge-text-btn .label-col{flex:1;text-align:left;display:flex;flex-direction:column;justify-content:center;min-width:0}
 .challenge-text-btn .label-col .label{flex:none;font-weight:700;text-shadow:0 2px 3px rgba(0,0,0,.45);white-space:nowrap}
 .challenge-text-btn .chev{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.5)}
-.ct-mask{position:fixed;left:0;right:0;bottom:calc(65px + env(safe-area-inset-bottom));height:121px;background-color:transparent;background-image:radial-gradient(rgba(3,234,255,.07) 1px,transparent 1.4px),linear-gradient(to bottom,rgba(26,29,36,0) 0,#1a1d24 28px);background-size:16px 16px,100% 100%;background-position:0 calc(-100vh + 186px + env(safe-area-inset-bottom)),0 0;pointer-events:none;z-index:40}
-#friendsScreen.ct-visible{padding-bottom:calc(186px + env(safe-area-inset-bottom))}
+/* v231 item 1+4: inner text/icon sized FROM the button height, so
+   they read the same on every screen. Font is 0.3188 x height
+   (19.8/62.1 base), the icon is 2.18em and the chevron 1.36em
+   (48/22 and 30/22 of the v230 button), so every device's height
+   rule sets its own font and the insides follow. */
+#challengeTextBtn .chev{font-size:1.36em}
+.ct-mask{position:fixed;left:0;right:0;bottom:calc(65px + env(safe-area-inset-bottom));height:114.1px;background-color:transparent;background-image:radial-gradient(rgba(3,234,255,.07) 1px,transparent 1.4px),linear-gradient(to bottom,rgba(26,29,36,0) 0,#1a1d24 28px);background-size:16px 16px,100% 100%;background-position:0 calc(-100vh + 179.1px + env(safe-area-inset-bottom)),0 0;pointer-events:none;z-index:40}
+#friendsScreen.ct-visible{padding-bottom:calc(179.1px + env(safe-area-inset-bottom))}
 .mode-bots{background:radial-gradient(rgba(255,255,255,.07) 1.5px,transparent 1.5px),linear-gradient(180deg,rgba(227,138,30,.8) 0%,rgba(197,118,28,.8) 100%);background-size:16px 16px,100% 100%;border-color:#ac661c;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #88541c}
 .mode-puzzle{background:repeating-linear-gradient(45deg,rgba(255,255,255,.06) 0 10px,transparent 10px 20px),linear-gradient(180deg,rgba(227,30,214,.8) 0%,rgba(178,28,167,.8) 100%);border-color:#971c8d;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #761c6f}
 /* Text must pop on the bright gradients: bold white title and near-white
@@ -1242,7 +1253,14 @@ body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzl
 #fieldEmailCodeInput{padding-left:8px}
 /* v151: the change-password fields and criteria bullets sit inside
    the grey box with a 16px inset, not flush against its edges. */
-#profilePasswordScreen .settings-group{padding:10px 16px}
+/* v231 item 14: settings edit screens — the text bar sits tight
+   above the Save button (10px, not the 20px group margin + 6px
+   actions margin + the 20px error slot that used to sit between
+   them), and the error renders BELOW Save. */
+#profileFieldScreen #fieldInputGroup{margin-bottom:10px}
+#profileFieldScreen #fieldSaveActions{margin-top:0}
+#profilePasswordScreen .settings-group{padding:10px 16px;margin-bottom:10px}
+#profilePasswordScreen .edit-actions{margin-top:0}
 /* v151: the in-app Privacy Policy (fetched from /privacy.html) —
    same dark card, blue headings and links as the standalone page,
    with the title in the same .auth-heading size. */
@@ -1260,16 +1278,12 @@ body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzl
 .privacy-body th{color:#03eaff}
 
 /* ---------- v153 ---------- */
-/* Privacy: the top back button is the standard back button, but
-   left-justified (not centered like the other back pills) with
-   more room below it before the policy text starts. */
-#profilePrivacyScreen #privacyBackBtn{margin:22px 0 20px}
-/* v218: Rules — the same back-button placement as Privacy. */
-#profileRulesScreen #rulesBackBtn{margin:22px 0 20px}
-/* v155: the bottom back button is left-justified too (was centered
-   by the .back-pill auto margins, like the top one was before v153). */
-#profilePrivacyScreen #privacyBottomBackBtn{margin:22px 0 0}
-#profileRulesScreen #rulesBottomBackBtn{margin:22px 0 0}
+/* v231 item 9: Privacy's top back button is gone — the screen now
+   uses the Dictionary list's fixed bottom back button (same button,
+   same fade mask), so no top-button rule remains here. */
+/* v231 item 11: Rules' top and bottom back buttons are gone too —
+   the screen now uses the Dictionary list's fixed bottom back
+   button (same button, same fade mask), like Privacy (item 9). */
 
 /* ---------- v154 ---------- */
 /* Field editor: the input row gives the text more room (12px sides
@@ -1365,8 +1379,6 @@ body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzl
 #authScreen .error, #authScreen .success{margin:0 0 12px; min-height:20px}
 #authScreen .success:empty{display:none}
 #authScreen .btn.primary{margin-top:0}
-#profilePrivacyScreen #privacyBackBtn{margin-top:0}
-#profileRulesScreen #rulesBackBtn{margin-top:0}
 /* The profile gear sat at the old 28px top + the header's 8px,
    so it moves up with the screen. */
 .gear-btn{top:calc(4px + var(--sat))}
@@ -1384,6 +1396,13 @@ body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzl
    and Jeff saw it shrink when entering a game. This calc is the game
    logo's exact width at any viewport, so the logo never moves. */
 #homeScreen .logo-img.home-logo, #botScreen .logo-img.home-logo{width:calc((min(100vw, 390px) - 20px) * 0.72)}
+/* v231 item 6: the searching logo had NO base rule, so it fell back
+   to .logo-img.home-logo (width:100%, margin-top:4px) and grew
+   bigger + lower than the home logo when Play Online was tapped
+   (iPhone 16: 358x92.6 @ y=91 vs home 266.4x68.9 @ y=63). It gets
+   the same width and margin-top as the home logo, so it never
+   moves — the Duo/iPad searching rules above still win there. */
+#searchingScreen .logo-img.home-logo{width:calc((min(100vw, 390px) - 20px) * 0.72);margin-top:-24px}
 /* v162 (2): the byoyomi status line is 14px now (was 15px) so the
    full line fits at 375px — the new text is 335.8px at 14px against
    a 355px content width; at 15px it was 359.8px and still clipped. */
@@ -1474,6 +1493,9 @@ body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzl
   #homeScreen{padding-left:10px;padding-right:10px}
   /* v199: the home/bot logos scale with the content width. */
   #homeScreen .logo-img.home-logo, #botScreen .logo-img.home-logo{width:calc(var(--cw) * 0.72)}
+  /* v231 item 6: same for the searching logo (its width only — the
+     margin-top:-24px from the base rule above carries over). */
+  #searchingScreen .logo-img.home-logo{width:calc(var(--cw) * 0.72)}
   /* v199 item 7: the game/puzzle groups are width-capped to the
      board and centered by the spacers. The rack no longer rides
      margin-top:auto here and the controls lose the 40px lift —
@@ -1678,7 +1700,7 @@ body.duo .screen{padding-bottom:calc(54px + env(safe-area-inset-bottom))}
 body.duo #homeScreen{padding-bottom:calc(54px + env(safe-area-inset-bottom))}
 body.duo .challenge-text-btn{bottom:calc(38px + env(safe-area-inset-bottom) + 24px)}
 body.duo .ct-mask{bottom:calc(38px + env(safe-area-inset-bottom))}
-body.duo #friendsScreen.ct-visible{padding-bottom:calc(159px + env(safe-area-inset-bottom))}
+body.duo #friendsScreen.ct-visible{padding-bottom:calc(152.1px + env(safe-area-inset-bottom))}
 /* A few pixels of buffer at the top on Duo only: the screens sit
    6px lower, and the gear/share buttons move down with them. */
 body.duo .screen{padding-top:calc(34px + var(--sat))}
@@ -1716,11 +1738,11 @@ body.duo-open-p .home-upgrade-pill{padding:11px 18px;font-size:14px}
    landscape stays 50px — the 48px icon is the floor, it cannot go
    shorter. --- */
 body.duo #challengeTextBtn{max-width:none}
-body.duo-closed #challengeTextBtn{height:60px}
-body.duo-open-p #challengeTextBtn{height:100px}
-body.duo-open-l #challengeTextBtn{height:50px}
+body.duo-closed #challengeTextBtn{height:54px;font-size:17.2px}
+body.duo-open-p #challengeTextBtn{height:90px}
+body.duo-open-l #challengeTextBtn{height:45px}
 @media (width:430px) and (height:932px), (width:440px) and (height:956px){
-  #challengeTextBtn{max-width:none;height:64px}
+  #challengeTextBtn{max-width:none;height:57.6px;font-size:18.36px}
 }
 /* Bot selector buttons: exact same dimensions as the home buttons
    on the same Duo mode. The bot screen's side padding drops 16px ->
@@ -1937,9 +1959,9 @@ body.duo-open-l #botScreen .bot-opt{flex:0 0 calc((100% - 28px) / 2);height:calc
    (the fixed left:50% + translateX(-50%) is the base rule).
    The mask + friends padding follow the new height (tab 39 +
    gaps 24/12 + fade 16). */
-body.duo-open-l #challengeTextBtn{width:calc(100vw / 3);height:calc(var(--hs) * 72.5);max-width:none}
-body.duo-open-l .ct-mask{height:calc(52px + var(--hs) * 72.5);background-position:0 calc(-100vh + 90px + var(--hs) * 72.5 + env(safe-area-inset-bottom))}
-body.duo-open-l #friendsScreen.ct-visible{padding-bottom:calc(91px + var(--hs) * 72.5 + env(safe-area-inset-bottom))}
+body.duo-open-l #challengeTextBtn{width:calc(100vw / 3);height:calc(var(--hs) * 65.25);max-width:none;font-size:calc(var(--hs) * 20.8)}
+body.duo-open-l .ct-mask{height:calc(52px + var(--hs) * 65.25);background-position:0 calc(-100vh + 90px + var(--hs) * 65.25 + env(safe-area-inset-bottom))}
+body.duo-open-l #friendsScreen.ct-visible{padding-bottom:calc(91px + var(--hs) * 65.25 + env(safe-area-inset-bottom))}
 /* Gear/share further from the corners (open-p v210 nudge values). */
 body.duo-open-l .gear-btn,body.duo-open-l .share-btn{top:calc(22px + var(--sat))}
 body.duo-open-l .gear-btn{right:30px}
@@ -2031,9 +2053,9 @@ body.duo-open-l{--pbw:min(var(--cw), calc((100svh - 16px - var(--sat)) / 1.82))}
      145hs -> 72.5hs, 196.6 -> 98.3px), 1/3 screen wide, centred.
      Mask + friends padding follow the new height (tab 65 + gaps
      24/12 + fade 16). */
-  #challengeTextBtn{width:calc(100vw / 3);height:calc(var(--hs) * 72.5);max-width:none}
-  .ct-mask{height:calc(52px + var(--hs) * 72.5);background-position:0 calc(-100vh + 117px + var(--hs) * 72.5 + env(safe-area-inset-bottom))}
-  #friendsScreen.ct-visible{padding-bottom:calc(117px + var(--hs) * 72.5 + env(safe-area-inset-bottom))}
+  #challengeTextBtn{width:calc(100vw / 3);height:calc(var(--hs) * 65.25);max-width:none}
+  .ct-mask{height:calc(52px + var(--hs) * 65.25);background-position:0 calc(-100vh + 117px + var(--hs) * 65.25 + env(safe-area-inset-bottom))}
+  #friendsScreen.ct-visible{padding-bottom:calc(117px + var(--hs) * 65.25 + env(safe-area-inset-bottom))}
   /* v213 item 3: the dock's base padding is asymmetric (1px top /
      23px bottom + the inset split 1/3-2/3), so the 40px button
      sat 13.8px above the visible dock centre (probe). Symmetric
@@ -2085,9 +2107,9 @@ body.duo-open-l{--pbw:min(var(--cw), calc((100svh - 16px - var(--sat)) / 1.82))}
      unchanged. The mask + bottom padding follow the new height
      (16 fade + 12 gap + button + 24 gap), so the dissolve keeps
      its geometry instead of compressing. */
-  #challengeTextBtn{height:calc(var(--hs) * 48)}
-  .ct-mask{height:calc(52px + var(--hs) * 48);background-position:0 calc(-100vh + 117px + var(--hs) * 48 + env(safe-area-inset-bottom)),0 0}
-  #friendsScreen.ct-visible{padding-bottom:calc(117px + var(--hs) * 48 + env(safe-area-inset-bottom))}
+  #challengeTextBtn{height:calc(var(--hs) * 43.2)}
+  .ct-mask{height:calc(52px + var(--hs) * 43.2);background-position:0 calc(-100vh + 117px + var(--hs) * 43.2 + env(safe-area-inset-bottom)),0 0}
+  #friendsScreen.ct-visible{padding-bottom:calc(117px + var(--hs) * 43.2 + env(safe-area-inset-bottom))}
   /* (3) Tile/corner rounding scales with the board, Duo-style:
      game chrome by --gs, puzzle chrome by --ps. The 1px log minis
      (.puzzle-log-mini .cell/.tile, 0-2-0) still win over these
@@ -2160,9 +2182,20 @@ body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzl
 body.duo .puzzle-timer-pill{margin-bottom:calc(var(--ps) * 1)}
 body.duo-open-l .puzzle-timer-pill{margin-top:calc(var(--ps) * 34)}
 body.duo-open-l .puzzle-final-row{margin-top:calc(var(--ps) * 22)}
-body.duo-open-p .puzzle-timer-pill{margin-top:calc(var(--ps) * 34 + 16px)}
-body.duo-open-p .puzzle-final-row{margin-top:calc(var(--ps) * 34)}
+body.duo-open-p .puzzle-timer-pill{margin-top:calc(var(--ps) * 20 + 16px)}
+body.duo-open-p .puzzle-final-row{margin-top:calc(var(--ps) * 20)}
 body.duo-open-p .puzzle-final-score{margin-top:0}
+/* v231 item 3: the gaps between the date and the pill/final row
+   shrink (34ps -> 20ps) and the board grows to fill the freed
+   space — the Duo --pbw divisor drops 1.9127 -> 1.856, so the
+   board goes 466.4 -> 480.6px and every ps-scaled asset grows
+   ~3% (probe model: both the pill and final states land the
+   controls ~939px, 12px above the viewport edge). The title and
+   date are PINNED at their on-device sizes (27.7/16.4px,
+   margins 20.2/2.5px) so they stay exactly as-is. */
+body.duo-open-p{--pbw:min(var(--cw), calc((100svh - 28px - var(--sat) - env(safe-area-inset-bottom)) / 1.856))}
+body.duo-open-p .puzzle-board-title{font-size:27.7px;margin-top:20.2px}
+body.duo-open-p .puzzle-board-date{font-size:16.4px;margin-top:2.5px}
 
 /* ================================================================
    Duo OPEN LANDSCAPE (951x669) — body.duo-open-l.
@@ -2186,16 +2219,21 @@ body.duo-open-l #searchingScreen .logo-img.home-logo{width:calc(var(--cw) * 0.40
 /* Dock 39 -> 47px (+20%), icons 28 -> 34px, tab button 40 -> 46px.
    Home bottom padding = dock height (47) so the dock-to-buttons
    gap equals the spacers (item 4); other screens keep the 15px
-   clearance (54 -> 62). Mask/button ride up 8px with the dock. */
-body.duo-open-l .tab-bar{height:calc(47px + env(safe-area-inset-bottom));padding:0 0 env(safe-area-inset-bottom)}
+   clearance (54 -> 62). Mask/button ride up 8px with the dock.
+   v231 item 2: padding is 0, not 0 0 env(bottom) — the v225 rule
+   re-introduced the bottom padding v213 had removed, which shrank
+   the button's centering space so the icons sat at the top of the
+   dock (probe: -10px with the 21px inset). The 46px button centres
+   in the full dock height via the base align-items:center. */
+body.duo-open-l .tab-bar{height:calc(47px + env(safe-area-inset-bottom));padding:0}
 body.duo-open-l .tab-btn{height:46px;padding:6px 18px}
 body.duo-open-l .tab-btn svg,body.duo-open-l .tab-btn img{width:34px;height:34px}
 body.duo-open-l .screen{padding-bottom:calc(62px + env(safe-area-inset-bottom))}
 body.duo-open-l #homeScreen{padding-bottom:calc(47px + env(safe-area-inset-bottom))}
 body.duo-open-l .challenge-text-btn{bottom:calc(46px + env(safe-area-inset-bottom) + 24px)}
 body.duo-open-l .ct-mask{bottom:calc(46px + env(safe-area-inset-bottom))}
-body.duo-open-l .ct-mask{background-position:0 calc(-100vh + 98px + var(--hs) * 72.5 + env(safe-area-inset-bottom))}
-body.duo-open-l #friendsScreen.ct-visible{padding-bottom:calc(99px + var(--hs) * 72.5 + env(safe-area-inset-bottom))}
+body.duo-open-l .ct-mask{background-position:0 calc(-100vh + 98px + var(--hs) * 65.25 + env(safe-area-inset-bottom))}
+body.duo-open-l #friendsScreen.ct-visible{padding-bottom:calc(99px + var(--hs) * 65.25 + env(safe-area-inset-bottom))}
 /* Gear/share sit at the pfp top (28+sat) and the 28px side gap. */
 body.duo-open-l .gear-btn,body.duo-open-l .share-btn{top:calc(28px + var(--sat))}
 body.duo-open-l .gear-btn{right:28px}
@@ -2249,11 +2287,9 @@ body.duo-open-p .share-btn{left:28px}
    (100 -> 80px), text/icon/arrow x0.8 (font 18hs -> 14.4hs,
    icon 48 -> 38px, chevron 30hs -> 24hs). Mask + friends padding
    follow (mask 52+80=132, friends 46+52+80+1=179). */
-body.duo-open-p #challengeTextBtn{height:80px;width:calc((100% - 20px) * 0.7);font-size:calc(var(--hs) * 14.4)}
-body.duo-open-p #challengeTextBtn .sym svg{width:38px;height:38px}
-body.duo-open-p #challengeTextBtn .chev{font-size:calc(var(--hs) * 24)}
-body.duo-open-p .ct-mask{height:calc(52px + 80px);background-position:0 calc(-100vh + 178px + env(safe-area-inset-bottom)),0 0}
-body.duo-open-p #friendsScreen.ct-visible{padding-bottom:calc(179px + env(safe-area-inset-bottom))}
+body.duo-open-p #challengeTextBtn{height:72px;width:calc((100% - 20px) * 0.7);font-size:22.95px}
+body.duo-open-p .ct-mask{height:calc(52px + 72px);background-position:0 calc(-100vh + 170px + env(safe-area-inset-bottom)),0 0}
+body.duo-open-p #friendsScreen.ct-visible{padding-bottom:calc(171px + env(safe-area-inset-bottom))}
 
 /* ================================================================
    iPad LANDSCAPE (1024-1400px wide, landscape, <=1100px tall) —
@@ -2301,9 +2337,9 @@ body.duo-open-p #friendsScreen.ct-visible{padding-bottom:calc(179px + env(safe-a
   /* Invite Friends 20% shorter (98.3 -> 78.6px = 58hs), same
      width (100vw/3). Mask + friends padding follow
      (mask 52+58hs, friends 52+78+58hs=130+58hs). */
-  #challengeTextBtn{height:calc(var(--hs) * 58)}
-  .ct-mask{height:calc(52px + var(--hs) * 58);background-position:0 calc(-100vh + 130px + var(--hs) * 58 + env(safe-area-inset-bottom))}
-  #friendsScreen.ct-visible{padding-bottom:calc(130px + var(--hs) * 58 + env(safe-area-inset-bottom))}
+  #challengeTextBtn{height:calc(var(--hs) * 52.2);font-size:calc(var(--hs) * 16.64)}
+  .ct-mask{height:calc(52px + var(--hs) * 52.2);background-position:0 calc(-100vh + 130px + var(--hs) * 52.2 + env(safe-area-inset-bottom))}
+  #friendsScreen.ct-visible{padding-bottom:calc(130px + var(--hs) * 52.2 + env(safe-area-inset-bottom))}
   /* Gear/share at the pfp top (28+sat) and the 28px side gap. */
   .gear-btn,.share-btn{top:calc(28px + var(--sat))}
   .gear-btn{right:28px}
@@ -2383,11 +2419,9 @@ body.duo-open-p #friendsScreen.ct-visible{padding-bottom:calc(179px + env(safe-a
      (38.9 -> 16px) so it fits, icon proportional to the text
      (48 -> 32px), chevron proportional (64.9 -> 27px). Mask +
      friends padding follow (mask 52+38.4hs, friends 130+38.4hs). */
-  #challengeTextBtn{height:calc(var(--hs) * 38.4);max-width:430px;font-size:16px}
-  #challengeTextBtn .sym svg{width:32px;height:32px}
-  #challengeTextBtn .chev{font-size:27px}
-  .ct-mask{height:calc(52px + var(--hs) * 38.4);background-position:0 calc(-100vh + 130px + var(--hs) * 38.4 + env(safe-area-inset-bottom)),0 0}
-  #friendsScreen.ct-visible{padding-bottom:calc(130px + var(--hs) * 38.4 + env(safe-area-inset-bottom))}
+  #challengeTextBtn{height:calc(var(--hs) * 34.56);max-width:430px;font-size:calc(var(--hs) * 11.02)}
+  .ct-mask{height:calc(52px + var(--hs) * 34.56);background-position:0 calc(-100vh + 130px + var(--hs) * 34.56 + env(safe-area-inset-bottom)),0 0}
+  #friendsScreen.ct-visible{padding-bottom:calc(130px + var(--hs) * 34.56 + env(safe-area-inset-bottom))}
   /* Gear/share at the pfp top (36+sat) and the 36px side gap. */
   .gear-btn,.share-btn{top:calc(36px + var(--sat))}
   .gear-btn{right:36px}

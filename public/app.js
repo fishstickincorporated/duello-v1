@@ -150,7 +150,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 230;
+const APP_VERSION = 231;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -1837,14 +1837,16 @@ function puzzleMiniBoardEl(puzzle) {
 async function openPuzzleLog() {
   puzzleLogShown = 7;
   show('puzzleLogScreen');
+  // v231 item 10b: the fixed bottom back button's height drives the
+  // fade mask + bottom padding (same as the Dictionary list).
+  const pill = $('puzzleLogBackBtn');
+  if (pill) $('puzzleLogScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
   renderPuzzleLog();
 }
 async function renderPuzzleLog() {
   const list = $('puzzleLogList'); if (!list) return;
   const all = await loadDailyPuzzles();
   list.innerHTML = '';
-  const moreBtn = $('puzzleLogMoreBtn');
-  if (moreBtn) moreBtn.classList.add('hidden');
   if (!all) { list.textContent = 'No puzzles loaded yet — check your connection and try again.'; return; }
   const today = localDateKey(new Date());
   // v198: never show a puzzle from before the user had an account —
@@ -1886,7 +1888,14 @@ async function renderPuzzleLog() {
     row.onclick = key === today ? () => openDailyPuzzle() : () => openDailyPuzzle(key);
     list.appendChild(row);
   }
-  if (moreBtn) moreBtn.classList.toggle('hidden', puzzleLogShown >= puzzleLogKeys.length);
+  // v231 item 10b: endless scroll — if the page is still short (or
+  // the user is still near the bottom) after this batch, show the
+  // next 7 at once, so the whole log is reachable with no tapping.
+  if (puzzleLogShown < puzzleLogKeys.length
+      && (window.innerHeight + window.scrollY) >= (document.documentElement.scrollHeight - 400)) {
+    puzzleLogShown += 7;
+    renderPuzzleLog();
+  }
 }
 // v191: Share opens the Messages app with the day's best
 // percentage — "I scored ___% on the Duello Daily Puzzle!" —
@@ -2056,7 +2065,12 @@ function show(id) {
   // user is still choosing a bot — makes the tap instant. Fire and
   // forget: ensureLocalWords is idempotent and the tap awaits it if
   // it is still in flight.
-  if (id === 'botScreen') { try { ensureLocalWords(); } catch {} }
+  if (id === 'botScreen') { try { ensureLocalWords(); } catch {}
+    // v231 item 13: the fixed bottom back button's height drives
+    // the fade mask + bottom padding (same as the Dictionary list).
+    const botPill = $('botBackBtn');
+    if (botPill) $('botScreen').style.setProperty('--dict-pill-h', botPill.offsetHeight + 'px');
+  }
   // v145: no textured background on the game screen — the dot grid
   // hides while the board is open and comes back everywhere else.
   // v145: hide the dot texture on the game screen. v148: same on the
@@ -3316,6 +3330,10 @@ function openPushScreen() {
   renderPushDetail();
   renderPushPrefs();
   show('profilePushScreen');
+  // v231 item 12: the fixed bottom back button's height drives the
+  // fade mask + bottom padding (same as the Dictionary list).
+  const pill = $('pushBackBtn');
+  if (pill) $('profilePushScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
 }
 // v218 (Jeff, Nov 30, 2026): per-type push preferences — the four
 // toggles on the Push Notifications screen. Defaults mirror the
@@ -3771,9 +3789,18 @@ $('dailyPuzzleBtn').onclick = () => {
 // (enablePress is defined near hapticLight, above.)
 ['playOnlineBtn', 'playFriendsBtn', 'playBotsBtn', 'dailyPuzzleBtn', 'competitiveBtn', 'fishstickBtn', 'challengeTextBtn'].forEach((id) => enablePress($(id)));
 $('puzzleLogBackBtn').onclick = () => show('homeScreen');
-// v196: Load more appends the next 7 log rows (the count resets
-// every time the log opens — see openPuzzleLog).
-$('puzzleLogMoreBtn').onclick = () => { puzzleLogShown += 7; renderPuzzleLog(); };
+// v231 item 10b: endless scroll — the window scroll listener shows
+// the next 7 log rows when the log screen is showing and the scroll
+// reaches near the bottom (the count resets every time the log
+// opens — see openPuzzleLog).
+function maybeLoadMorePuzzleLog() {
+  if ($('puzzleLogScreen').classList.contains('hidden')) return;
+  if (puzzleLogShown >= puzzleLogKeys.length) return;
+  if ((window.innerHeight + window.scrollY) < (document.documentElement.scrollHeight - 400)) return;
+  puzzleLogShown += 7;
+  renderPuzzleLog();
+}
+window.addEventListener('scroll', maybeLoadMorePuzzleLog, { passive: true });
 // v149: on Free the Pro badge is replaced by this pill, which opens
 // the Duello Pro settings page.
 $('homeUpgradePill').onclick = () => { hapticLight(); openProScreen('homeScreen'); };
@@ -4568,24 +4595,40 @@ function replayRackAt(n) {
   // Human step: the entry's own rack is the human's rack before
   // that move.
   if (entrySide === 'human') return entry.rack.slice();
-  // Bot step: the human's rack from the human's most recent move
-  // at or before this step — scan backwards for the latest human
-  // entry. Frozen across consecutive bot moves.
-  for (let i = idx - 1; i >= 0; i--) {
+  // v231 item 8 (Jeff, Dec 2, 2026): a bot step shows the human's
+  // rack AFTER the human's most recent move was replenished — that
+  // is exactly the pre-move rack of the NEXT human move, so scan
+  // FORWARD for it. A pass draws no tiles, so the rack is unchanged
+  // across a pass step and the next human entry's rack is still the
+  // right one. Bot-first games: the first human entry's rack is the
+  // initial rack, so the first bot step shows it too.
+  for (let i = idx + 1; i < rackLog.length; i++) {
     const p = rackLog[i];
     if (p && p.side === 'human' && Array.isArray(p.rack) && p.rack.length === 6) return p.rack.slice();
   }
-  // No human move yet (bot moved first): the first human entry's
-  // rack is the human's initial rack (pre-first-move).
-  for (let i = 0; i < rackLog.length; i++) {
+  // Final bot step (no next human move — the game ended on the
+  // opponent's move): the human's final stored rack after their
+  // last move, when the game record has one (the local record
+  // carries humanRack via offlineRecord, and the server game view
+  // returns it too). Validated: 1-6 slots, letters or nulls only,
+  // at least one letter.
+  const finalRack = game.humanRack;
+  if (Array.isArray(finalRack) && finalRack.length >= 1 && finalRack.length <= 6
+      && finalRack.some((t) => typeof t === 'string' && /^[A-Z]$/.test(t))
+      && finalRack.every((t) => t === null || (typeof t === 'string' && /^[A-Z]$/.test(t)))) return finalRack.slice();
+  // Fallback (no final rack on the record): the v227 behaviour —
+  // the pre-move rack of the human's most recent move.
+  for (let i = idx - 1; i >= 0; i--) {
     const p = rackLog[i];
     if (p && p.side === 'human' && Array.isArray(p.rack) && p.rack.length === 6) return p.rack.slice();
   }
   return null;
 }
 // v215: the review deck — the HUMAN's rack at this step, display
-// only (no drag, no tap). v227 Phase 4: bot steps show the human's
-// deck frozen at the human's last move, never the bot's. No rack
+// only (no drag, no tap). v231 item 8: a bot step shows the rack
+// AFTER the human's last move was replenished (the next human
+// move's pre-move rack), and the final bot step shows the human's
+// final stored rack — never the frozen pre-move rack. No rack
 // data: six empty dark tiles, the same blank slots the live rack
 // shows for placed tiles, so the space and layout never shift.
 function renderReviewRack(rack) {
@@ -5960,7 +6003,17 @@ function ensureLocalWords() {
     // Capacitor the words come from the bundled words.txt, never the
     // network, so offline play works on first launch. On the web the
     // dictionary is still fetched (and cached by the service worker).
-    const url = (typeof window !== 'undefined' && window.Capacitor) ? 'words.txt' : API_BASE + '/api/words';
+    // v231 (Jeff, Dec 2, 2026): the word list is versioned like the
+    // manifest/chunks (?v=APP_VERSION) — on TestFlight 167 (v230)
+    // the Dictionary search still said "No words start with CUNT"
+    // after a force-quit because the unversioned words.txt kept
+    // serving the pre-v230 list from the WKWebView HTTP cache
+    // (delete + reinstall fixed it on build 171). The bundled
+    // words.txt is still the source on iOS — only the cache key
+    // changes, so offline play is unaffected. On the web the
+    // versioned URL is a fresh service-worker cache key too
+    // (sw.js keys by full URL, query string included).
+    const url = (typeof window !== 'undefined' && window.Capacitor) ? 'words.txt?v=' + APP_VERSION : API_BASE + '/api/words?v=' + APP_VERSION;
     localWordsPromise = fetch(url).then(r => { if (!r.ok) throw new Error('words'); return r.text(); }).then(txt => {
       const set = new Set();
       for (const line of txt.split('\n')) { const w = line.trim().toUpperCase(); if (w) set.add(w); }
@@ -8878,7 +8931,7 @@ function renderStatsList() {
   const lines = [
     ['Average game score', st.avgGameScore], ['Highest game score', st.highestGameScore],
     ['Average word score', fmt1(st.avgWordScore)], ['Highest word score', st.highestWord ? `${st.highestWord} (${st.highestWordScore} pts)` : '—'],
-    ['Average puzzle score', fmt1(st.avgPuzzleScore)],
+    ['Average puzzle score', fmt1(st.avgPuzzleScore) + '%'],
     ['50+ point words', st.wordsOver50], ['100+ point words', st.wordsOver100],
     ['Lifetime bingos', st.bingos],
     longestLine,
@@ -9142,15 +9195,6 @@ function warmHistoryScope(scope) {
 // from cache with no network wait. Load more still pages from the
 // cached state (hasMore/offset) as before.
 function warmHistoryScopes() { ['aggregate', 'vsHumans', 'vsBots'].forEach(warmHistoryScope); }
-// The Load more button lives below the list, above Back.
-// It shows only while the active filter still has games on the
-// server; once the last page lands it hides itself.
-function renderHistoryMore() {
-  const btn = $('pastGamesMoreBtn');
-  if (!btn) return;
-  const st = historyScopeState();
-  btn.classList.toggle('hidden', !(st && st.hasMore && st.games && st.games.length > 0));
-}
 // One row per finished game (v125): the opponent's profile pic and
 // username, the score, and the date. The W/L badge is gone. The
 // username is always white (v128); the SCORE is Duello blue when
@@ -9264,15 +9308,13 @@ function renderPastGamesList(games) {
     note.className = 'past-games-note';
     note.textContent = 'No finished games yet.';
     list.appendChild(note);
-    renderHistoryMore();
-    return;
+      return;
   }
   merged.forEach((r) => list.appendChild(r.el));
   // v182: warm the full payloads for the first 10 rows (the same
   // prefetch as the v175 record words) — a tap on one opens its
   // review from the cache instead of awaiting a fetch.
   (games || []).slice(0, 10).forEach((g) => { if (g && g.id) prefetchStatWordGame(g.id); });
-  renderHistoryMore();
 }
 // Switch the history filter (v128, item 4): the active tab is
 // highlighted like the stats tabs, and the list shows that scope's
@@ -9298,7 +9340,6 @@ function setHistoryScope(scope) {
   }
   const list = $('pastGamesList');
   list.innerHTML = '<div class="past-games-note">Loading…</div>';
-  renderHistoryMore();
   if (isOffline()) { list.innerHTML = '<div class="past-games-note">Game History needs a connection.</div>'; return; }
   fetchHistoryPage(scope, 0).then(({ games, hasMore }) => {
     historyState[scope] = { games, hasMore };
@@ -9307,16 +9348,34 @@ function setHistoryScope(scope) {
     if (historyScope === scope) list.innerHTML = '<div class="past-games-note">Could not load game history.</div>';
   });
 }
+// v231 item 10a: endless scroll — no Load More button. The next 25
+// load when the user scrolls near the bottom (window scroll — the
+// document scrolls, no .screen has overflow). The in-flight flag
+// replaces the old button's disabled state: one fetch at a time,
+// and a failure just retries on the next scroll. After every batch
+// the fill check below loads again while the page is still short,
+// so the whole history is reachable with no tapping.
+let historyLoadingMore = false;
+function historyNearBottom() {
+  return (window.innerHeight + window.scrollY) >= (document.documentElement.scrollHeight - 400);
+}
+function maybeLoadMoreHistory() {
+  if ($('pastGamesScreen').classList.contains('hidden')) return;
+  const st = historyScopeState();
+  if (!st || !st.hasMore || !st.games) return;
+  if (historyLoadingMore) return;
+  if (!historyNearBottom()) return;
+  loadMoreHistory();
+}
 // Load more (v128, item 5): append the next 25 games for the active
-// filter. The button disables while the fetch is in flight and
-// stays up on a failure so the user can retry.
+// filter.
 async function loadMoreHistory() {
   const st = historyScopeState();
   if (!st || !st.hasMore || !st.games) return;
   if (isOffline()) return;
+  if (historyLoadingMore) return;
+  historyLoadingMore = true;
   const scope = historyScope;
-  const btn = $('pastGamesMoreBtn');
-  if (btn) btn.disabled = true;
   try {
     const { games, hasMore } = await fetchHistoryPage(scope, st.games.length);
     if (historyScope !== scope) return;
@@ -9324,13 +9383,20 @@ async function loadMoreHistory() {
     st.hasMore = hasMore;
     renderPastGamesList(st.games);
   } catch (e) {
-    // Keep the button so the user can retry.
+    // The next scroll retries.
   } finally {
-    if (btn) btn.disabled = false;
+    historyLoadingMore = false;
   }
+  // Fill check: the page is still short (or the user is still near
+  // the bottom) — load the next batch at once.
+  if (st.hasMore) maybeLoadMoreHistory();
 }
 async function openPastGames() {
   show('pastGamesScreen');
+  // v231 item 10a: the fixed bottom back button's height drives the
+  // fade mask + bottom padding (same as the Dictionary list).
+  const pill = $('pastGamesBackBtn');
+  if (pill) $('pastGamesScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
   openFailNoteShown = false;
   // Warm the other filters too (v133): Vs Humans / Vs Bots are
   // already cached by the time their tab is tapped.
@@ -9349,7 +9415,6 @@ async function openPastGames() {
     return;
   }
   list.innerHTML = '<div class="past-games-note">Loading…</div>';
-  renderHistoryMore();
   if (isOffline()) { list.innerHTML = '<div class="past-games-note">Game History needs a connection.</div>'; return; }
   try {
     const { games, hasMore } = await fetchHistoryPage(historyScope, 0);
@@ -9464,7 +9529,10 @@ function enterReviewScreen() {
 $('pastGamesBtn').onclick = openPastGames;
 $('pastGamesBackBtn').onclick = () => show('profileScreen');
 document.querySelectorAll('.history-tab').forEach(x => { x.onclick = () => setHistoryScope(x.dataset.scope); });
-$('pastGamesMoreBtn').onclick = loadMoreHistory;
+// v231 item 10a: endless scroll — the window scroll listener loads
+// the next 25 when the history screen is showing and the scroll
+// reaches near the bottom (maybeLoadMoreHistory guards the rest).
+window.addEventListener('scroll', maybeLoadMoreHistory, { passive: true });
 document.querySelectorAll('.stats-tab').forEach(b => b.onclick = () => { statsScope = b.dataset.scope; document.querySelectorAll('.stats-tab').forEach(x => x.classList.toggle('active', x === b)); renderStatsList(); });
 document.querySelectorAll('.chart-toggle').forEach(b => b.onclick = () => { chartRange = b.dataset.range; document.querySelectorAll('.chart-toggle').forEach(x => x.classList.toggle('active', x === b)); drawEloChart(); });
 $('gearBtn').onclick = async () => {
@@ -9564,6 +9632,10 @@ $('pushPrefMarketing').onclick = () => setPushPref('marketing', !$('pushPrefMark
 // its <main> is fetched once and injected here.
 async function openPrivacyScreen() {
   show('profilePrivacyScreen');
+  // v231 item 9: the fixed bottom back button's height drives the
+  // fade mask + bottom padding (same as the Dictionary list).
+  const pill = $('privacyBackBtn');
+  if (pill) $('profilePrivacyScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
   const box = $('privacyContent');
   if (!box || box.dataset.loaded) return;
   try {
@@ -9572,11 +9644,6 @@ async function openPrivacyScreen() {
     const html = await r.text();
     const m = html.match(/<main>([\s\S]*?)<\/main>/);
     box.innerHTML = m ? m[1] : html;
-    // v153: the policy's bottom link is a standard back button now
-    // (it lives in the injected <main>, so it is wired here, after
-    // the injection). It goes back to Settings, like the top one.
-    const bb = box.querySelector('#privacyBottomBackBtn');
-    if (bb) bb.onclick = () => show('profileEditScreen');
     box.dataset.loaded = '1';
   } catch { box.innerHTML = '<p>Could not load the Privacy Policy. Check your connection and try again.</p>'; }
 }
@@ -9588,6 +9655,10 @@ $('privacyBackBtn').onclick = () => show('profileEditScreen');
 // and both back buttons go to Settings.
 async function openRulesScreen() {
   show('profileRulesScreen');
+  // v231 item 11: the fixed bottom back button's height drives the
+  // fade mask + bottom padding (same as the Dictionary list).
+  const pill = $('rulesBackBtn');
+  if (pill) $('profileRulesScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
   const box = $('rulesContent');
   if (!box || box.dataset.loaded) return;
   try {
@@ -9596,10 +9667,6 @@ async function openRulesScreen() {
     const html = await r.text();
     const m = html.match(/<main>([\s\S]*?)<\/main>/);
     box.innerHTML = m ? m[1] : html;
-    // The rules' bottom back button lives in the injected <main>,
-    // so it is wired here, after the injection — like the policy's.
-    const bb = box.querySelector('#rulesBottomBackBtn');
-    if (bb) bb.onclick = () => show('profileEditScreen');
     box.dataset.loaded = '1';
   } catch { box.innerHTML = '<p>Could not load the Rules. Check your connection and try again.</p>'; }
 }
@@ -9761,6 +9828,10 @@ async function runDictSearch() {
 }
 async function openDictionaryScreen() {
   show('profileDictionaryScreen');
+  // v231 item 10c: the fixed bottom back button's height drives the
+  // fade mask + bottom padding (same as the Dictionary list).
+  const pill = $('dictBackBtn');
+  if (pill) $('profileDictionaryScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
   // Warm the word list + definitions so the first keystroke and the
   // first word tap are instant (both are cached after this).
   ensureDictWords();
@@ -9871,6 +9942,10 @@ function openFieldEditor(kind) {
   pendingEmailChange = '';
   showFieldEmailStep();
   show('profileFieldScreen');
+  // v231 item 13: the fixed bottom back button's height drives the
+  // fade mask + bottom padding (same as the Dictionary list).
+  const pill = $('fieldBackBtn');
+  if (pill) $('profileFieldScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
   input.focus();
   // v156: the v154 fix only reset the scroll at open and +60ms —
   // both fire before the keyboard appears (~300ms), so iOS
@@ -9988,6 +10063,10 @@ function openPhotoScreen() {
   $('editPhotoChooseBtn').textContent = u.photoData ? 'Choose photo' : 'Add photo';
   $('photoError').textContent = '';
   show('profilePhotoScreen');
+  // v231 item 13: the fixed bottom back button's height drives the
+  // fade mask + bottom padding (same as the Dictionary list).
+  const photoPill = $('editPhotoBackBtn');
+  if (photoPill) $('profilePhotoScreen').style.setProperty('--dict-pill-h', photoPill.offsetHeight + 'px');
 }
 $('editPhotoChooseBtn').onclick = () => $('editPhotoInput').click();
 $('editPhotoRemoveBtn').onclick = async () => {
@@ -10009,6 +10088,10 @@ function openPasswordScreen() {
   $('editPasswordError').textContent = ''; $('editPasswordDone').textContent = '';
   renderPwReqs('editPwReqs', '');
   show('profilePasswordScreen');
+  // v231 item 13: the fixed bottom back button's height drives the
+  // fade mask + bottom padding (same as the Dictionary list).
+  const pwPill = $('editPasswordBackBtn');
+  if (pwPill) $('profilePasswordScreen').style.setProperty('--dict-pill-h', pwPill.offsetHeight + 'px');
   $('editCurrentPassword').focus();
 }
 // v147: Duello Pro is a real account flag. Tapping an option applies
@@ -10029,7 +10112,12 @@ function renderProScreen() {
 // defaults to Settings, so a future opener that forgets to pass
 // one still lands somewhere sensible.
 let proScreenReturnTo = 'profileEditScreen';
-function openProScreen(from) { proScreenReturnTo = (from === 'homeScreen') ? 'homeScreen' : 'profileEditScreen'; renderProScreen(); show('profileProScreen'); }
+function openProScreen(from) { proScreenReturnTo = (from === 'homeScreen') ? 'homeScreen' : 'profileEditScreen'; renderProScreen(); show('profileProScreen');
+  // v231 item 13: the fixed bottom back button's height drives the
+  // fade mask + bottom padding (same as the Dictionary list).
+  const proPill = $('proBackBtn');
+  if (proPill) $('profileProScreen').style.setProperty('--dict-pill-h', proPill.offsetHeight + 'px');
+}
 async function setPro(on) {
   if (!me || !!me.pro === on) { renderProScreen(); return; }
   $('proError').textContent = '';

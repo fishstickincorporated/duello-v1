@@ -259,6 +259,11 @@ name or a big score never reflows the board. Names never wrap. */
 .tile.gold{background:linear-gradient(180deg,#ffe9a8 0%,#ffd166 50%,#e0a92e 100%)}
 .tile svg,.drag-ghost svg{width:100%;height:100%;display:block;pointer-events:none}
 .tile.pending{outline:1px solid #ffd166}
+/* v233: a pre-placed tile (placed on the opponent's turn) is greyed
+   exactly like the rack is on the opponent's turn (.rack.greyed,
+   opacity .35) until the turn flips to the human, when the
+   .preplaced class comes off and it reads as an ordinary tile. */
+.tile.pending.preplaced{opacity:.35}
 /* Board tiles must cover their whole cell even if a premium label is ever
 present again; a flex-shared cell previously squeezed them to half width. */
 .cell .tile{position:absolute;inset:0;width:auto;height:auto}

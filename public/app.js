@@ -51,6 +51,15 @@ let selectedRack = null, armed = {}, currentBot = 'competitive';
 // leave a drag alive with pointer capture held, so every later tap went to
 // the captured tile instead of the button underneath — the frozen screen
 // in Jeff's screenshot, and the "tap elsewhere, then Play works" pattern.
+// v233: game drags are document-level (see enableRackDrag /
+// enablePlacedDrag) — no pointer capture, so a renderGame rebuild
+// cannot strand or kill the gesture. gameDragPointerDown is the
+// HELD discriminator for game drags (the capture check below covers
+// the puzzle drags, which still use capture): true from pointerdown
+// until the drag's cleanup runs. liveRackDragIdx is the rack slot of
+// a live rack drag, so a renderGame rebuild during the drag can
+// re-hide that tile (the ghost is the tile while it is held).
+let gameDragPointerDown = false, liveRackDragIdx = null;
 let activeDragCleanup = null, dragRegisteredAt = 0, dragCaptureEl = null, dragCaptureId = null;
 function registerDragCleanup(fn, el, pointerId) { if (activeDragCleanup && activeDragCleanup !== fn) { try { activeDragCleanup(); } catch {} } activeDragCleanup = fn; dragRegisteredAt = Date.now(); dragCaptureEl = el || null; dragCaptureId = (pointerId == null ? null : pointerId); }
 function clearDragCleanup(fn) { if (activeDragCleanup === fn) { activeDragCleanup = null; dragRegisteredAt = 0; dragCaptureEl = null; dragCaptureId = null; } }
@@ -61,7 +70,10 @@ function cleanupStuckDrag() { if (activeDragCleanup) { const fn = activeDragClea
 // itself was lost — so capture is the discriminator between a HELD
 // drag (never clean up) and a STRANDED one (clean up after 3s).
 // No capture support / never captured: false, i.e. the old rule.
+// v233: game drags hold no capture (document-level), so the
+// gameDragPointerDown flag is their HELD discriminator instead.
 function dragPointerHeld() {
+  if (gameDragPointerDown) return true;
   try { return !!(dragCaptureEl && dragCaptureId !== null && typeof dragCaptureEl.hasPointerCapture === 'function' && dragCaptureEl.hasPointerCapture(dragCaptureId)); } catch { return false; }
 }
 // v212 (item 9): a drag whose pointerup never arrives (pointer capture
@@ -150,7 +162,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 232;
+const APP_VERSION = 233;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -5071,14 +5083,18 @@ function renderGame() {
   }
   // v148: live play never shows the review's blue "played" line.
   const statusEl = $('status'); if (statusEl) { statusEl.classList.remove('review-played'); statusEl.classList.remove('no-moves'); }
-  // Never rebuild the board/rack while a drag is live: re-creating the
-  // captured tile mid-drag destroys it and can strand pointer capture,
-  // which is how a drag froze the whole screen. The next render after the
-  // drag ends will show any bot move that arrived in the meantime.
-  // v203: a FINISHED game is the exception — the end must render even
-  // mid-drag (see endLocalGame): cancel the drag, then render the end.
+  // v233: the board/rack CAN rebuild while a game drag is live.
+  // Game drags are document-level (no pointer capture — see
+  // enableRackDrag / enablePlacedDrag), so re-creating the captured
+  // tile mid-drag no longer strands the gesture: the drag state
+  // lives in the closure and the document listeners, and the ghost
+  // is a separate element. The old early return is what left Jeff's
+  // display frozen on the pre-move board when the opponent moved
+  // mid-drag (local bot path: renderGame bailed, the tick still
+  // flipped the clock, the move never showed). A FINISHED game is
+  // still the exception — the end must render even mid-drag (see
+  // endLocalGame): cancel the drag, then render the end.
   if (game.status !== 'active') cleanupStuckDrag();
-  if (activeDragCleanup) return;
   // Out of time: any tiles placed but not yet played go straight
   // back to the rack, instead of sitting on the board unplayable
   // while the opponent plays on. Placements are client-only until
@@ -5198,7 +5214,12 @@ function renderGame() {
     // its letter) was squeezed to about half width on DL/DW/TL/TW squares.
     cell.textContent = letter ? '' : (prem || '');
     if (letter) {
-      const t = document.createElement('div'); t.className = 'tile' + (pend ? ' pending' : '');
+      // v233: a pre-placed tile (placed on the opponent's turn) is
+      // greyed like the rack is on the opponent's turn (opacity .35
+      // via .tile.pending.preplaced) until the turn flips to the
+      // human, when it becomes an ordinary pending tile.
+      const isPre = !!pend && game.status === 'active' && game.clocks.turn !== 'human';
+      const t = document.createElement('div'); t.className = 'tile' + (pend ? ' pending' : '') + (isPre ? ' preplaced' : '');
       t.innerHTML = tileSVG(letter);
       if (pend) enablePlacedDrag(t, pend);
       else t.addEventListener('pointerdown', () => {
@@ -5236,6 +5257,11 @@ function renderGame() {
     const t = document.createElement('div'); t.className = 'tile'; t.dataset.idx = idx;
     t.innerHTML = tileSVG(letter);
     if (selectedRack === idx) t.style.outline = '2px solid #ffd166';
+    // v233: a render mid-rack-drag rebuilds the rack, so the dragged
+    // tile's new element must be hidden again (the ghost is the tile
+    // while it is held) — otherwise the tile shows both in the rack
+    // and under the finger.
+    if (liveRackDragIdx === idx) t.style.opacity = '0';
     if (!optimisticPlay) enableRackDrag(t, idx);
     rackEl.appendChild(t);
   });
@@ -5243,9 +5269,11 @@ function renderGame() {
   const finished = game.status === 'finished';
   // Recall only when a tile is actually placed; Pass only on your turn.
   // Both are greyed (disabled) otherwise, instead of tappable-but-dead.
+  // v233: Recall also works on the opponent's turn, to clear
+  // pre-placed tiles (tap-recall and drag-to-rack work there too).
   const yourTurn = game.status === 'active' && game.clocks.turn === 'human' && !playInFlight;
   const outOfTime = humanOutOfTime();
-  $('recallBtn').disabled = countdownActive || !(yourTurn && pending.length > 0);
+  $('recallBtn').disabled = countdownActive || !(pending.length > 0 && (yourTurn || isPreplacing()));
   // No passing in a one-sided stretch: when the opponent's clock is
   // at 0, the human plays on alone and cannot pass. Disabled also
   // drops the blue highlight (see .controls button:disabled), so the
@@ -5472,6 +5500,27 @@ let countdownInterval = null, countdownActive = false;
 let countdownTargetMs = 0, countdownPaused = false, countdownPausedRemainingMs = 0;
 let clockHoldUntil = 0;
 function canPlaceTiles() { return !!game && game.status === 'active' && game.clocks.turn === 'human' && !playInFlight && !countdownActive && !isOnlineGameDropped(); }
+// v233: pre-placement — placing tiles on the board while the opponent
+// thinks, to check whether they form real words. Pre-placed tiles are
+// local-only (never synced, never a move) and greyed until the turn
+// flips to the human, when they become ordinary placements. The Play
+// button stays off on the opponent's turn (doPlay guards the turn),
+// and updateStatus validates them the same way it validates a real
+// placement. canPlaceOrPrePlace is the gate for the drag / tap /
+// recall paths that must work on either turn.
+function isPreplacing() { return !!game && game.status === 'active' && game.clocks.turn === 'bot' && !playInFlight && !countdownActive && !isOnlineGameDropped(); }
+function canPlaceOrPrePlace() { return canPlaceTiles() || isPreplacing(); }
+// v233: when the opponent's move lands, any pre-placed tile on a cell
+// the opponent just occupied returns to the rack; every other
+// pre-placed tile stays on the board. A pending tile only ever sits
+// on a cell that was empty in the committed board, so a committed
+// letter there can only be the opponent's move.
+function resolvePreplacedConflicts() {
+  if (!pending.length || !game) return;
+  const before = pending.length;
+  pending = pending.filter(p => !game.board[p.row] || !game.board[p.row][p.col]);
+  if (pending.length !== before) selectedRack = null;
+}
 async function handleTimeoutFetch() {
   if (game && game.offline) return; // offline games have no server to fetch
   if (!game || game.status !== 'active' || timeoutFetching || playInFlight) return;
@@ -5486,14 +5535,17 @@ async function handleTimeoutFetch() {
     // check catches it when the play has already finished.
     if (playInFlight) return;
     if (mySeq <= gameAppliedSeq) return;
-    const prevTurn = game ? game.clocks.turn : null;
-    game = next; gameAppliedSeq = mySeq; gameFetchAt = Date.now(); pending = []; selectedRack = null; timeoutFlipUnconfirmed = false;
+    game = next; gameAppliedSeq = mySeq; gameFetchAt = Date.now();
+    // v233: a timeout fetch must not wipe pre-placed tiles either —
+    // only a tile the opponent just occupied returns to the rack.
+    // (If the human clock is at 0, renderGame's out-of-time branch
+    // still recalls them, as before.) A turn change no longer cancels
+    // a live drag (document-level drags survive the render).
+    resolvePreplacedConflicts();
+    timeoutFlipUnconfirmed = false;
     // v204: a successful fetch means the connection is back — clear
     // the dropped state BEFORE renderGame, so updateStatus shows the
     // resumed state instead of "Connection lost."
-    // v212 (item 9): a turn change must always render, even mid-drag
-    // (same freeze as pollBotTurn).
-    if (next.clocks.turn !== prevTurn || next.status !== 'active') cleanupStuckDrag();
     clearDroppedOnlineGame(); renderGame();
     if (game.status === 'active' && game.clocks.turn === 'bot') { botTurnTapTime = 0; beginBotTurn(); }
   } catch {} finally { timeoutFetching = false; }
@@ -5508,6 +5560,8 @@ function tickClocks() {
   // v217 item 9: ONLY when the pointer is actually gone — a HELD
   // drag keeps capture (dragPointerHeld), and the old 3s rule fired
   // while the user was still holding, snapping the tile back.
+  // v233: game drags hold no capture (document-level), so
+  // dragPointerHeld also reads the gameDragPointerDown flag.
   if (activeDragCleanup && dragRegisteredAt && Date.now() - dragRegisteredAt > 3000 && !dragPointerHeld()) {
     cleanupStuckDrag();
     if (game) renderGame();
@@ -5845,19 +5899,21 @@ function openGameStream() {
     // This state is newer than any fetch sent: invalidate every
     // in-flight GET so a stale poll response can never overwrite it.
     gameAppliedSeq = gameFetchSeq;
-    const prevTurn = game.clocks.turn;
     game = state; gameFetchAt = Date.now();
-    // v212 (item 9): a turn change must always render, even mid-drag
-    // (same freeze as pollBotTurn).
-    if (state.clocks.turn !== prevTurn || state.status !== 'active') cleanupStuckDrag();
+    // v233: a turn change no longer cancels a live drag (game drags
+    // are document-level, so the gesture survives the render — see
+    // pollBotTurn). A finished game still cancels it (renderGame's
+    // status check does that).
     // v194: the server voided this game while it was open — send
     // the player home with a reason instead of leaving a dead board.
     if (state.status === 'void') { exitVoidGame(state); return; }
-    // Placed tiles only go back when the game is over or it is no longer
-    // my turn (a timeout flip, a pass). A move by the opponent flips the
-    // turn TO me, and my own play's echo leaves the turn with them — in
-    // neither case is anything placed to lose.
-    if (state.status !== 'active' || state.clocks.turn !== 'human') { pending = []; selectedRack = null; }
+    // v233: placed tiles only go back when the game is over. A move by
+    // the opponent flips the turn TO me, and my own play's echo leaves
+    // the turn with them — in neither case is anything placed to lose,
+    // and pre-placed tiles survive the opponent's move (only a tile
+    // the opponent just occupied returns to the rack).
+    if (state.status !== 'active') { pending = []; selectedRack = null; }
+    else resolvePreplacedConflicts();
     renderGame();
   });
   // No onerror handling: EventSource reconnects on its own, and the
@@ -5888,19 +5944,21 @@ async function pollBotTurn() {
     if (playInFlight) return;
     if (mySeq <= gameAppliedSeq) return;
     const botMoved = (next.lastBot ? JSON.stringify(next.lastBot) : '') !== prevBot || (next.scores && next.scores.bot !== prevBotScore);
-    game = next; gameAppliedSeq = mySeq; gameFetchAt = Date.now(); pending = []; selectedRack = null;
+    game = next; gameAppliedSeq = mySeq; gameFetchAt = Date.now();
+    // v233: the opponent's move must NOT wipe pre-placed tiles — only a
+    // tile the opponent just occupied returns to the rack (see
+    // resolvePreplacedConflicts). And it must NOT cancel a live drag:
+    // game drags are document-level now, so the gesture survives the
+    // render and the move shows while the user keeps holding the tile.
+    // (The v212 cleanupStuckDrag here is what made the user "drop"
+    // the tile they were holding; the render itself is drag-safe now.)
+    resolvePreplacedConflicts();
     // v204: a successful fetch means the connection is back — the
     // game resumes from the server's state (which may have ended
     // it while it was dropped).
     clearDroppedOnlineGame();
     // v194: the server voided this game while it was open.
     if (next.status === 'void') { exitVoidGame(next); return; }
-    // v212 (item 9): a turn change must ALWAYS render, even mid-drag.
-    // The drag freeze is what left Jeff's display on George after
-    // George had already moved (live turn 'human', frozen render
-    // still showing 'bot', tick draining Jeff's clock). A stale drag
-    // is worth less than a true turn.
-    if (next.clocks.turn !== 'bot' || next.status !== 'active') cleanupStuckDrag();
     // v154: start the runoff BEFORE the render — renderGame's tick
     // would otherwise snap the bot clock straight to the stepped
     // value, and the animation would then jump it back up to
@@ -5950,14 +6008,21 @@ function botWatchdog() {
 // doPlay each used to write their own copy, and every render overwrote
 // the named one with the generic one. Named opponents (a persona's or
 // real player's first name, Fishstick, Doppelgänger) keep their name.
+// v233: one source for the opponent's display name, so the waiting
+// line and the pre-placement "Valid move, waiting for ___." line can
+// never disagree about who the opponent is.
+function opponentName() {
+  if (!game) return 'your opponent';
+  if (game.botType === 'fishstick') return 'Fishstick';
+  if (game.botType === 'competitive') return 'Doppelgänger';
+  if (game.botType === 'persona' && game.persona) return game.persona.firstName;
+  if (game.botType === 'human' && game.opponent) return game.opponent.firstName;
+  return 'your opponent';
+}
 function waitingStatus() {
   if (!game) return 'Waiting for your opponent.';
   if (game.clocks.human <= 0) return 'Times up. Opponent has 12 seconds per move.';
-  if (game.botType === 'fishstick') return 'Waiting for Fishstick.';
-  if (game.botType === 'competitive') return 'Waiting for Doppelgänger.';
-  if (game.botType === 'persona' && game.persona) return `Waiting for ${game.persona.firstName}.`;
-  if (game.botType === 'human' && game.opponent) return `Waiting for ${game.opponent.firstName}.`;
-  return 'Waiting for your opponent.';
+  return `Waiting for ${opponentName()}.`;
 }
 function beginBotTurn() {
   if (!game || game.status !== 'active' || game.clocks.turn !== 'bot') return;
@@ -6910,6 +6975,10 @@ async function runLocalBotTurnInner() {
   const move = game.botType === 'fishstick' ? moves[0] : localEngine.pickCompetitiveMove(moves, game.botElo, game.board); // v224: board feeds the branching tie-break (Fishstick still takes moves[0])
   offlinePlays.push({ side: 'bot', rack: offlineBotRack.slice(), placements: move.placements.map((p) => ({ row: p.row, col: p.col, letter: p.letter })) });
   applyLocalMove('bot', move, bestScore);
+  // v233: the bot's move must not wipe pre-placed tiles — only a tile
+  // the bot just occupied returns to the rack. (This is the local
+  // equivalent of the poll/stream conflict resolution.)
+  resolvePreplacedConflicts();
   resetByoyomi('bot'); // v157: a move by the countdown player refreshes the 12s.
   // v161: in shot-clock mode Fishstick drains exactly 12s off the
   // clock per move instead of the normal 20s step. v182: Doppelgänger
@@ -7522,6 +7591,27 @@ function invalidWordsStatus(w) {
   const list = w.length === 1 ? w[0] : w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1];
   return w.length === 1 ? `${list} is not a word.` : `${list} are not words.`;
 }
+// v233: apply a validation verdict to the status line, point bubble
+// and Play button. On the human turn a valid placement reads "Play?"
+// and enables Play; on the opponent's turn (pre-placement) a valid
+// placement reads "Valid move, waiting for ___." and Play stays off —
+// the tiles are only being checked, not played. Invalid words and
+// other errors read exactly the same on either turn, and the point
+// bubble shows the same score either way.
+function applyValidationVerdict(v) {
+  const oppTurn = game && game.clocks.turn !== 'human';
+  if (v.valid) {
+    if (oppTurn) { $('status').textContent = `Valid move, waiting for ${opponentName()}.`; setPlayState('off'); }
+    else { $('status').textContent = 'Play?'; setPlayState('valid'); }
+    showBubble(v.score, v.mainCells);
+  } else if (v.invalidWords && v.invalidWords.length) {
+    $('status').textContent = invalidWordsStatus(v.invalidWords);
+    setPlayState(oppTurn ? 'off' : 'invalid'); hideBubble();
+  } else {
+    $('status').textContent = v.error ? v.error.charAt(0).toUpperCase() + v.error.slice(1) + (v.error.endsWith('.') ? '' : '.') : 'Invalid play.';
+    setPlayState(oppTurn ? 'off' : 'invalid'); hideBubble();
+  }
+}
 async function updateStatus() {
   if (!game) return;
   // v204: a dropped online game shows the connection state, not a
@@ -7535,19 +7625,23 @@ async function updateStatus() {
     st.classList.toggle('no-moves', game.reason === 'No possible moves');
     return;
   }
-  if (game.clocks.turn !== 'human') { $('status').textContent = waitingStatus(); setPlayState('off'); return; }
-  if (!pending.length) { $('status').textContent = game.isFirst ? 'First word must fit inside the glowing 6×6.' : 'Your move.'; setPlayState('off'); lastValidate = null; lastValidatePlacements = null; return; }
+  // v233: on the opponent's turn, no pre-placed tiles still reads
+  // "Waiting for ___."; with tiles placed, the placement is validated
+  // exactly like a real one (same texts, same point bubble).
+  if (game.clocks.turn !== 'human' && !pending.length) { $('status').textContent = waitingStatus(); setPlayState('off'); return; }
+  if (game.clocks.turn === 'human' && !pending.length) { $('status').textContent = game.isFirst ? 'First word must fit inside the glowing 6×6.' : 'Your move.'; setPlayState('off'); lastValidate = null; lastValidatePlacements = null; return; }
   if (localWords) {
     const v = localValidate(game.board, pending, game.isFirst, localWords, game.premiums || {});
     const snapshot = JSON.stringify(pending.map(p => [p.row, p.col, p.letter]));
     lastValidate = v; lastValidatePlacements = snapshot;
-    if (v.valid) { $('status').textContent = 'Play?'; setPlayState('valid'); showBubble(v.score, v.mainCells); }
-    else if (v.invalidWords && v.invalidWords.length) { $('status').textContent = invalidWordsStatus(v.invalidWords); setPlayState('invalid'); hideBubble(); }
-    else { $('status').textContent = v.error ? v.error.charAt(0).toUpperCase() + v.error.slice(1) + (v.error.endsWith('.') ? '' : '.') : 'Invalid play.'; setPlayState('invalid'); hideBubble(); }
+    applyValidationVerdict(v);
     return;
   }
   ensureLocalWords();
-  setPlayState('validating');
+  // v233: Play never enables on the opponent's turn, even while a
+  // pre-placement validation is in flight (doPlay guards the turn
+  // too, but the button must read as off, not tappable).
+  setPlayState(game.clocks.turn === 'human' ? 'validating' : 'off');
   try {
     // Seq guard, not just a snapshot check: validations can complete out
     // of order, and the old code let a stale verdict overwrite the latest
@@ -7562,11 +7656,7 @@ async function updateStatus() {
     if (validateInFlight === myPromise) validateInFlight = null;
     lastValidate = v; lastValidatePlacements = snapshot;
     if (JSON.stringify(pending.map(p => [p.row, p.col, p.letter])) !== snapshot) return;
-    if (v.valid) { $('status').textContent = 'Play?'; setPlayState('valid'); showBubble(v.score, v.mainCells); }
-    else if (v.invalidWords && v.invalidWords.length) {
-      $('status').textContent = invalidWordsStatus(v.invalidWords);
-      setPlayState('invalid'); hideBubble();
-    } else { $('status').textContent = v.error ? v.error.charAt(0).toUpperCase() + v.error.slice(1) + (v.error.endsWith('.') ? '' : '.') : 'Invalid play.'; setPlayState('invalid'); hideBubble(); }
+    applyValidationVerdict(v);
   } catch {
     // A failed check used to leave a stale status ("Your move." / "Play?")
     // with Play greyed, so an invalid word never got named until the user
@@ -7575,17 +7665,19 @@ async function updateStatus() {
     // names the words (see doPlay catch). Offline games never reach the
     // server path — doLocalPlay validates authoritatively instead.
     if (game && game.offline) { $('status').textContent = 'Offline play needs the dictionary — connect once to download it.'; return; }
-    setPlayState('invalid');
+    setPlayState(game.clocks.turn === 'human' ? 'invalid' : 'off');
     const retrySnapshot = JSON.stringify(pending.map(p => [p.row, p.col, p.letter]));
     setTimeout(async () => {
-      if (!game || game.status !== 'active' || game.clocks.turn !== 'human') return;
+      // v233: the retry is gated on a placement still existing, not on
+      // the turn — a pre-placement that becomes a real placement when
+      // the turn flips must still get its verdict.
+      if (!game || game.status !== 'active' || !pending.length) return;
       if (JSON.stringify(pending.map(p => [p.row, p.col, p.letter])) !== retrySnapshot) return;
       try {
         const v2 = await api(`/api/games/${game.id}/validate`, { method: 'POST', body: JSON.stringify({ placements: pending.map(p => ({ row: p.row, col: p.col, letter: p.letter })) }) });
         if (JSON.stringify(pending.map(p => [p.row, p.col, p.letter])) !== retrySnapshot) return;
         lastValidate = v2; lastValidatePlacements = retrySnapshot;
-        if (v2.valid) { $('status').textContent = 'Play?'; setPlayState('valid'); showBubble(v2.score, v2.mainCells); }
-        else if (v2.invalidWords && v2.invalidWords.length) { $('status').textContent = invalidWordsStatus(v2.invalidWords); setPlayState('invalid'); hideBubble(); }
+        applyValidationVerdict(v2);
       } catch {}
     }, 500);
   }
@@ -7629,7 +7721,10 @@ function showBubble(score, mainCells) {
 }
 function hideBubble() { document.querySelectorAll('.play-bubble').forEach(e => { if (e.parentElement) e.parentElement.style.zIndex = ''; e.remove(); }); }
 function placeTile(r, c) {
-  if (!canPlaceTiles()) return;
+  // v233: placement works on the opponent's turn too (pre-placement) —
+  // canPlaceOrPrePlace covers both turns. A tile placed on the
+  // opponent's turn is local-only and greyed until the turn flips.
+  if (!canPlaceOrPrePlace()) return;
   if (game.board[r][c]) return;
   if (pending.some(p => p.row === r && p.col === c)) return;
   const letter = game.humanRack[selectedRack];
@@ -7637,12 +7732,13 @@ function placeTile(r, c) {
   selectedRack = null; renderGame();
 }
 function recallTile(pend) {
-  // No recall while a play is in flight or it is not the human turn:
-  // after tapping Play, pending tiles stay on the board until the
-  // server reply lands, and tapping one in that window used to
-  // briefly recall it (visually) before the reply put it back.
+  // No recall while a play is in flight: after tapping Play, pending
+  // tiles stay on the board until the server reply lands, and tapping
+  // one in that window used to briefly recall it (visually) before the
+  // reply put it back. v233: recall works on the opponent's turn too,
+  // for pre-placed tiles — canPlaceOrPrePlace covers both turns.
   if (playInFlight) return;
-  if (!game || game.status !== 'active' || game.clocks.turn !== 'human') return;
+  if (!canPlaceOrPrePlace()) return;
   pending = pending.filter(p => p !== pend); renderGame();
 }
 $('recallBtn').onclick = () => { if (playInFlight) return; cleanupStuckDrag(); pending = []; selectedRack = null; renderGame(); };
@@ -8497,24 +8593,36 @@ function applyRackShift(dragIdx, hoverIdx) {
   });
 }
 function enableRackDrag(el, idx) {
-  let dragging = false, moved = false, startX = 0, startY = 0, drop = null, captureId = null;
+  // v233: document-level drag — the pointermove / pointerup listeners
+  // live on document, NOT on the tile, and there is no pointer
+  // capture. A renderGame rebuild (e.g. the opponent's move landing
+  // mid-drag) re-creates the tile element, which used to destroy the
+  // captured tile, strand capture, and either freeze the screen or
+  // cancel the drag outright. Now the gesture state lives in this
+  // closure and the document listeners, so the drag survives any
+  // rebuild: the user keeps holding the tile and the opponent's move
+  // shows on the board underneath. The ghost is a separate element,
+  // so it survives too. Multi-touch: only the pointer that started
+  // the drag drives it (pointerId filter).
+  let dragging = false, moved = false, startX = 0, startY = 0, drop = null, pointerId = null;
+  const liveTileEl = () => document.querySelector('#rack .tile[data-idx="' + idx + '"]');
   const cleanup = () => {
     if (!dragging && el.style.opacity === '' && $('dragGhost').classList.contains('hidden')) { /* idempotent */ }
-    dragging = false; el.style.opacity = ''; $('dragGhost').classList.add('hidden'); clearDropHighlights(); clearRackShift();
-    if (captureId !== null) { try { el.releasePointerCapture(captureId); } catch {} captureId = null; }
+    dragging = false;
+    el.style.opacity = '';
+    const cur = liveTileEl(); if (cur) cur.style.opacity = '';
+    $('dragGhost').classList.add('hidden'); clearDropHighlights(); clearRackShift();
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onCancel);
+    if (liveRackDragIdx === idx) liveRackDragIdx = null;
+    gameDragPointerDown = false; pointerId = null;
     clearDragCleanup(cleanup);
   };
-  el.addEventListener('pointerdown', e => {
-    cleanupStuckDrag();
-    dragging = true; moved = false; startX = e.clientX; startY = e.clientY; drop = null; captureId = e.pointerId;
-    hapticLight(); // pickup buzz
-    registerDragCleanup(cleanup, el, e.pointerId);
-    try { el.setPointerCapture(e.pointerId); } catch {}
-  });
-  el.addEventListener('pointermove', e => {
-    if (!dragging) return;
-    // Pointer is no longer down but no pointerup arrived (capture lost,
-    // gesture interrupted): clean up now instead of leaving a ghost.
+  const onMove = e => {
+    if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
+    // Pointer is no longer down but no pointerup arrived (gesture
+    // interrupted): clean up now instead of leaving a ghost.
     if (e.buttons === 0) { cleanup(); return; }
     if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) moved = true;
     if (!moved) return;
@@ -8523,8 +8631,11 @@ function enableRackDrag(el, idx) {
     // the ghost is up, so it looks like you are dragging that same
     // tile (not a copy of one still sitting in the deck). The slot
     // keeps its layout (opacity only), so the rack does not shift.
-    // cleanup() restores the opacity on release/cancel.
+    // cleanup() restores the opacity on release/cancel. The live
+    // element is re-queried (not the captured `el`) so a renderGame
+    // rebuild mid-drag re-hides the tile's new element too.
     el.style.opacity = '0';
+    const cur = liveTileEl(); if (cur) cur.style.opacity = '0';
     showGhost(game.humanRack[idx], e.clientX, e.clientY);
     clearDropHighlights();
     const hit = dropCellForPointer(e.clientX, e.clientY);
@@ -8543,14 +8654,16 @@ function enableRackDrag(el, idx) {
       drop = { kind: 'rack', hoverIdx: Math.max(0, Math.min(5, Math.floor(rel * 6))) };
       applyRackShift(idx, drop.hoverIdx);
     } else { drop = null; clearRackShift(); }
-  });
-  el.addEventListener('pointerup', async e => {
-    if (!dragging) return;
+  };
+  const onUp = async e => {
+    if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
     const myDrop = drop, wasMoved = moved;
     cleanup();
     if (wasMoved) hapticLight(); // release buzz (a real drag ended)
     if (!wasMoved) {
-      if (!canPlaceTiles()) return;
+      // v233: tap-to-select works on the opponent's turn too, so a
+      // tile can be click-to-placed as a pre-placement.
+      if (!canPlaceOrPrePlace()) return;
       // Tap (not a drag): click-to-place selection. No re-render here — the
       // old code re-rendered on pointerup and killed the following click.
       selectedRack = (selectedRack === idx ? null : idx);
@@ -8558,7 +8671,7 @@ function enableRackDrag(el, idx) {
       return;
     }
     if (myDrop && myDrop.kind === 'board') {
-      if (!canPlaceTiles()) return;
+      if (!canPlaceOrPrePlace()) return;
       selectedRack = idx;
       placeTile(myDrop.row, myDrop.col);
       return;
@@ -8590,29 +8703,38 @@ function enableRackDrag(el, idx) {
     }
     // Dropped elsewhere: cancel, keep the tile where it was. No render
     // needed — the shift was only a transform, clearing it restores order.
+  };
+  const onCancel = () => cleanup();
+  el.addEventListener('pointerdown', e => {
+    cleanupStuckDrag();
+    dragging = true; moved = false; startX = e.clientX; startY = e.clientY; drop = null; pointerId = e.pointerId;
+    hapticLight(); // pickup buzz
+    registerDragCleanup(cleanup, el, e.pointerId);
+    gameDragPointerDown = true; liveRackDragIdx = idx;
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onCancel);
   });
-  el.addEventListener('pointercancel', () => cleanup());
-  el.addEventListener('lostpointercapture', () => cleanup());
 }
 // Drag a tile that is already placed on the board to a new cell.
 // Tap (no movement) recalls it, exactly as before; a drag moves it.
 function enablePlacedDrag(el, pend) {
-  let dragging = false, moved = false, startX = 0, startY = 0, drop = null, captureId = null, rackSlotEl = null;
+  // v233: document-level drag, same as enableRackDrag — no pointer
+  // capture, so a renderGame rebuild (opponent's move landing
+  // mid-drag) cannot kill the gesture. The tile being dragged stays
+  // visible on the board while the ghost moves (same as before).
+  let dragging = false, moved = false, startX = 0, startY = 0, drop = null, pointerId = null, rackSlotEl = null;
   const clearRackSlot = () => { if (rackSlotEl) { rackSlotEl.style.outline = ''; rackSlotEl = null; } };
   const cleanup = () => {
     dragging = false; $('dragGhost').classList.add('hidden'); clearDropHighlights(); clearRackSlot(); clearRackShift();
-    if (captureId !== null) { try { el.releasePointerCapture(captureId); } catch {} captureId = null; }
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onCancel);
+    gameDragPointerDown = false; pointerId = null;
     clearDragCleanup(cleanup);
   };
-  el.addEventListener('pointerdown', e => {
-    cleanupStuckDrag();
-    dragging = true; moved = false; startX = e.clientX; startY = e.clientY; drop = null; captureId = e.pointerId;
-    hapticLight(); // pickup buzz
-    registerDragCleanup(cleanup, el, e.pointerId);
-    try { el.setPointerCapture(e.pointerId); } catch {}
-  });
-  el.addEventListener('pointermove', e => {
-    if (!dragging) return;
+  const onMove = e => {
+    if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
     if (e.buttons === 0) { cleanup(); return; }
     if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) moved = true;
     if (!moved) return;
@@ -8652,16 +8774,22 @@ function enablePlacedDrag(el, pend) {
       drop = { row: target.row, col: target.col };
       document.querySelectorAll('#board .cell')[target.row * 10 + target.col].classList.add('drop-target');
     } else drop = null;
-  });
-  el.addEventListener('pointerup', () => {
-    if (!dragging) return;
+  };
+  const onUp = e => {
+    if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
     const myDrop = drop, wasMoved = moved;
     cleanup();
     if (wasMoved) hapticLight(); // release buzz (a real drag ended)
     if (playInFlight) return;
     if (!wasMoved) { recallTile(pend); return; }
+    // v233: the opponent may have played on this tile's cell while it
+    // was being dragged — the conflict resolution already returned it
+    // to the rack, so the drop is a no-op (the tile is home already).
+    if (!pending.includes(pend)) return;
     if (myDrop && myDrop.kind === 'rack') {
-      if (!game || game.status !== 'active' || game.clocks.turn !== 'human') return;
+      // v233: a pre-placed tile can be dragged back to the rack on the
+      // opponent's turn too — canPlaceOrPrePlace covers both turns.
+      if (!canPlaceOrPrePlace()) return;
       const orig = pend.rackIndex, target = myDrop.slot;
       if (target === orig) { recallTile(pend); return; }
       if (myDrop.mode === 'open') {
@@ -8694,10 +8822,19 @@ function enablePlacedDrag(el, pend) {
       syncRackOrder(rack);
       return;
     }
-    if (myDrop) { if (!canPlaceTiles()) return; pend.row = myDrop.row; pend.col = myDrop.col; renderGame(); }
+    if (myDrop) { if (!canPlaceOrPrePlace()) return; pend.row = myDrop.row; pend.col = myDrop.col; renderGame(); }
+  };
+  const onCancel = () => cleanup();
+  el.addEventListener('pointerdown', e => {
+    cleanupStuckDrag();
+    dragging = true; moved = false; startX = e.clientX; startY = e.clientY; drop = null; pointerId = e.pointerId;
+    hapticLight(); // pickup buzz
+    registerDragCleanup(cleanup, el, e.pointerId);
+    gameDragPointerDown = true;
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onCancel);
   });
-  el.addEventListener('pointercancel', () => cleanup());
-  el.addEventListener('lostpointercapture', () => cleanup());
 }
 
 

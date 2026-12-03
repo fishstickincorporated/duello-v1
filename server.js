@@ -875,12 +875,16 @@ async function profileStatsFor(userId) {
   // v227: Average puzzle score — most recent 100 solved puzzles
   // only. Same SELECT shape as the puzzle-history endpoint, so the
   // harness FakePool serves it; solved_at is the first-solve time.
-  // Rows with no scored word (best_score null) are excluded.
+  // Rows with no scored word (best_score null) are excluded, and so
+  // are rows with best_score 0 — a 0 means the puzzle was opened
+  // but never played, and unplayed puzzles do not count toward the
+  // average (Jeff, Dec 2, 2026). Any placed word scores above 0,
+  // so a 0 can only mean "not played".
   // Puzzles have no bot/human scope, so all three scopes carry the
   // same value.
   let avgPuzzleScore = 0;
   const solves = (await q('SELECT date, placements, solved_at, best_score FROM daily_puzzle_solves WHERE user_id=$1 ORDER BY date', [userId])).rows || [];
-  const scored = solves.filter((s) => s && typeof s.best_score === 'number').sort((a, b) => {
+  const scored = solves.filter((s) => s && typeof s.best_score === 'number' && s.best_score > 0).sort((a, b) => {
     const ta = a.solved_at ? new Date(a.solved_at).getTime() : 0;
     const tb = b.solved_at ? new Date(b.solved_at).getTime() : 0;
     return (tb - ta) || String(b.date || '').localeCompare(String(a.date || ''));

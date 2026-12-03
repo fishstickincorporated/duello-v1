@@ -150,7 +150,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 231;
+const APP_VERSION = 232;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2058,7 +2058,11 @@ function show(id) {
   // v142: puzzleBoardScreen is a full screen like gameScreen — it hides
   // the tab bar (it has its own Exit button) and is not a menu screen.
   ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'authScreen', 'gameScreen', 'searchingScreen', 'puzzleBoardScreen', 'puzzleLogScreen', 'profileFieldScreen', 'profilePhotoScreen', 'profilePasswordScreen', 'profileProScreen', 'profilePrivacyScreen', 'profileRulesScreen', 'profileDictionaryScreen', 'profileDictionaryListScreen', 'profilePushScreen'].forEach(s => { const el = $(s); if (el) el.classList.toggle('hidden', s !== id); });
-  const isMenu = ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'puzzleLogScreen'].includes(id);
+  // v232: botScreen, pastGamesScreen and puzzleLogScreen hide the
+  // tab-bar dock like the Dictionary screens — each has its own
+  // fixed bottom Back pill + fade as the way back, and the pill
+  // used to sit on top of the dock.
+  const isMenu = ['homeScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen'].includes(id);
   // Warm the offline engine when the bot screen opens (v107): the
   // dictionary + solver index build used to run on the first bot tap,
   // so the game took a few seconds to open. Warming here — while the
@@ -9720,11 +9724,9 @@ function dictDefText(word) {
 function dictSearchRow(word) {
   // Search results: the same row as the 2/3-letter lists — word left
   // in the fixed column, definition left-justified on one line.
-  // Tapping one still opens its definition in the centered box
-  // (showWordDefinition).
-  const row = dictListRow(word);
-  row.onclick = () => showWordDefinition(word);
-  return row;
+  // Tapping one does nothing — the definition is already visible
+  // in the row (Jeff, Dec 2, 2026).
+  return dictListRow(word);
 }
 function dictListRow(word) {
   // List rows: word left, definition right in smaller muted text.
@@ -9744,11 +9746,18 @@ function dictListRow(word) {
 function dictMeasureRowHeight() {
   // One uniform row height for the whole list, sized so even the
   // longest definition fits with a little room: measure every row
-  // at its natural height (the --dict-row-h var is still unset, so
-  // rows are height:auto), take the tallest, add a small buffer.
+  // at its natural height, take the tallest, add a small buffer.
+  // Clear any stale --dict-row-h from a previous list first, or the
+  // rows measure the OLD height, not their own (the 3-letter list
+  // read 52px after the 2-letter list's 44px floor but 62px fresh).
+  // Floor is the single-line row (19px natural + 8 buffer = 27, so
+  // 28): after the v232 density pass the 2-letter defs fit one line
+  // and the 3-letter defs fit two.
+  const el = document.getElementById('dictListRows');
+  el.style.removeProperty('--dict-row-h');
   let h = 0;
   document.querySelectorAll('#dictListRows .dict-row').forEach(r => { h = Math.max(h, r.offsetHeight); });
-  return Math.max(44, h + 8);
+  return Math.max(28, h + 8);
 }
 async function openDictList(len) {
   const words = await ensureDictWords();
@@ -9946,7 +9955,8 @@ function openFieldEditor(kind) {
   // fade mask + bottom padding (same as the Dictionary list).
   const pill = $('fieldBackBtn');
   if (pill) $('profileFieldScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
-  input.focus();
+  // v232 (Jeff): no auto-focus on open — the keyboard stays down
+  // until the user taps the field.
   // v156: the v154 fix only reset the scroll at open and +60ms —
   // both fire before the keyboard appears (~300ms), so iOS
   // re-scrolled after the fix. Now the cursor goes to the start
@@ -10092,7 +10102,8 @@ function openPasswordScreen() {
   // fade mask + bottom padding (same as the Dictionary list).
   const pwPill = $('editPasswordBackBtn');
   if (pwPill) $('profilePasswordScreen').style.setProperty('--dict-pill-h', pwPill.offsetHeight + 'px');
-  $('editCurrentPassword').focus();
+  // v232 (Jeff): no auto-focus on open — the keyboard stays down
+  // until the user taps a field.
 }
 // v147: Duello Pro is a real account flag. Tapping an option applies
 // it at once (Apple-style selection list) — no Save button. A failed

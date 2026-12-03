@@ -602,15 +602,20 @@ same 52px column, right-aligned, on every row including your own
    40 under the button's 41; top 28px gradient transparent ->
    solid #1a1d24 with the dot grid painted OVER it so the texture
    never fades; solid below). The tab bar is hidden on Dictionary
-   screens, so the button sits 24px above the viewport bottom and
-   the mask runs to the viewport bottom: mask height = 28 (fade) +
-   24 (gap below the button) + the pill height (measured in JS into
-   --dict-pill-h, fallback 33px) + safe-area. The section's bottom
+   screens, so the button sits centred on the dock's icon row
+   (v232: bottom = 43px + 2/3 safe-area — the icon-row centre is
+   43px + 2/3 safe-area above the viewport bottom: 1px border +
+   1px + safe-area/3 top padding + 20px half the 40px tab button,
+   inside a 65px + safe-area dock — and translateY(50%) centres
+   the pill on that line whatever its height) and the mask runs to
+   the viewport bottom: mask height = 28 (fade) + the pill's top
+   half + 43 (icon-row centre) + 2/3 safe-area, so the fade still
+   completes exactly at the button's top edge. The section's bottom
    padding matches the mask height so the last row scrolls clear of
    the mask's top edge. */
-#profileDictionaryListScreen,#profilePrivacyScreen,#profileRulesScreen,#profilePushScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#botScreen,#pastGamesScreen,#puzzleLogScreen,#profileDictionaryScreen{padding-bottom:calc(52px + var(--dict-pill-h,33px) + env(safe-area-inset-bottom))}
-.dict-mask{position:fixed;left:0;right:0;bottom:0;height:calc(52px + var(--dict-pill-h,33px) + env(safe-area-inset-bottom));background-color:transparent;background-image:radial-gradient(rgba(3,234,255,.07) 1px,transparent 1.4px),linear-gradient(to bottom,rgba(26,29,36,0) 0,#1a1d24 28px);background-size:16px 16px,100% 100%;background-position:0 calc(-100vh + 52px + var(--dict-pill-h,33px) + env(safe-area-inset-bottom)),0 0;pointer-events:none;z-index:40}
-.dict-list-back{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));width:max-content;margin:0;z-index:41}
+#profileDictionaryListScreen,#profilePrivacyScreen,#profileRulesScreen,#profilePushScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#botScreen,#pastGamesScreen,#puzzleLogScreen,#profileDictionaryScreen{padding-bottom:calc(71px + env(safe-area-inset-bottom) * 2 / 3 + var(--dict-pill-h,33px) / 2)}
+.dict-mask{position:fixed;left:0;right:0;bottom:0;height:calc(71px + env(safe-area-inset-bottom) * 2 / 3 + var(--dict-pill-h,33px) / 2);background-color:transparent;background-image:radial-gradient(rgba(3,234,255,.07) 1px,transparent 1.4px),linear-gradient(to bottom,rgba(26,29,36,0) 0,#1a1d24 28px);background-size:16px 16px,100% 100%;background-position:0 calc(-100vh + 71px + env(safe-area-inset-bottom) * 2 / 3 + var(--dict-pill-h,33px) / 2),0 0;pointer-events:none;z-index:40}
+.dict-list-back{position:fixed;left:50%;transform:translateX(-50%) translateY(50%);bottom:calc(43px + env(safe-area-inset-bottom) * 2 / 3);width:max-content;margin:0;z-index:41}
 /* A 10-letter word with a stored game/move (v128, item 6): tappable,
    normal text colour (v170, Jeff: not blue), opens that game's board at that move. */
 .ten-letter-word-clickable{cursor:pointer}
@@ -1336,10 +1341,11 @@ body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzl
    screen is excluded (centred content). The first
    element's own top spacing is zeroed so it does not push the top
    pixel back down. */
-#friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen,#authScreen{padding-top:calc(4px + var(--sat))}
+#friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen,#profileDictionaryScreen,#profileDictionaryListScreen,#profilePushScreen,#authScreen{padding-top:calc(4px + var(--sat))}
 #friendsScreen .search-wrap{margin-top:0}
 #profileScreen .profile-top{padding-top:0}
-#profileEditScreen .auth-heading,#profileFieldScreen .auth-heading,#profilePhotoScreen .auth-heading,#profilePasswordScreen .auth-heading,#profileProScreen .auth-heading,#authScreen .auth-heading{margin-top:0}
+#profileEditScreen .auth-heading,#profileFieldScreen .auth-heading,#profilePhotoScreen .auth-heading,#profilePasswordScreen .auth-heading,#profileProScreen .auth-heading,#profileDictionaryScreen .auth-heading,#profileDictionaryListScreen .auth-heading,#profilePushScreen .auth-heading,#authScreen .auth-heading{margin-top:0}
+#profilePrivacyScreen .privacy-body h1,#profileRulesScreen .privacy-body h1{margin-top:0}
 /* v188 (auth): the auth content block is VERTICALLY CENTRED on the
    screen (was top-anchored with a huge empty area below) — the
    screen is a full-viewport flex column, justify-content:center.
@@ -1704,7 +1710,7 @@ body.duo #friendsScreen.ct-visible{padding-bottom:calc(152.1px + env(safe-area-i
 /* A few pixels of buffer at the top on Duo only: the screens sit
    6px lower, and the gear/share buttons move down with them. */
 body.duo .screen{padding-top:calc(34px + var(--sat))}
-body.duo #friendsScreen,body.duo #profileScreen,body.duo #pastGamesScreen,body.duo #puzzleLogScreen,body.duo #profileEditScreen,body.duo #profileFieldScreen,body.duo #profilePhotoScreen,body.duo #profilePasswordScreen,body.duo #profileProScreen,body.duo #profilePrivacyScreen,body.duo #profileRulesScreen,body.duo #authScreen{padding-top:calc(10px + var(--sat))}
+body.duo #friendsScreen,body.duo #profileScreen,body.duo #pastGamesScreen,body.duo #puzzleLogScreen,body.duo #profileEditScreen,body.duo #profileFieldScreen,body.duo #profilePhotoScreen,body.duo #profilePasswordScreen,body.duo #profileProScreen,body.duo #profilePrivacyScreen,body.duo #profileRulesScreen,body.duo #profileDictionaryScreen,body.duo #profileDictionaryListScreen,body.duo #profilePushScreen,body.duo #authScreen{padding-top:calc(10px + var(--sat))}
 body.duo .gear-btn,body.duo .share-btn{top:calc(10px + var(--sat))}
 
 /* ================================================================
@@ -2209,9 +2215,9 @@ body.duo-open-l{--hs:1px}
    top on every non-game screen. The logo's -24px margin goes away
    (screen top padding is the gap now). */
 body.duo-open-l #homeScreen,body.duo-open-l #botScreen{padding-left:28px;padding-right:28px}
-body.duo-open-l #friendsScreen,body.duo-open-l #profileScreen,body.duo-open-l #pastGamesScreen,body.duo-open-l #puzzleLogScreen,body.duo-open-l #profileEditScreen,body.duo-open-l #profileFieldScreen,body.duo-open-l #profilePhotoScreen,body.duo-open-l #profilePasswordScreen,body.duo-open-l #profileProScreen,body.duo-open-l #profilePrivacyScreen,body.duo-open-l #profileRulesScreen{padding-left:28px;padding-right:28px}
+body.duo-open-l #friendsScreen,body.duo-open-l #profileScreen,body.duo-open-l #pastGamesScreen,body.duo-open-l #puzzleLogScreen,body.duo-open-l #profileEditScreen,body.duo-open-l #profileFieldScreen,body.duo-open-l #profilePhotoScreen,body.duo-open-l #profilePasswordScreen,body.duo-open-l #profileProScreen,body.duo-open-l #profilePrivacyScreen,body.duo-open-l #profileRulesScreen,body.duo-open-l #profileDictionaryScreen,body.duo-open-l #profileDictionaryListScreen,body.duo-open-l #profilePushScreen{padding-left:28px;padding-right:28px}
 body.duo-open-l .screen{padding-top:calc(28px + var(--sat))}
-body.duo-open-l #friendsScreen,body.duo-open-l #profileScreen,body.duo-open-l #pastGamesScreen,body.duo-open-l #puzzleLogScreen,body.duo-open-l #profileEditScreen,body.duo-open-l #profileFieldScreen,body.duo-open-l #profilePhotoScreen,body.duo-open-l #profilePasswordScreen,body.duo-open-l #profileProScreen,body.duo-open-l #profilePrivacyScreen,body.duo-open-l #profileRulesScreen{padding-top:calc(28px + var(--sat))}
+body.duo-open-l #friendsScreen,body.duo-open-l #profileScreen,body.duo-open-l #pastGamesScreen,body.duo-open-l #puzzleLogScreen,body.duo-open-l #profileEditScreen,body.duo-open-l #profileFieldScreen,body.duo-open-l #profilePhotoScreen,body.duo-open-l #profilePasswordScreen,body.duo-open-l #profileProScreen,body.duo-open-l #profilePrivacyScreen,body.duo-open-l #profileRulesScreen,body.duo-open-l #profileDictionaryScreen,body.duo-open-l #profileDictionaryListScreen,body.duo-open-l #profilePushScreen{padding-top:calc(28px + var(--sat))}
 body.duo-open-l #homeScreen .logo-img.home-logo,body.duo-open-l #botScreen .logo-img.home-logo{margin-top:0}
 /* Search logo = home logo (0.40*cw, top 28+sat) so it does not
    move when Play Online is tapped. */
@@ -2248,9 +2254,9 @@ body.duo-open-l .share-btn{left:28px}
    ~0.895x. Fit: 28 top + 120.9 logo + 70.2 header + 561.2 buttons
    + 47 bottom pad = 827.3 of 951, spacers ~41.2px (was 23.3). */
 body.duo-open-p #homeScreen,body.duo-open-p #botScreen{padding-left:28px;padding-right:28px}
-body.duo-open-p #friendsScreen,body.duo-open-p #profileScreen,body.duo-open-p #pastGamesScreen,body.duo-open-p #puzzleLogScreen,body.duo-open-p #profileEditScreen,body.duo-open-p #profileFieldScreen,body.duo-open-p #profilePhotoScreen,body.duo-open-p #profilePasswordScreen,body.duo-open-p #profileProScreen,body.duo-open-p #profilePrivacyScreen,body.duo-open-p #profileRulesScreen{padding-left:28px;padding-right:28px}
+body.duo-open-p #friendsScreen,body.duo-open-p #profileScreen,body.duo-open-p #pastGamesScreen,body.duo-open-p #puzzleLogScreen,body.duo-open-p #profileEditScreen,body.duo-open-p #profileFieldScreen,body.duo-open-p #profilePhotoScreen,body.duo-open-p #profilePasswordScreen,body.duo-open-p #profileProScreen,body.duo-open-p #profilePrivacyScreen,body.duo-open-p #profileRulesScreen,body.duo-open-p #profileDictionaryScreen,body.duo-open-p #profileDictionaryListScreen,body.duo-open-p #profilePushScreen{padding-left:28px;padding-right:28px}
 body.duo-open-p .screen{padding-top:calc(28px + var(--sat))}
-body.duo-open-p #friendsScreen,body.duo-open-p #profileScreen,body.duo-open-p #pastGamesScreen,body.duo-open-p #puzzleLogScreen,body.duo-open-p #profileEditScreen,body.duo-open-p #profileFieldScreen,body.duo-open-p #profilePhotoScreen,body.duo-open-p #profilePasswordScreen,body.duo-open-p #profileProScreen,body.duo-open-p #profilePrivacyScreen,body.duo-open-p #profileRulesScreen{padding-top:calc(28px + var(--sat))}
+body.duo-open-p #friendsScreen,body.duo-open-p #profileScreen,body.duo-open-p #pastGamesScreen,body.duo-open-p #puzzleLogScreen,body.duo-open-p #profileEditScreen,body.duo-open-p #profileFieldScreen,body.duo-open-p #profilePhotoScreen,body.duo-open-p #profilePasswordScreen,body.duo-open-p #profileProScreen,body.duo-open-p #profilePrivacyScreen,body.duo-open-p #profileRulesScreen,body.duo-open-p #profileDictionaryScreen,body.duo-open-p #profileDictionaryListScreen,body.duo-open-p #profilePushScreen{padding-top:calc(28px + var(--sat))}
 body.duo-open-p #homeScreen .logo-img.home-logo,body.duo-open-p #botScreen .logo-img.home-logo{margin-top:0}
 /* Search logo = home logo (0.72*cw, top 28+sat). */
 body.duo-open-p #searchingScreen .logo-img.home-logo{width:calc(var(--cw) * 0.72);margin-top:0}
@@ -2302,8 +2308,8 @@ body.duo-open-p #friendsScreen.ct-visible{padding-bottom:calc(171px + env(safe-a
   #botScreen .bot-opt{border-radius:24px}
   /* Standard 28px gap: sides + top. Logo margin -24 -> 0. */
   #homeScreen,#botScreen{padding-left:28px;padding-right:28px}
-  #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen{padding-left:28px;padding-right:28px}
-  #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen{padding-top:calc(28px + var(--sat))}
+  #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen,#profileDictionaryScreen,#profileDictionaryListScreen,#profilePushScreen{padding-left:28px;padding-right:28px}
+  #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen,#profileDictionaryScreen,#profileDictionaryListScreen,#profilePushScreen{padding-top:calc(28px + var(--sat))}
   #homeScreen .logo-img.home-logo,#botScreen .logo-img.home-logo{margin-top:0}
   /* Search logo = home logo (0.40*cw, top 28+sat). */
   #searchingScreen .logo-img.home-logo{width:calc(var(--cw) * 0.40);margin-top:0}
@@ -2375,8 +2381,8 @@ body.duo-open-p #friendsScreen.ct-visible{padding-bottom:calc(171px + env(safe-a
      (576 -> 480px, a little smaller than the 491px game logo)
      with margin-top 8px so its top is 36+sat (52+8=60). */
   #homeScreen,#botScreen{padding-left:36px;padding-right:36px}
-  #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen{padding-left:36px;padding-right:36px}
-  #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen{padding-top:calc(36px + var(--sat))}
+  #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen,#profileDictionaryScreen,#profileDictionaryListScreen,#profilePushScreen{padding-left:36px;padding-right:36px}
+  #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen,#profileDictionaryScreen,#profileDictionaryListScreen,#profilePushScreen{padding-top:calc(36px + var(--sat))}
   #homeScreen .logo-img.home-logo,#botScreen .logo-img.home-logo{width:calc(var(--cw) * 0.60);margin-top:8px}
   /* Search logo = home logo (0.60*cw, top 36+sat). */
   #searchingScreen .logo-img.home-logo{width:calc(var(--cw) * 0.60);margin-top:8px}

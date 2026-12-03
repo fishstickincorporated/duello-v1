@@ -766,11 +766,11 @@
       }
       // Single-tile plays are special: the old code always read them
       // horizontally, so a lone tile that only formed a vertical word was
-      // rejected as "Word too short" even though it was a real play. Read both
+      // rejected as "Must be at least 2 letters" even though it was a real play. Read both
       // directions; a single tile may form one or two words, both must be real.
       if (placements.length === 1 && !isFirst) {
         const both = [wordAt(trial, placements[0].row, placements[0].col, 'H'), wordAt(trial, placements[0].row, placements[0].col, 'V')].filter(w => w.word.length >= 2);
-        if (!both.length) return { valid: false, error: 'Word too short.' };
+        if (!both.length) return { valid: false, error: 'Must be at least 2 letters.' };
         const bad = [...new Set(both.filter(w => !WORDS.has(w.word)).map(w => w.word))];
         if (bad.length) return { valid: false, error: 'not a word', invalidWords: bad, words: both };
         const newSet1 = new Set(placements.map(p => `${p.row},${p.col}`));
@@ -784,7 +784,7 @@
       }
       // Words formed
       const main = wordAt(trial, placements[0].row, placements[0].col, dir);
-      if (main.word.length < 2) return { valid: false, error: 'Word too short.' };
+      if (main.word.length < 2) return { valid: false, error: 'Must be at least 2 letters.' };
       const words = [{ word: main.word, cells: main.cells }];
       const crossDir = dir === 'H' ? 'V' : 'H';
       for (const p of placements) {

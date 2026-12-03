@@ -45,7 +45,7 @@ let reviewOrigin = 'gamelog';
 // (ReferenceError: Cannot access 'authMode' before initialization).
 let authMode = 'signup';
 let pending = []; // {row,col,letter,rackIndex}
-let prePlayArmed = null; // v234: snapshot of the pending placement armed via Pre-Play (null when not armed). Fires at the turn flip via maybeFirePrePlay.
+let prePlayArmed = null; // v234: snapshot of the pending placement armed via Queue (null when not armed). Fires at the turn flip via maybeFirePrePlay.
 let selectedRack = null, armed = {}, currentBot = 'competitive';
 // Global drag state: only one drag can be live, and a stuck drag must be
 // cleanable from anywhere (notably Play). The old per-tile closures could
@@ -60,7 +60,11 @@ let selectedRack = null, armed = {}, currentBot = 'competitive';
 // until the drag's cleanup runs. liveRackDragIdx is the rack slot of
 // a live rack drag, so a renderGame rebuild during the drag can
 // re-hide that tile (the ghost is the tile while it is held).
-let gameDragPointerDown = false, liveRackDragIdx = null;
+let gameDragPointerDown = false, liveRackDragIdx = null, liveRackDragLetter = null;
+// v235: last pointer activity of a live game drag (pointerdown or any
+// pointermove the drag's own handler saw). The tickClocks watchdog
+// uses it — see below.
+let lastGameDragPointerAt = 0;
 let activeDragCleanup = null, dragRegisteredAt = 0, dragCaptureEl = null, dragCaptureId = null;
 function registerDragCleanup(fn, el, pointerId) { if (activeDragCleanup && activeDragCleanup !== fn) { try { activeDragCleanup(); } catch {} } activeDragCleanup = fn; dragRegisteredAt = Date.now(); dragCaptureEl = el || null; dragCaptureId = (pointerId == null ? null : pointerId); }
 function clearDragCleanup(fn) { if (activeDragCleanup === fn) { activeDragCleanup = null; dragRegisteredAt = 0; dragCaptureEl = null; dragCaptureId = null; } }
@@ -163,7 +167,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 234;
+const APP_VERSION = 235;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -5209,6 +5213,20 @@ function renderGame() {
   // steadily before, during, and after the countdown; it is only shown
   // (opacity, never display) while the first word is still unplayed.
   if ($('innerGlow')) $('innerGlow').classList.toggle('on', !!game.isFirst);
+  // v235: a tile on a 6x6 cell hides the pulsing glow behind it — the
+  // glow overlay (z-index 5) sits above the board, so its inset outline
+  // would otherwise draw over placed tiles (blue or grey). Empty 6x6
+  // cells keep glowing, and the overlay still turns off after the first
+  // word is played. Glow cells are row-major over rows/cols 2..7.
+  if ($('innerGlow')) {
+    const gcs = $('innerGlow').children;
+    for (let r = 2; r <= 7; r++) for (let c = 2; c <= 7; c++) {
+      const gc = gcs[(r - 2) * 6 + (c - 2)];
+      if (!gc) continue;
+      const occupied = !!boardCell(r, c) || pending.some(p => p.row === r && p.col === c);
+      gc.style.visibility = occupied ? 'hidden' : '';
+    }
+  }
   // Board
   const boardEl = $('board'); boardEl.innerHTML = '';
   const lastSet = new Set((game.lastCells || []).map(([r, c]) => r + ',' + c));
@@ -5250,7 +5268,16 @@ function renderGame() {
   // Rack: during the countdown, show the rack as empty slots (no letters)
   // and the buttons, so the board/rack/buttons keep exactly the same
   // positions after the wait instead of jumping in when they appear.
-  const rackEl = $('rack'); rackEl.innerHTML = '';
+  const rackEl = $('rack');
+  // v235: preserve the live rack-drag tile's DOM node across the rebuild —
+  // it is the active touch target, and destroying it mid-gesture loses the
+  // pointerup (iOS dispatches it to the detached node), stranding the
+  // ghost with only Shuffle to recover it. The node is re-appended below
+  // with the same idx and letter (the opponent's move never changes the
+  // human rack); anything unexpected falls back to a fresh tile, and the
+  // watchdog covers any strand.
+  const liveDragTileEl = liveRackDragIdx !== null ? rackEl.querySelector('.tile[data-idx="' + liveRackDragIdx + '"]') : null;
+  rackEl.innerHTML = '';
   // v215: in a review the rack is the step's rack (or empty dark
   // tiles with no rack data) — renderReviewRack owns it, display
   // only; the live tiles below never build there.
@@ -5264,6 +5291,15 @@ function renderGame() {
     if (countdownActive) return;
     if (!letter) { const s = document.createElement('div'); s.className = 'tile empty'; rackEl.appendChild(s); return; }
     if (!optimisticPlay && pending.some(p => p.rackIndex === idx)) { const s = document.createElement('div'); s.className = 'tile empty'; rackEl.appendChild(s); return; }
+    if (idx === liveRackDragIdx && liveDragTileEl && liveRackDragLetter === letter) {
+      // Reuse the live node: its pointerdown listener is already bound,
+      // and keeping it alive keeps the touch target (and the pointerup
+      // path to the document) intact. Opacity stays 0 while held.
+      liveDragTileEl.style.opacity = '0';
+      liveDragTileEl.style.outline = (selectedRack === idx ? '2px solid #ffd166' : '');
+      rackEl.appendChild(liveDragTileEl);
+      return;
+    }
     const t = document.createElement('div'); t.className = 'tile'; t.dataset.idx = idx;
     t.innerHTML = tileSVG(letter);
     if (selectedRack === idx) t.style.outline = '2px solid #ffd166';
@@ -5538,7 +5574,7 @@ function resolvePreplacedConflicts() {
   pending = pending.filter(p => !game.board[p.row] || !game.board[p.row][p.col]);
   if (pending.length !== before) selectedRack = null;
 }
-// v234: Pre-Play. A valid pre-placement arms the move; at the turn
+// v234: Queue (renamed from Pre-Play in v235). A valid pre-placement arms the move; at the turn
 // flip it plays automatically (maybeFirePrePlay, called from the
 // renderGame tail, so every turn-flip path fires it). The armed
 // snapshot is row/col/letter only — rackIndex is not compared, so
@@ -5619,7 +5655,19 @@ function tickClocks() {
   // while the user was still holding, snapping the tile back.
   // v233: game drags hold no capture (document-level), so
   // dragPointerHeld also reads the gameDragPointerDown flag.
-  if (activeDragCleanup && dragRegisteredAt && Date.now() - dragRegisteredAt > 3000 && !dragPointerHeld()) {
+  // v235: that flag is the deadlock — it is only cleared by the drag's
+  // own cleanup, so when the pointerup is lost (iOS drops it when a
+  // renderGame rebuild destroys the touch target mid-gesture, e.g.
+  // Fishstick's move landing while a tile is held) the flag stays true
+  // forever, dragPointerHeld stays true, and this watchdog can never
+  // fire: the ghost freezes mid-air and only Shuffle recovers it
+  // (Jeff, Dec 3, 2026). A live game drag moves the pointer
+  // continuously, so no pointer activity for 3s means the gesture is
+  // dead even if the flag still says held — unstick it on that too.
+  // Capture-based puzzle drags keep the old rule only: the UA releases
+  // capture when the pointer lifts, so their held signal is trustworthy.
+  const gameDragIdle = gameDragPointerDown && lastGameDragPointerAt && Date.now() - lastGameDragPointerAt > 3000;
+  if (activeDragCleanup && dragRegisteredAt && Date.now() - dragRegisteredAt > 3000 && (!dragPointerHeld() || gameDragIdle)) {
     cleanupStuckDrag();
     if (game) renderGame();
     else { try { renderPuzzleBoard(); } catch {} }
@@ -7591,7 +7639,7 @@ function localValidate(board, placements, isFirst, wordsSet, premiums) {
   const newSet = new Set(placements.map(pl => `${pl.row},${pl.col}`));
   if (placements.length === 1 && !isFirst) {
     const both = [localWordAt(trial, placements[0].row, placements[0].col, 'H'), localWordAt(trial, placements[0].row, placements[0].col, 'V')].filter(w => w.word.length >= 2);
-    if (!both.length) return { valid: false, error: 'Word too short.' };
+    if (!both.length) return { valid: false, error: 'Must be at least 2 letters.' };
     const bad = [...new Set(both.filter(w => !wordsSet.has(w.word)).map(w => w.word))];
     if (bad.length) return { valid: false, error: 'not a word', invalidWords: bad, words: both };
     const scored1 = both.map(w => ({ word: w.word, cells: w.cells, score: localScoreWord(trial, w.cells, newSet, premiums) }));
@@ -7601,7 +7649,7 @@ function localValidate(board, placements, isFirst, wordsSet, premiums) {
     return { valid: true, words: scored1, score: scored1.reduce((s, w) => s + w.score, 0) + bonus1, mainWord: main1.word, mainCells: main1.cells, bonus: bonus1, isDuello: isDuello1, bingo: false, placements };
   }
   const main = localWordAt(trial, placements[0].row, placements[0].col, dir);
-  if (main.word.length < 2) return { valid: false, error: 'Word too short.' };
+  if (main.word.length < 2) return { valid: false, error: 'Must be at least 2 letters.' };
   const words = [{ word: main.word, cells: main.cells }];
   const crossDir = dir === 'H' ? 'V' : 'H';
   for (const pl of placements) {
@@ -7631,7 +7679,7 @@ function setPlayState(state) {
   // nothing (doPlay returns before any server call); only no-pending /
   // bot-turn Play is truly disabled, and the handler returns early there
   // anyway.
-  // v234: the button's text lives here too — 'Pre-Play' / 'Cancel' on
+  // v234: the button's text lives here too — 'Queue' / 'Cancel' on
   // the opponent's turn, 'Play' everywhere else. Every state sets it,
   // so no stale label survives a state change.
   const b = $('playBtn');
@@ -7639,7 +7687,7 @@ function setPlayState(state) {
   if (state === 'valid') { b.classList.add('play-valid'); b.disabled = false; b.textContent = 'Play'; }
   else if (state === 'validating') { b.classList.add('validating'); b.disabled = false; b.textContent = 'Play'; }
   else if (state === 'invalid') { b.classList.add('play-invalid'); b.disabled = false; b.textContent = 'Play'; }
-  else if (state === 'preplay') { b.classList.add('play-preplay'); b.disabled = false; b.textContent = 'Pre-Play'; }
+  else if (state === 'preplay') { b.classList.add('play-preplay'); b.disabled = false; b.textContent = 'Queue'; }
   else if (state === 'preplay-armed') { b.classList.add('play-preplay'); b.disabled = false; b.textContent = 'Cancel'; }
   else { b.disabled = true; b.textContent = 'Play'; }
 }
@@ -7664,7 +7712,7 @@ function applyValidationVerdict(v) {
   const oppTurn = game && game.clocks.turn !== 'human';
   if (v.valid) {
     // v234: on the opponent's turn a valid pre-placement reads
-    // "Valid move, waiting for ___." and Play becomes Pre-Play
+    // "Valid move, waiting for ___." and Play becomes Queue
     // (or stays Cancel while armed) — the tiles are only being
     // checked, not played, until the turn flips.
     if (oppTurn) { $('status').textContent = `Valid move, waiting for ${opponentName()}.`; setPlayState(prePlayArmed ? 'preplay-armed' : 'preplay'); }
@@ -8133,7 +8181,7 @@ async function doPlay() {
 // "double-tap or tap elsewhere first" pattern. Pointerdown fires on the
 // first touch, and the following click is ignored so one tap = one play.
 let playPointerAt = 0;
-// v234: the Play button is also the Pre-Play / Cancel button on the
+// v234: the Play button is also the Queue / Cancel button on the
 // opponent's turn — a tap there arms or disarms instead of playing.
 // (The button label and state are set by setPlayState; this routes
 // the tap to the right action.)
@@ -8746,12 +8794,13 @@ function enableRackDrag(el, idx) {
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerup', onUp);
     document.removeEventListener('pointercancel', onCancel);
-    if (liveRackDragIdx === idx) liveRackDragIdx = null;
+    if (liveRackDragIdx === idx) { liveRackDragIdx = null; liveRackDragLetter = null; }
     gameDragPointerDown = false; pointerId = null;
     clearDragCleanup(cleanup);
   };
   const onMove = e => {
     if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
+    lastGameDragPointerAt = Date.now(); // v235: watchdog heartbeat
     // Pointer is no longer down but no pointerup arrived (gesture
     // interrupted): clean up now instead of leaving a ghost.
     if (e.buttons === 0) { cleanup(); return; }
@@ -8842,6 +8891,7 @@ function enableRackDrag(el, idx) {
     hapticLight(); // pickup buzz
     registerDragCleanup(cleanup, el, e.pointerId);
     gameDragPointerDown = true; liveRackDragIdx = idx;
+    lastGameDragPointerAt = Date.now(); liveRackDragLetter = (game && game.humanRack) ? game.humanRack[idx] : null; // v235
     document.addEventListener('pointermove', onMove);
     document.addEventListener('pointerup', onUp);
     document.addEventListener('pointercancel', onCancel);
@@ -8866,6 +8916,7 @@ function enablePlacedDrag(el, pend) {
   };
   const onMove = e => {
     if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
+    lastGameDragPointerAt = Date.now(); // v235: watchdog heartbeat
     if (e.buttons === 0) { cleanup(); return; }
     if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) moved = true;
     if (!moved) return;
@@ -8962,6 +9013,7 @@ function enablePlacedDrag(el, pend) {
     hapticLight(); // pickup buzz
     registerDragCleanup(cleanup, el, e.pointerId);
     gameDragPointerDown = true;
+    lastGameDragPointerAt = Date.now(); // v235: watchdog heartbeat
     document.addEventListener('pointermove', onMove);
     document.addEventListener('pointerup', onUp);
     document.addEventListener('pointercancel', onCancel);

@@ -306,6 +306,18 @@ present again; a flex-shared cell previously squeezed them to half width. */
 .controls button.armed-red{background:#ff1303;color:#fff;border-color:transparent}
 .controls button .penalty{display:block;font-size:11px;line-height:1.2;font-weight:700}
 .controls button:disabled{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
+/* v235 (Jeff, Dec 3, 2026): buttons and inputs do NOT inherit the body
+   font (Comfortaa) — they render in the UA default sans, which is why the
+   in-game buttons (Forfeit/Pass/Play/Recall/Shuffle, Queue/Cancel, the
+   review buttons) and the Dictionary search bar read as Arial. Force
+   Comfortaa here, scoped to the game screen, the stat window, and the
+   Dictionary screens only — profile/home/settings keep their own fonts.
+   Tile letters are already Comfortaa Bold (baked-in SVG paths, verified
+   against the font file); tile point values and all numbers keep Arial
+   via the existing :838 rule. */
+#gameScreen button,#gameScreen input,.stat-window button,.stat-window input,
+#profileDictionaryScreen button,#profileDictionaryScreen input,
+#profileDictionaryListScreen button,#profileDictionaryListScreen input{font-family:"Comfortaa",sans-serif}
 /* v217 follow-up (item 3, Jeff Nov 30, 2026): the review Optimal
    button — a GOLD border when enabled (Exit/Stats/arrows keep
    Duello blue) and a point bubble hanging off its bottom edge,
@@ -341,13 +353,14 @@ present again; a flex-shared cell previously squeezed them to half width. */
 #playBtn.play-valid{background:#03eaff;color:#1a1d24;border-color:#03eaff}
 #playBtn.play-invalid{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
 #playBtn.validating{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
-/* v234: Pre-Play / Cancel — the grey Play button with a blue border
+/* v234: Queue / Cancel — the grey Play button with a blue border
    (the button stays grey; only the border turns blue). The text is
-   set by setPlayState ('Pre-Play' / 'Cancel'). */
+   set by setPlayState ('Queue' / 'Cancel'). */
 #playBtn.play-preplay{background:#3a3f4b;color:#e8ecf1;border-color:#03eaff}
 /* v234: the stat window's Play Again button — blue (.btn.primary)
-   and full width (the stat content width, 390px), above Back. */
-#statPlayAgainBtn{max-width:390px;width:100%;margin:18px auto 0}
+   and full width (the stat content width, 390px), above Back.
+   v235: its text is Comfortaa and BLACK (Jeff, Dec 3, 2026). */
+#statPlayAgainBtn{max-width:390px;width:100%;margin:18px auto 0;font-family:"Comfortaa",sans-serif;color:#000}
 .stat-playagain-status{text-align:center;color:#e8ecf1;font-size:14px;line-height:1.4;margin:14px auto 0}
 /* v234 (Jeff, Dec 3, 2026): the stat window's content block — the
    "___ wins" title down to the bottom of the Play Again button — is

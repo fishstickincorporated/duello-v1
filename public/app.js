@@ -61,6 +61,10 @@ let selectedRack = null, armed = {}, currentBot = 'competitive';
 // a live rack drag, so a renderGame rebuild during the drag can
 // re-hide that tile (the ghost is the tile while it is held).
 let gameDragPointerDown = false, liveRackDragIdx = null, liveRackDragLetter = null;
+// v238: the letter (and grey/blue variant) currently shown in the drag
+// ghost, so a mid-drag turn flip can re-render it. Set by showGhost,
+// cleared by the game-drag cleanups.
+let dragGhostLetter = null, dragGhostGrey = false;
 // v235: last pointer activity of a live game drag (pointerdown or any
 // pointermove the drag's own handler saw). The tickClocks watchdog
 // uses it — see below.
@@ -167,7 +171,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 237;
+const APP_VERSION = 238;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -5054,6 +5058,7 @@ function stepReplay(dir) {
 function clearReplay() { replayIndex = null; }
 function renderGame() {
   if (!game) return;
+  refreshDragGhost(); // v238: a held tile's ghost follows the turn if it flips mid-drag
   // v218 (Jeff, Nov 30, 2026): the old post-game end screen is
   // gone — there is no Main Menu / Play Again / Game Stats screen
   // any more. A finished game IS the new review board at once
@@ -5283,7 +5288,14 @@ function renderGame() {
   // only; the live tiles below never build there.
   rackEl.classList.toggle('review-rack', reviewMode);
   if (reviewMode) renderReviewRack(replayRackAt(replayIndex));
-  rackEl.classList.toggle('greyed', game.clocks.turn !== 'human' && game.status === 'active');
+  // v238: on the opponent's turn the rack tiles render with the same
+  // grey tileSVG variant as pre-placed board tiles, at full opacity —
+  // replacing the old .rack.greyed opacity fade. A grey tile at .35
+  // opacity would read as a darker muted grey, not the same colour,
+  // so the fade is gone entirely (CSS rule removed too). The rack
+  // stays draggable while grey (pre-placing, v233); the review rack
+  // never builds here, so it is untouched.
+  const rackGrey = !reviewMode && game.status === 'active' && game.clocks.turn !== 'human';
   if (countdownActive) {
     for (let idx = 0; idx < 6; idx++) { const s = document.createElement('div'); s.className = 'tile empty'; rackEl.appendChild(s); }
   }
@@ -5297,11 +5309,17 @@ function renderGame() {
       // path to the document) intact. Opacity stays 0 while held.
       liveDragTileEl.style.opacity = '0';
       liveDragTileEl.style.outline = (selectedRack === idx ? '2px solid #ffd166' : '');
+      // v238: refresh the tile's art to the current turn's variant, so
+      // a mid-drag turn flip does not leave it blue in a grey rack
+      // (or vice versa) once the drag ends and its opacity returns.
+      // Rewriting innerHTML is safe here: the drag listener lives on
+      // the div, not on the SVG.
+      liveDragTileEl.innerHTML = tileSVG(letter, false, rackGrey);
       rackEl.appendChild(liveDragTileEl);
       return;
     }
     const t = document.createElement('div'); t.className = 'tile'; t.dataset.idx = idx;
-    t.innerHTML = tileSVG(letter);
+    t.innerHTML = tileSVG(letter, false, rackGrey);
     if (selectedRack === idx) t.style.outline = '2px solid #ffd166';
     // v233: a render mid-rack-drag rebuilds the rack, so the dragged
     // tile's new element must be hidden again (the ghost is the tile
@@ -8777,11 +8795,31 @@ function nearestEmptyCell(r0, c0) {
   return null;
 }
 function clearDropHighlights() { document.querySelectorAll('#board .cell.drop-target').forEach(el => el.classList.remove('drop-target')); }
-function showGhost(letter, x, y) {
+// v238: `grey` renders the ghost with the grey tileSVG variant, so a
+// drag started on the opponent's turn (pre-placing) shows the same grey
+// as the rack tile being held. Puzzle drags pass nothing and stay blue.
+function showGhost(letter, x, y, grey) {
   const ghost = $('dragGhost');
-  ghost.innerHTML = tileSVG(letter);
+  ghost.innerHTML = tileSVG(letter, false, grey);
+  dragGhostLetter = letter; dragGhostGrey = !!grey;
   ghost.classList.remove('hidden');
   ghost.style.left = x + 'px'; ghost.style.top = y + 'px';
+}
+// v238: if a game tile is being held mid-drag when the turn flips, the
+// ghost's colour must follow the NEW turn — grey -> blue when the turn
+// comes to the user, blue -> grey if it goes to the opponent. The drag
+// itself survives the flip (v233); only the ghost's colour changes.
+// Called from renderGame, which runs on every turn flip. Gated on
+// gameDragPointerDown, so puzzle drags (same ghost element, but that
+// flag is never set for them) are untouched.
+function refreshDragGhost() {
+  if (!gameDragPointerDown || dragGhostLetter == null) return;
+  const ghost = $('dragGhost');
+  if (!ghost || ghost.classList.contains('hidden')) return;
+  const grey = !!(game && game.status === 'active' && game.clocks.turn !== 'human');
+  if (grey === dragGhostGrey) return;
+  ghost.innerHTML = tileSVG(dragGhostLetter, false, grey);
+  dragGhostGrey = grey;
 }
 function clearRackShift() { document.querySelectorAll('#rack .tile').forEach(t => { t.style.transform = ''; t.style.zIndex = ''; }); }
 function applyRackShift(dragIdx, hoverIdx) {
@@ -8829,7 +8867,7 @@ function enableRackDrag(el, idx) {
     document.removeEventListener('pointerup', onUp);
     document.removeEventListener('pointercancel', onCancel);
     if (liveRackDragIdx === idx) { liveRackDragIdx = null; liveRackDragLetter = null; }
-    gameDragPointerDown = false; pointerId = null;
+    gameDragPointerDown = false; pointerId = null; dragGhostLetter = null;
     clearDragCleanup(cleanup);
   };
   const onMove = e => {
@@ -8850,7 +8888,7 @@ function enableRackDrag(el, idx) {
     // rebuild mid-drag re-hides the tile's new element too.
     el.style.opacity = '0';
     const cur = liveTileEl(); if (cur) cur.style.opacity = '0';
-    showGhost(game.humanRack[idx], e.clientX, e.clientY);
+    showGhost(game.humanRack[idx], e.clientX, e.clientY, game && game.status === 'active' && game.clocks.turn !== 'human');
     clearDropHighlights();
     const hit = dropCellForPointer(e.clientX, e.clientY);
     if (hit) {
@@ -8945,7 +8983,7 @@ function enablePlacedDrag(el, pend) {
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerup', onUp);
     document.removeEventListener('pointercancel', onCancel);
-    gameDragPointerDown = false; pointerId = null;
+    gameDragPointerDown = false; pointerId = null; dragGhostLetter = null;
     clearDragCleanup(cleanup);
   };
   const onMove = e => {
@@ -8955,7 +8993,7 @@ function enablePlacedDrag(el, pend) {
     if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) moved = true;
     if (!moved) return;
     suppressNextClick = true;
-    showGhost(pend.letter, e.clientX, e.clientY);
+    showGhost(pend.letter, e.clientX, e.clientY, game && game.status === 'active' && game.clocks.turn !== 'human');
     clearDropHighlights(); clearRackSlot(); clearRackShift();
     const hit = dropCellForPointer(e.clientX, e.clientY);
     if (!hit) {

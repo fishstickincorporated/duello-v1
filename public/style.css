@@ -299,7 +299,11 @@ present again; a flex-shared cell previously squeezed them to half width. */
 .controls button.nav-arrow{font-size:20px;font-weight:800;line-height:1}
 .rack{display:flex;gap:6px;justify-content:space-between;margin:8px 0;min-height:57px}
 .rack .tile{width:52px;flex:1;aspect-ratio:1;font-size:30px;transition:transform 100ms ease,opacity 100ms ease}
-.rack.greyed{opacity:.35}
+/* v238: the old .rack.greyed opacity fade is gone — on the opponent's
+   turn the rack tiles now render with the grey tileSVG variant at full
+   opacity, the same grey as pre-placed board tiles. A grey tile at
+   .35 opacity would have read as a darker muted grey, not the same
+   colour, so the fade was removed rather than kept. */
 .controls{display:flex;gap:6px;margin-top:10px}
 .controls button{flex:1;height:46px;padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#3a3f4b;color:#e8ecf1;border:2px solid transparent;font-size:14px;font-weight:700;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
 .controls button:not(:disabled){border-color:#03eaff}

@@ -167,7 +167,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 236;
+const APP_VERSION = 237;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -5359,10 +5359,14 @@ function renderGame() {
   $('reviewButtons').classList.toggle('hidden', !finished || !reviewMode);
   // v215 (Jeff, Nov 30, 2026): the review has no status line — the
   // move shows in the .lastplay slot instead.
-  // v225 (Jeff, Dec 1, 2026): the review hides the status line —
-  // except a game ended by no possible moves, whose red
-  // "No possible moves." line stays visible on the review board.
-  $('status').classList.toggle('hidden', reviewMode && game.reason !== 'No possible moves');
+  // v237 (Jeff, Dec 3, 2026): revert the v225 exception that kept the
+  // status line visible in a review when a game ended by no possible
+  // moves. That exception is why only the newest Fishstick game showed
+  $('status').classList.toggle('hidden', reviewMode);
+  // through this render with reviewMode true and reason 'No possible
+  // moves', while every other game hides it). The status line is hidden
+  // in ALL reviews now; the reason still shows in the stat window
+  // ($('statReason')), and during a live game the status works as before.
   $('gameDim').classList.toggle('dimmed', finished && !$('statWindow').classList.contains('hidden'));
   // Every finish shows the stats window at once now, including
   // time expiry (Nov 5, 2026 — the old 3s final-board view is
@@ -6912,6 +6916,14 @@ async function doLocalPlay() {
     const v = localEngine.validatePlay(game.board, game.humanRack, placements, game.premiums, isFirst);
     if (!v.valid) {
       $('status').textContent = (v.invalidWords && v.invalidWords.length) ? invalidWordsStatus(v.invalidWords) : sentence(String(v.error || 'Invalid play').slice(0, 48));
+      // v237: clear playInFlight BEFORE the failure render. renderGame
+      // derives yourTurn from !playInFlight, so rendering while the
+      // flag is still set leaves Recall disabled with the invalid
+      // tiles still on the board (Jeff, Dec 3, 2026: a queued word
+      // invalidated by an adjacent opponent letter left Recall
+      // unclickable). The finally below re-assigns false; this just
+      // moves it ahead of the render so Recall re-enables at once.
+      playInFlight = false;
       renderGame();
       return;
     }
@@ -8117,8 +8129,17 @@ async function doPlay() {
   // below the clock. The server reply then replaces the whole game
   // object with the authoritative score, so there is no double count;
   // a failed Play restores the pre-tap score and last play below.
+  // v237: only when the verdict is known fresh. updateStatus re-runs
+  // the local validation synchronously against the CURRENT board in
+  // the turn-flip render, so with the dictionary loaded lastValidate
+  // is the fire-time value. Without it, the verdict may still be the
+  // queue-time one from before the opponent's move (the async server
+  // validation has not landed yet) — scoring optimistically from it
+  // would briefly show the stale queue-time value for a queued move
+  // whose worth changed. Skip the optimistic add then; the reply
+  // sets the authoritative score moments later.
   const pendKey = JSON.stringify(pending.map(p => [p.row, p.col, p.letter]));
-  if (lastValidate && lastValidate.valid && lastValidatePlacements === pendKey) {
+  if (localWords && lastValidate && lastValidate.valid && lastValidatePlacements === pendKey) {
     game.scores.human += lastValidate.score;
     game.lastHuman = { word: lastValidate.mainWord, points: lastValidate.score, bonus: lastValidate.bonus, isDuello: lastValidate.isDuello, bingo: lastValidate.bingo, words: (lastValidate.words || []).map(w => w.word) };
   }
@@ -8179,7 +8200,13 @@ async function doPlay() {
     // pre-tap score / last play (undoing the optimistic score above).
     game.clocks.turn = 'human'; game.clocks.human = prevHuman; gameFetchAt = prevFetchAt;
     game.scores.human = prevScore; game.lastHuman = prevLastHuman; game.humanRack = prevRack; optimisticPlay = false; pendingShuffleRack = null; // v212 (item 8): a failed play restores the pre-tap rack, so the in-flight shuffle is lost with it — the record must not merge onto a later play's reply.
-    $('status').textContent = (e.invalidWords && e.invalidWords.length) ? invalidWordsStatus(e.invalidWords) : sentence(String(e.message || '').slice(0, 48)); renderGame();
+    $('status').textContent = (e.invalidWords && e.invalidWords.length) ? invalidWordsStatus(e.invalidWords) : sentence(String(e.message || '').slice(0, 48));
+    // v237: same as doLocalPlay — clear playInFlight BEFORE the
+    // failure render, or renderGame derives yourTurn=false and
+    // Recall stays disabled with the invalid tiles still on the
+    // board. The finally below re-assigns false.
+    playInFlight = false;
+    renderGame();
   }
   finally { playInFlight = false; }
 }

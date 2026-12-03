@@ -306,18 +306,19 @@ present again; a flex-shared cell previously squeezed them to half width. */
 .controls button.armed-red{background:#ff1303;color:#fff;border-color:transparent}
 .controls button .penalty{display:block;font-size:11px;line-height:1.2;font-weight:700}
 .controls button:disabled{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
-/* v235 (Jeff, Dec 3, 2026): buttons and inputs do NOT inherit the body
-   font (Comfortaa) — they render in the UA default sans, which is why the
-   in-game buttons (Forfeit/Pass/Play/Recall/Shuffle, Queue/Cancel, the
-   review buttons) and the Dictionary search bar read as Arial. Force
-   Comfortaa here, scoped to the game screen, the stat window, and the
-   Dictionary screens only — profile/home/settings keep their own fonts.
-   Tile letters are already Comfortaa Bold (baked-in SVG paths, verified
-   against the font file); tile point values and all numbers keep Arial
-   via the existing :838 rule. */
-#gameScreen button,#gameScreen input,.stat-window button,.stat-window input,
-#profileDictionaryScreen button,#profileDictionaryScreen input,
-#profileDictionaryListScreen button,#profileDictionaryListScreen input{font-family:"Comfortaa",sans-serif}
+/* v236 (Jeff, Dec 3, 2026): v235 scoped this to the game screen, the stat
+   window, and the Dictionary screens only — but Jeff reports the Game
+   History / Aggregate / profile / settings / home / bot-selector buttons
+   are still the UA default sans. Buttons and inputs do NOT inherit the
+   body font, so force Comfortaa on EVERY button and input in the app
+   (99 static buttons in index.html plus the dynamically created ones:
+   history rows, leaderboard play/delete, friend-request Accept/Decline,
+   definition-popover close). Numbers stay Arial via their own direct
+   rules (:851 .num/.clock/.elo/.game-score/etc., .person-elo span,
+   .elo-big, .puzzle-*), which beat inheritance on the spans themselves
+   — e.g. a history row's score span (.past-game-score.num) stays Arial
+   inside its Comfortaa button. */
+button,input{font-family:"Comfortaa",sans-serif}
 /* v217 follow-up (item 3, Jeff Nov 30, 2026): the review Optimal
    button — a GOLD border when enabled (Exit/Stats/arrows keep
    Duello blue) and a point bubble hanging off its bottom edge,

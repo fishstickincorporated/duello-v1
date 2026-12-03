@@ -167,7 +167,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 235;
+const APP_VERSION = 236;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -5593,14 +5593,19 @@ function armPrePlay() {
   if (!canArmPrePlay()) return;
   prePlayArmed = pending.map(p => ({ row: p.row, col: p.col, letter: p.letter, rackIndex: p.rackIndex }));
   setPlayState('preplay-armed');
+  // v236: the moment the move is queued, the status line says so.
+  $('status').textContent = `Queued, waiting for ${opponentName()}.`;
 }
 function disarmPrePlay() {
   if (!prePlayArmed) return;
   prePlayArmed = null;
   // Refresh the button at once (the async validation re-derives it
   // too, but the tap needs immediate feedback).
-  if (canArmPrePlay()) setPlayState('preplay');
+  if (canArmPrePlay()) { setPlayState('preplay'); $('status').textContent = `Valid move, waiting for ${opponentName()}.`; }
   else if (!pending.length) setPlayState('off');
+  // Otherwise (stale placement on the human's turn, or a recall /
+  // conflict mid-validation) leave the status alone — updateStatus /
+  // the validation verdict overwrites it right after.
 }
 function maybeFirePrePlay() {
   // Fires the instant the turn flips to the human — no tap, no clock
@@ -7714,8 +7719,10 @@ function applyValidationVerdict(v) {
     // v234: on the opponent's turn a valid pre-placement reads
     // "Valid move, waiting for ___." and Play becomes Queue
     // (or stays Cancel while armed) — the tiles are only being
-    // checked, not played, until the turn flips.
-    if (oppTurn) { $('status').textContent = `Valid move, waiting for ${opponentName()}.`; setPlayState(prePlayArmed ? 'preplay-armed' : 'preplay'); }
+    // checked, not played, until the turn flips. v236: while armed,
+    // the status reads "Queued, waiting for ___." instead, so the
+    // user can see at a glance that the move is queued.
+    if (oppTurn) { $('status').textContent = prePlayArmed ? `Queued, waiting for ${opponentName()}.` : `Valid move, waiting for ${opponentName()}.`; setPlayState(prePlayArmed ? 'preplay-armed' : 'preplay'); }
     else { $('status').textContent = 'Play?'; setPlayState('valid'); }
     showBubble(v.score, v.mainCells);
   } else if (v.invalidWords && v.invalidWords.length) {

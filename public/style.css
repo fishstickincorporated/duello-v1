@@ -260,10 +260,14 @@ name or a big score never reflows the board. Names never wrap. */
 .tile svg,.drag-ghost svg{width:100%;height:100%;display:block;pointer-events:none}
 .tile.pending{outline:1px solid #ffd166}
 /* v233: a pre-placed tile (placed on the opponent's turn) is greyed
-   exactly like the rack is on the opponent's turn (.rack.greyed,
-   opacity .35) until the turn flips to the human, when the
-   .preplaced class comes off and it reads as an ordinary tile. */
-.tile.pending.preplaced{opacity:.35}
+   until the turn flips to the human, when the .preplaced class comes
+   off and it reads as an ordinary tile. v234: the grey comes from the
+   tileSVG grey variant (a muted slate gradient), NOT from opacity —
+   opacity .35 let the premium square's colour and letter bleed
+   through (Jeff's screenshot: a pre-placed I on a TL read green).
+   The tile is fully opaque now, so it completely blocks out the
+   special tile behind it; the gold pending outline stays. */
+.tile.pending.preplaced{opacity:1}
 /* Board tiles must cover their whole cell even if a premium label is ever
 present again; a flex-shared cell previously squeezed them to half width. */
 .cell .tile{position:absolute;inset:0;width:auto;height:auto}
@@ -337,7 +341,23 @@ present again; a flex-shared cell previously squeezed them to half width. */
 #playBtn.play-valid{background:#03eaff;color:#1a1d24;border-color:#03eaff}
 #playBtn.play-invalid{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
 #playBtn.validating{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
+/* v234: Pre-Play / Cancel — the grey Play button with a blue border
+   (the button stays grey; only the border turns blue). The text is
+   set by setPlayState ('Pre-Play' / 'Cancel'). */
+#playBtn.play-preplay{background:#3a3f4b;color:#e8ecf1;border-color:#03eaff}
+/* v234: the stat window's Play Again button — blue (.btn.primary)
+   and full width (the stat content width, 390px), above Back. */
+#statPlayAgainBtn{max-width:390px;width:100%;margin:18px auto 0}
+.stat-playagain-status{text-align:center;color:#e8ecf1;font-size:14px;line-height:1.4;margin:14px auto 0}
+/* v234 (Jeff, Dec 3, 2026): the stat window's content block — the
+   "___ wins" title down to the bottom of the Play Again button — is
+   centred vertically and horizontally by the flex container below.
+   The Back button is NOT part of that block: it sits fixed at the
+   bottom, centred on the dock icon-row centre, the v232 standard
+   (43px + 2/3 safe-area; translateY(50%) centres the pill on that
+   line), so it never moves with the centred content. */
 .stat-window{position:fixed;inset:0;background:rgba(5,7,10,.78);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;z-index:10;overflow:hidden}
+#statBackBtn{position:fixed;left:50%;transform:translateX(-50%) translateY(50%);bottom:calc(43px + env(safe-area-inset-bottom) * 2 / 3);margin:0;z-index:11}
 .stat-window>div{max-width:390px;width:100%}
 #gameLogo{margin:0 auto 12px}
 .stat-window .stat-top{display:flex;justify-content:space-between;align-items:center;background:#262a33;border:2px solid #e8ecf1;border-radius:16px;padding:16px}
@@ -762,14 +782,9 @@ html,body{overscroll-behavior:none}
 
 .stat-grid{display:flex;gap:12px;background:none;border:0;padding:0}
 .stat-box{flex:1;min-width:0;background:#262a33;border:2px solid #e8ecf1;border-radius:16px;padding:14px;text-align:left;font-size:14px;line-height:1.7}
-/* v148: the Optimal moves tally is tappable (the dotted underline
-   hints it); the list it opens sits under the stat grid. */
-.opt-tally.tappable{cursor:pointer}
-.stat-optimal-list{background:#262a33;border:2px solid #e8ecf1;border-radius:16px;padding:12px 14px;margin-top:12px;text-align:left;font-size:14px;line-height:1.7}
-.stat-optimal-head{display:flex;justify-content:space-between;align-items:center;font-weight:800;margin-bottom:4px}
-.stat-optimal-close{background:none;border:0;color:#e8ecf1;font-size:22px;line-height:1;cursor:pointer;padding:0 4px}
-.stat-optimal-row{display:flex;gap:8px;padding:2px 0}
-.stat-optimal-empty{color:#b3b2b1}
+/* v234 (Jeff, Dec 3, 2026): the Optimal moves tally is plain,
+   non-interactive text — no pointer cursor, no click, no list.
+   The v148 list and its styles are gone. */
 .stat-box-head{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:1px;margin-bottom:6px}
 /* v135: shrink the stat-box name so "Doppelgänger" fits whole next
    to the 36px pfp. At 14px bold + 1px letter-spacing it is ~117px

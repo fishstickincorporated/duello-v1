@@ -181,7 +181,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 247;
+const APP_VERSION = 248;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -1936,6 +1936,25 @@ async function renderPuzzleLog() {
 // v192: the message text is exactly the sentence; the puzzle link
 // rides on its own line below it, still tappable — the deep link
 // is not dropped.
+// v248 (Jeff, Dec 4, 2026): native Apple share sheet — navigator.share
+// opens UIActivityViewController in the Capacitor webview, so the text
+// is retained across destinations (Messages, Mail, AirDrop, Drive...).
+// The old sms: jump opened ONLY Messages and lost the text elsewhere.
+// Fallback: no navigator.share, or a non-cancel failure, falls back
+// to the sms: jump so sharing never breaks. A user dismissal
+// (AbortError) is not a failure — do nothing, don't open Messages.
+function shareText(msg) {
+  try {
+    if (navigator.share) {
+      navigator.share({ text: msg }).catch((e) => {
+        if (e && e.name === 'AbortError') return; // user dismissed the sheet
+        window.location.href = 'sms:?&body=' + encodeURIComponent(msg);
+      });
+      return;
+    }
+  } catch {}
+  window.location.href = 'sms:?&body=' + encodeURIComponent(msg);
+}
 function puzzleBoardShare() {
   const st = puzzleBoardState; if (!st || !st.played || !st.isToday) return;
   // v195: Share is gated — the timed window must be over, or the
@@ -1945,7 +1964,7 @@ function puzzleBoardShare() {
   const pct = puzzleBestPct(st.dateKey, st.puzzle.optimalScore);
   if (pct == null) return;
   const msg = 'I scored ' + pct + '% on the Duello Daily Puzzle!\nhttps://duellogame.com/?puzzle=today';
-  window.location.href = 'sms:?&body=' + encodeURIComponent(msg);
+  shareText(msg);
 }
 // v187: the profile share card — the image behind a ?friend= link.
 // The client renders the sender's own profile card (circular photo,
@@ -2072,7 +2091,7 @@ async function shareProfileCard() {
   const msg = 'Add me as a friend on Duello⚔️ https://duellogame.com/?friend=' + encodeURIComponent(me.username);
   // v200 pattern: the sms: jump backgrounds the app at once and can
   // swallow the haptic bridge call — give the buzz a beat first.
-  setTimeout(() => { window.location.href = 'sms:?&body=' + encodeURIComponent(msg); }, 80);
+  setTimeout(() => { shareText(msg); }, 80);
 }
 $('profileShareBtn').onclick = shareProfileCard;
 function show(id) {
@@ -3692,7 +3711,7 @@ $('challengeTextBtn').onclick = async () => {
   // swallow the haptic bridge call before the buzz plays — the
   // buzz was wired here since v199 but Jeff never felt it.
   // Give the buzz a beat (80ms, imperceptible) before leaving.
-  setTimeout(() => { window.location.href = 'sms:?&body=' + encodeURIComponent(msg); }, 80);
+  setTimeout(() => { shareText(msg); }, 80);
 };
 $('friendsPencil').onclick = () => { if (lbScope !== 'friends') return; deleteMode = !deleteMode; friendsStale = true; renderFriendsUI(); };
 async function runFriendSearch() {
@@ -5882,7 +5901,25 @@ function tickClocks() {
   const elapsed = Date.now() - gameFetchAt;
   let h = game.clocks.human, b = game.clocks.bot;
   if (game.status === 'active') {
-    if (game.clocks.turn === 'human') h = Math.max(0, h - elapsed); else b = Math.max(0, b - elapsed);
+    if (game.clocks.turn === 'human') h = Math.max(0, h - elapsed);
+    else {
+      // v248 (Jeff, Dec 4, 2026): Fishstick's clock froze during the
+      // 5s think, then the runoff animated a full 20s. Root cause: the
+      // display is driven off gameFetchAt, and gameFetchAt can be
+      // re-baselined mid-think (hidden-tab branch, clock-0 branch) —
+      // the tick then computes a HIGHER value than the display, and
+      // setClockText's no-count-up guard blocks it, freezing the
+      // display until the clock drains back below the shown second;
+      // the settle sees only the post-reset elapsed, so the stored
+      // clock barely drops and the runoff is a full 20s. Drive the
+      // bot clock during a think from the think start instead
+      // (botThinkUntil - botThinkMs), which never moves, so the
+      // countdown is monotonic and the guard never blocks it. Falls
+      // back to gameFetchAt when no think is armed (online games).
+      const thinkStart = (game.botThinkUntil && game.botThinkMs) ? game.botThinkUntil - game.botThinkMs : null;
+      const botElapsed = thinkStart != null ? Math.max(0, Date.now() - thinkStart) : elapsed;
+      b = Math.max(0, b - botElapsed);
+    }
   }
   // In a replay the clocks belong to renderReplay (v126): the 100ms
   // tick must not overwrite the rewound step clocks with the final
@@ -6092,10 +6129,10 @@ function setClockText(el, ms) {
   el.textContent = fmtClock(ms);
 }
 let runoffIv = null, humanRunoffIv = null;
-function animateClockRunoff(fromMs, toMs) {
+function animateClockRunoff(fromMs, toMs, onDone) {
   if (runoffIv) { clearInterval(runoffIv); runoffIv = null; }
   if (fromMs !== null && toMs !== null) fromMs = Math.min(fromMs, toMs + 20000);
-  if (fromMs === null || toMs === null || fromMs <= toMs) { if (toMs !== null) setClockText($('clockBot'), toMs); return; }
+  if (fromMs === null || toMs === null || fromMs <= toMs) { if (toMs !== null) setClockText($('clockBot'), toMs); if (onDone) onDone(); return; }
   const steps = Math.max(1, Math.round((fromMs - toMs) / 1000));
   // 50ms per displayed second = ~750ms for the 15s runoff to the 20s mark.
   runoffUntil = Date.now() + steps * 50 + 100;
@@ -6104,7 +6141,7 @@ function animateClockRunoff(fromMs, toMs) {
     i++;
     const v = fromMs - Math.round((fromMs - toMs) * i / steps);
     setClockText($('clockBot'), Math.max(toMs, v));
-    if (i >= steps) { clearInterval(runoffIv); runoffIv = null; setClockText($('clockBot'), toMs); runoffUntil = 0; }
+    if (i >= steps) { clearInterval(runoffIv); runoffIv = null; setClockText($('clockBot'), toMs); runoffUntil = 0; if (onDone) onDone(); }
   }, 50);
 }
 function animateHumanRunoff(fromMs, toMs) {
@@ -7254,6 +7291,26 @@ async function runLocalBotTurnInner() {
   if (fromMs <= 0) {
     game.clocks.bot = 0; game.clocks.turn = 'human'; game.clocks.turnStartedAt = Date.now(); gameFetchAt = Date.now(); game.botThinkUntil = null; game.botThinkMs = null;
     renderGame(); finishLocalIfNeeded(); return;
+  }
+  // v248 (Jeff, Dec 4, 2026): Doppelganger under 12s in shot-clock
+  // mode must NOT move — he cannot complete a 12s period. Fast-animate
+  // his clock to 0 and end the game. Winner is by score, like every
+  // other clock expiry (not a forfeit). The game ends only after the
+  // animation lands, so the clock is seen hitting 0.
+  // The stored clock is NOT zeroed up front: the tick would end the
+  // game early via finishLocalIfNeeded (both clocks read 0) before
+  // the animation is seen. Fishstick is unchanged: he plays every
+  // period (this guard is Doppelganger-only, and only in shot-clock mode).
+  if (byoyomiSide === 'bot' && game.botType === 'competitive' && fromMs < BYOYOMI_MS) {
+    game.botThinkUntil = null; game.botThinkMs = null;
+    animateClockRunoff(fromMs, 0, () => {
+      if (!game || game.status !== 'active') return;
+      game.clocks.bot = 0;
+      persistOfflineGame();
+      endLocalGame('Shot clock expired', winnerByScore());
+    });
+    renderGame();
+    return;
   }
   if (!moves.length) {
     // v225 (Jeff, Dec 1, 2026): no possible moves ends the game at

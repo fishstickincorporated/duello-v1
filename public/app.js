@@ -181,7 +181,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 245;
+const APP_VERSION = 246;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -704,10 +704,10 @@ function renderPuzzleBoard() {
     cell.className = 'cell' + (prem ? ' ' + prem : '') + (fixed ? ' fixed-tile' : '') + (st.hintCells && st.hintCells.has(r + ',' + c) ? ' opt-hint' : '');
     cell.dataset.r = r; cell.dataset.c = c;
     cell.textContent = fixed ? '' : (prem || '');
-    if (fixed) { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = tileSVG(fixed); cell.appendChild(t); }
+    if (fixed) { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = tileSVG(fixed, false, false, 'board'); cell.appendChild(t); }
     // v143: a placed tile looks exactly like a pending tile in a real
     // game — the game's .tile.pending gold outline.
-    else if (placed) { const t = document.createElement('div'); t.className = 'tile pending'; t.innerHTML = tileSVG(placed.letter); enablePuzzlePlacedDrag(t, placed); cell.appendChild(t); }
+    else if (placed) { const t = document.createElement('div'); t.className = 'tile pending'; t.innerHTML = tileSVG(placed.letter, false, false, 'board', 'gold'); enablePuzzlePlacedDrag(t, placed); cell.appendChild(t); }
     boardEl.appendChild(cell);
   }
   // v143: the rack renders exactly like the game's — .tile with
@@ -725,8 +725,7 @@ function renderPuzzleBoard() {
       if (puzzleCounting) return;
       if (t.used) { const e = document.createElement('div'); e.className = 'tile empty'; rackEl.appendChild(e); return; }
       const d = document.createElement('div'); d.className = 'tile'; d.dataset.idx = i;
-      d.innerHTML = tileSVG(t.ch);
-      if (st.selected === i) d.style.boxShadow = '0 0 0 2px #ffd166';
+      d.innerHTML = tileSVG(t.ch, false, false, 'rack', st.selected === i ? 'gold' : null);
       enablePuzzleRackDrag(d, i);
       rackEl.appendChild(d);
     });
@@ -1859,7 +1858,7 @@ function puzzleMiniBoardEl(puzzle) {
     const fixed = base[r][c];
     cell.className = 'cell' + (prem ? ' ' + prem : '') + (fixed ? ' fixed-tile' : '');
     cell.textContent = fixed ? '' : (prem || '');
-    if (fixed) { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = tileSVG(fixed); cell.appendChild(t); }
+    if (fixed) { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = tileSVG(fixed, false, false, 'mini'); cell.appendChild(t); }
     grid.appendChild(cell);
   }
   wrap.appendChild(grid);
@@ -4374,51 +4373,45 @@ function startCountdown(targetMs) {
   countdownInterval = setInterval(tick, 200);
 }
 function boardCell(r, c) { return game.board[r][c]; }
-// One SVG tile template for every letter: face, letter, and value are drawn
-// in a single 100x100 viewBox, so the proportions are locked no matter what
-// size the tile is rendered at (board, rack, or drag ghost). Letters and
-// values are baked-in vector paths, not font-rendered text, so bold
-// thickness can no longer vary by device: letters come from Comfortaa Bold
-// at the same size/position as before (58px, centered at x=46, baseline 76),
-// values from Liberation Sans Bold (metric-compatible Arial substitute) at
-// the same size/position (28px, anchored end at x=90, baseline 28), with the
-// value stroke thinned to 1 at Jeff's approval (Nov 3, 2026; letters stay
-// stroke 3). Letters come from game state, never from the DOM, so drawing
-// them as paths changes nothing about validation or drag.
-function tileSVG(letter, gold, grey) {
+const TILE_LETTER_PATHS = {"A":"M296.1 760Q279.9 760 271.2 746.1Q262.5 732.2 269.5 716.5L432.5 327.3Q441.2 307 460.9 307Q481.7 307 489.3 327.3L652.8 717.7Q659.2 733.9 650.8 746.9Q642.4 760 625.6 760Q616.9 760 609.1 755.1Q601.2 750.1 597.7 741.4L453.9 384.2H470.2L324 741.4Q319.9 750.7 312.1 755.4Q304.3 760 296.1 760ZM326.9 660.2 350.1 610.4H577.5L600.7 660.2Z","B":"M338.5 760Q325.7 760 317 751.3Q308.3 742.6 308.3 729.8V337.2Q308.3 323.8 317 315.4Q325.7 307 338.5 307H477.1Q516.6 307 546.4 322.4Q576.3 337.8 593.4 365Q610.5 392.3 610.5 427.7Q610.5 456.1 595.1 479Q579.8 501.9 553.1 515.2Q591.4 524.5 614.6 551.8Q637.8 579 637.8 623.1Q637.8 663.1 618.9 693.9Q600.1 724.6 566.4 742.3Q532.8 760 489.3 760ZM368.6 704.3H489.3Q516 704.3 536.3 695Q556.6 685.8 568.2 667.8Q579.8 649.8 579.8 623.1Q579.8 598.2 568.2 581.9Q556.6 565.7 536.3 557.3Q516 548.9 489.3 548.9H368.6ZM368.6 493.2H477.1Q510.2 493.2 531.3 477Q552.5 460.7 552.5 427.7Q552.5 394.6 531.3 378.6Q510.2 362.7 477.1 362.7H368.6Z","C":"M495.7 765.8Q448.7 765.8 407.8 748.1Q366.9 730.4 336.5 698.8Q306 667.2 288.9 624.9Q271.8 582.5 271.8 533.2Q271.8 484.5 288.9 442.5Q306 400.4 336.5 368.8Q366.9 337.2 407.5 319.2Q448.1 301.2 495.7 301.2Q540.3 301.2 572.5 312.8Q604.7 324.4 637.2 351.1Q641.8 354.6 644.4 358.3Q647 362.1 647.9 365.9Q648.8 369.7 648.8 374.9Q648.8 385.9 641 393.1Q633.1 400.4 622.1 401.3Q611.1 402.1 600.6 394Q579.2 375.5 556.3 365.6Q533.4 355.7 495.7 355.7Q461.4 355.7 431.3 369.7Q401.1 383.6 378.2 407.9Q355.3 432.3 342.5 464.5Q329.8 496.7 329.8 533.2Q329.8 570.3 342.5 602.5Q355.3 634.7 378.2 659.1Q401.1 683.4 431.3 697.1Q461.4 710.7 495.7 710.7Q525.2 710.7 551.6 700.6Q578 690.4 602.4 672.4Q612.8 664.9 623 665.8Q633.1 666.6 640.1 673.9Q647 681.1 647 693.9Q647 699.7 644.7 705.2Q642.4 710.7 637.8 715.3Q606.5 740.3 570.8 753Q535.1 765.8 495.7 765.8Z","D":"M321.1 760Q308.3 760 299.6 751.3Q290.9 742.6 290.9 729.8V337.2Q290.9 323.8 299.6 315.4Q308.3 307 321.1 307H426.1Q475.9 307 516.8 323.5Q557.7 340.1 587.9 370.5Q618 401 634.3 442.2Q650.5 483.3 650.5 533.2Q650.5 583.1 634.3 624.6Q618 666 587.9 696.5Q557.7 726.9 516.8 743.5Q475.9 760 426.1 760ZM351.2 706.6H426.1Q474.8 706.6 512.2 684.3Q549.6 662 571.1 622.8Q592.5 583.7 592.5 533.2Q592.5 482.2 571.1 443.3Q549.6 404.5 512.2 382.4Q474.8 360.4 426.1 360.4H351.2Z","E":"M345.2 760Q332.4 760 323.7 751.3Q315 742.6 315 729.8V337.2Q315 323.8 323.7 315.4Q332.4 307 345.2 307H607.3Q620.7 307 628.8 314.8Q636.9 322.7 636.9 335.4Q636.9 347.6 628.8 355.2Q620.7 362.7 607.3 362.7H375.3V503.6H541.8Q555.1 503.6 563.2 511.5Q571.4 519.3 571.4 531.5Q571.4 543.7 563.2 551.5Q555.1 559.3 541.8 559.3H375.3V704.3H607.3Q620.7 704.3 628.8 711.9Q636.9 719.4 636.9 731.6Q636.9 744.3 628.8 752.2Q620.7 760 607.3 760Z","F":"M330.4 760Q317.6 760 308.9 751.3Q300.2 742.6 300.2 729.8V337.2Q300.2 323.8 308.9 315.4Q317.6 307 330.4 307H592.5Q605.9 307 614 314.8Q622.1 322.7 622.1 335.4Q622.1 347.6 614 355.2Q605.9 362.7 592.5 362.7H360.5V503.6H527Q540.3 503.6 548.4 511.5Q556.6 519.3 556.6 531.5Q556.6 543.7 548.4 551.5Q540.3 559.3 527 559.3H360.5V729.8Q360.5 742.6 351.8 751.3Q343.1 760 330.4 760Z","G":"M495.7 765.8Q448.7 765.8 407.8 748.1Q366.9 730.4 336.5 698.8Q306 667.2 288.9 624.9Q271.8 582.5 271.8 533.2Q271.8 484.5 288.9 442.5Q306 400.4 336.5 368.8Q366.9 337.2 407.5 319.2Q448.1 301.2 495.7 301.2Q540.3 301.2 572.5 312.8Q604.7 324.4 637.2 351.1Q641.8 354.6 644.4 358.3Q647 362.1 647.9 365.9Q648.8 369.7 648.8 374.9Q648.8 385.9 641 393.4Q633.1 401 621.8 401.6Q610.5 402.1 600.6 394Q579.2 375.5 556.3 365.6Q533.4 355.7 495.7 355.7Q461.4 355.7 431.3 369.7Q401.1 383.6 378.2 407.9Q355.3 432.3 342.5 464.5Q329.8 496.7 329.8 533.2Q329.8 570.3 342.5 602.5Q355.3 634.7 378.2 659.1Q401.1 683.4 431.3 697.1Q461.4 710.7 495.7 710.7Q525.2 710.7 551.6 700.6Q578 690.4 602.4 672.4Q612.8 664.9 623 665.8Q633.1 666.6 640.1 673.9Q647 681.1 647 693.9Q647 699.7 645 705.2Q643 710.7 637.8 715.3Q607 740.9 571.1 753.3Q535.1 765.8 495.7 765.8ZM647 693.9 589.1 682.3V578.5H509Q496.2 578.5 487.6 570.9Q478.9 563.4 478.9 551.8Q478.9 540.2 487.6 532.6Q496.2 525.1 509 525.1H617.5Q630.8 525.1 638.9 533.5Q647 541.9 647 555.3Z","H":"M295.6 760Q282.8 760 274.1 751.3Q265.4 742.6 265.4 729.8V337.2Q265.4 323.8 274.1 315.4Q282.8 307 295.6 307Q308.9 307 317.3 315.4Q325.7 323.8 325.7 337.2V503.6H594.8V337.2Q594.8 323.8 603.6 315.4Q612.3 307 625 307Q638.4 307 646.5 315.4Q654.6 323.8 654.6 337.2V729.8Q654.6 742.6 646.5 751.3Q638.4 760 625 760Q612.3 760 603.6 751.3Q594.8 742.6 594.8 729.8V557H325.7V729.8Q325.7 742.6 317.3 751.3Q308.9 760 295.6 760Z","I":"M460 760Q447.2 760 438.5 751.3Q429.8 742.6 429.8 729.8V337.2Q429.8 323.8 438.5 315.4Q447.2 307 460 307Q473.3 307 481.7 315.4Q490.2 323.8 490.2 337.2V729.8Q490.2 742.6 481.7 751.3Q473.3 760 460 760Z","J":"M443.8 765.8Q403.2 765.8 371.6 748.1Q339.9 730.4 322.3 698.8Q304.6 667.2 304.6 626.6Q304.6 613.3 313.3 604.8Q322 596.4 334.7 596.4Q348.1 596.4 356.5 604.8Q364.9 613.3 364.9 626.6Q364.9 651.5 375 670.7Q385.2 689.8 402.9 700.6Q420.6 711.3 443.8 711.3Q467 711.3 484.9 700.6Q502.9 689.8 513.1 670.7Q523.2 651.5 523.2 626.6V337.2Q523.2 323.8 531.6 315.4Q540 307 552.8 307Q566.1 307 574.8 315.4Q583.5 323.8 583.5 337.2V626.6Q583.5 667.2 565.6 698.8Q547.6 730.4 516.3 748.1Q484.9 765.8 443.8 765.8Z","K":"M354.7 760Q342.6 760 333.6 751.3Q324.6 742.6 324.6 729.8V337.2Q324.6 324.4 333.6 315.7Q342.6 307 354.7 307Q367.5 307 376.2 315.7Q384.9 324.4 384.9 337.2V511.2L576.9 319.2Q583.8 312.2 589.6 309.6Q595.4 307 601.8 307Q616.3 307 622.7 315.7Q629.1 324.4 627.3 336.3Q625.6 348.2 616.3 358.1L468.4 506.5L619.2 711.9Q626.2 721.7 625 733Q623.9 744.3 616.9 752.2Q609.9 760 598.3 760Q582.1 760 573.4 747.2L426.6 548.3L384.9 590.1V729.8Q384.9 742.6 376.2 751.3Q367.5 760 354.7 760Z","L":"M361.4 760Q348.6 760 340.2 751.3Q331.8 742.6 331.8 729.8V337.2Q331.8 324.4 340.5 315.7Q349.2 307 361.4 307Q374.2 307 382.9 315.7Q391.6 324.4 391.6 337.2V699.7H601.5Q614.3 699.7 623 708.4Q631.7 717.1 631.7 729.8Q631.7 742.6 623 751.3Q614.3 760 601.5 760Z","M":"M263.4 760Q250.6 760 241.9 751.3Q233.2 742.6 233.2 729.8V337.2Q233.2 323.8 241.9 315.4Q250.6 307 263.4 307Q280.8 307 290.1 323.3L471.6 686.9H453L629.9 323.3Q639.2 307 656.6 307Q669.4 307 678.1 315.4Q686.8 323.8 686.8 337.2V729.8Q686.8 742.6 677.8 751.3Q668.8 760 656.6 760Q643.9 760 635.2 751.3Q626.5 742.6 626.5 729.8V420.7L638.1 417.8L486.1 727.5Q476.2 742.6 460 742.6Q440.9 742.6 432.2 724.6L281.9 423.6L293.5 420.7V729.8Q293.5 742.6 284.8 751.3Q276.1 760 263.4 760Z","N":"M306.9 760Q294.1 760 285.7 751.3Q277.3 742.6 277.3 729.8V337.2Q277.3 323.8 285.7 315.4Q294.1 307 306.9 307Q320.8 307 330.1 318L583 654.4V337.2Q583 323.8 591.7 315.4Q600.4 307 613.1 307Q626.5 307 634.6 315.4Q642.7 323.8 642.7 337.2V729.8Q642.7 742.6 634.6 751.3Q626.5 760 613.1 760Q607.3 760 600.6 757.4Q594 754.8 589.9 749.6L337 413.2V729.8Q337 742.6 328.6 751.3Q320.2 760 306.9 760Z","O":"M460.3 765.8Q409.2 765.8 366.9 748.7Q324.6 731.6 294.1 700.6Q263.7 669.5 246.9 626.9Q230 584.3 230 533.2Q230 482.2 246.9 439.8Q263.7 397.5 294.1 366.5Q324.6 335.4 366.9 318.3Q409.2 301.2 460.3 301.2Q511.3 301.2 553.4 318.3Q595.4 335.4 626.2 366.5Q656.9 397.5 673.7 439.8Q690.6 482.2 690.6 533.2Q690.6 584.3 673.7 626.9Q656.9 669.5 626.2 700.6Q595.4 731.6 553.4 748.7Q511.3 765.8 460.3 765.8ZM460.3 711.3Q498 711.3 529.6 697.7Q561.2 684 584.4 660Q607.6 635.9 620.1 603.4Q632.6 570.9 632.6 533.2Q632.6 495.5 620.1 463Q607.6 430.6 584.4 406.5Q561.2 382.4 529.6 369.1Q498 355.7 460.3 355.7Q422.6 355.7 391 369.1Q359.4 382.4 336.5 406.5Q313.6 430.6 300.8 463Q288 495.5 288 533.2Q288 570.9 300.8 603.4Q313.6 635.9 336.5 660Q359.4 684 391 697.7Q422.6 711.3 460.3 711.3Z","P":"M367.5 760Q354.7 760 346 751.3Q337.3 742.6 337.3 729.8V337.2Q337.3 323.8 346 315.4Q354.7 307 367.5 307H483.5Q527 307 560.6 326.2Q594.3 345.3 613.1 379.2Q632 413.2 632 457.2Q632 499.6 613.1 532.6Q594.3 565.7 560.6 584.3Q527 602.8 483.5 602.8H397.7V729.8Q397.7 742.6 389.2 751.3Q380.8 760 367.5 760ZM397.7 547.1H483.5Q510.2 547.1 530.5 535.5Q550.8 523.9 562.4 503.6Q574 483.3 574 457.2Q574 429.4 562.4 408.2Q550.8 387.1 530.5 374.9Q510.2 362.7 483.5 362.7H397.7Z","Q":"M618.6 750.7 497.4 629.5Q488.1 620.2 488.1 608.9Q488.1 597.6 497.4 588.3Q506.7 579 518 579Q529.3 579 538.6 588.3L659.8 710.1Q668.5 719.4 668.8 730.4Q669.1 741.4 659.8 750.7Q650.5 760 639.2 760Q627.9 760 618.6 750.7ZM460.3 765.8Q409.2 765.8 366.9 748.7Q324.6 731.6 294.1 700.6Q263.7 669.5 246.9 626.9Q230 584.3 230 533.2Q230 482.2 246.9 439.8Q263.7 397.5 294.1 366.5Q324.6 335.4 366.9 318.3Q409.2 301.2 460.3 301.2Q511.3 301.2 553.4 318.3Q595.4 335.4 626.2 366.5Q656.9 397.5 673.7 439.8Q690.6 482.2 690.6 533.2Q690.6 584.3 673.7 626.9Q656.9 669.5 626.2 700.6Q595.4 731.6 553.4 748.7Q511.3 765.8 460.3 765.8ZM460.3 711.3Q498 711.3 529.6 697.7Q561.2 684 584.4 660Q607.6 635.9 620.1 603.4Q632.6 570.9 632.6 533.2Q632.6 495.5 620.1 463Q607.6 430.6 584.4 406.5Q561.2 382.4 529.6 369.1Q498 355.7 460.3 355.7Q422.6 355.7 391 369.1Q359.4 382.4 336.5 406.5Q313.6 430.6 300.8 463Q288 495.5 288 533.2Q288 570.9 300.8 603.4Q313.6 635.9 336.5 660Q359.4 684 391 697.7Q422.6 711.3 460.3 711.3Z","R":"M364.9 760Q352.1 760 343.4 751.3Q334.7 742.6 334.7 729.8V337.2Q334.7 323.8 343.4 315.4Q352.1 307 364.9 307H469.3Q512.8 307 546.4 325.3Q580.1 343.6 598.9 375.5Q617.8 407.4 617.8 449.7Q617.8 489.1 598.9 519.9Q580.1 550.6 546.4 568Q512.8 585.4 469.3 585.4H395V729.8Q395 742.6 386.6 751.3Q378.2 760 364.9 760ZM605.6 760Q597.5 760 590.8 756.5Q584.1 753 579.5 745.5L475.1 577.3L533.7 560.5L628.8 713.6Q639.2 730.4 631.7 745.2Q624.1 760 605.6 760ZM395 529.7H469.3Q496 529.7 516.3 519.6Q536.6 509.4 548.2 491.2Q559.8 472.9 559.8 449.7Q559.8 424.2 548.2 404.5Q536.6 384.7 516.3 373.7Q496 362.7 469.3 362.7H395Z","S":"M462.3 765.8Q425.2 765.8 391.6 754.2Q357.9 742.6 333 721.7Q308 700.8 296.4 673.6Q290.6 661.4 296.7 651Q302.8 640.5 317.3 637.6Q327.8 635.3 337.9 640.8Q348.1 646.3 353.3 657.3Q360.2 671.8 376.2 684Q392.1 696.2 414.8 703.7Q437.4 711.3 462.3 711.3Q490.2 711.3 513.6 702.6Q537.1 693.9 551.6 677.3Q566.1 660.8 566.1 636.5Q566.1 605.7 542.1 581.4Q518 557 462.9 551.2Q391 544.2 349.8 508.9Q308.6 473.5 308.6 421.3Q308.6 383 330.1 356.3Q351.5 329.6 388.4 315.7Q425.2 301.8 470.4 301.8Q505.8 301.8 532.2 311.7Q558.6 321.5 578.3 338.9Q598 356.3 612.5 380.1Q620.7 392.9 619.2 404.2Q617.8 415.5 607.9 421.9Q596.9 428.8 584.1 424.8Q571.4 420.7 565 409.7Q555.7 392.9 542.4 381.3Q529 369.7 511 363Q493.1 356.3 468.7 356.3Q425.8 355.7 396.8 372.3Q367.8 388.8 367.8 423Q367.8 440.4 376.8 456.4Q385.8 472.3 409.8 483.9Q433.9 495.5 479.1 500.2Q548.2 507.1 586.7 542.2Q625.3 577.3 625.3 634.7Q625.3 667.8 611.7 692.1Q598 716.5 575.1 733Q552.2 749.6 522.9 757.7Q493.6 765.8 462.3 765.8Z","T":"M460.3 760Q447.5 760 438.8 751.3Q430.1 742.6 430.1 729.8V307H490.5V729.8Q490.5 742.6 481.7 751.3Q473 760 460.3 760ZM304.8 362.7Q292.7 362.7 284.8 354.9Q277 347 277 334.9Q277 322.7 284.8 314.8Q292.7 307 304.8 307H615.2Q627.3 307 635.2 314.8Q643 322.7 643 334.9Q643 347 635.2 354.9Q627.3 362.7 615.2 362.7Z","U":"M462.6 769.3Q406.9 769.3 364 748.7Q321.1 728.1 297 691.6Q272.9 655 272.9 608V337.2Q272.9 323.8 281.6 315.4Q290.3 307 303.1 307Q316.4 307 324.9 315.4Q333.3 323.8 333.3 337.2V608Q333.3 639.4 349.8 663.4Q366.3 687.5 395.6 701.1Q424.9 714.8 462.6 714.8Q499.1 714.8 527.3 701.1Q555.4 687.5 571.4 663.4Q587.3 639.4 587.3 608V337.2Q587.3 323.8 596 315.4Q604.7 307 617.5 307Q630.8 307 638.9 315.4Q647 323.8 647 337.2V608Q647 655 623.6 691.6Q600.1 728.1 558.3 748.7Q516.6 769.3 462.6 769.3Z","V":"M459.7 760Q441.1 760 432.5 740.9L262.5 352.3Q254.4 332.5 260.8 319.8Q267.1 307 285.1 307Q305.4 307 313 325L462 682.9H455.6L607.6 325Q612.2 314.6 618.3 310.8Q624.4 307 634.9 307Q652.3 307 658.9 319.5Q665.6 332 658.6 347L487 740.9Q482.9 750.1 476.2 755.1Q469.6 760 459.7 760Z","W":"M342.3 760Q331.8 760 323.7 753.6Q315.6 747.2 312.1 736.2L195.5 348.8Q189.7 329.6 196.4 318.3Q203.1 307 218.1 307Q228 307 236.1 312.5Q244.2 318 247.7 329.6L349.2 683.4H336.5L430.4 333.1Q432.7 324.4 440.9 318.6Q449 312.8 459.4 312.8Q468.7 312.8 477.1 317.7Q485.5 322.7 487.8 332.5L582.4 683.4H570.8L672.9 326.7Q678.7 307 702.4 307Q718.7 307 723.3 319.5Q728 332 723.3 348.8L606.7 735.6Q602.7 746.7 594.8 753.3Q587 760 576.6 760Q565.6 760 557.7 753Q549.9 746.1 546.4 736.2L453 375.5H467L372.4 735.6Q368.4 746.7 360.5 753.3Q352.7 760 342.3 760Z","X":"M308.6 760Q295.3 760 288.3 751.6Q281.4 743.2 281.4 731.9Q281.4 720.6 288.3 711.3L434.5 516.4L460.6 493.2L594 315.7Q602.1 307 615.4 307Q627.6 307 634.6 314.6Q641.5 322.1 642.1 333.1Q642.7 344.1 635.7 354.6L494.8 542.5L469.9 564.5L329.5 751.3Q320.8 760 308.6 760ZM612 760Q604.4 760 598.9 757.4Q593.4 754.8 588.8 749L453.6 561.6L432.2 543.7L295.9 354.6Q288.9 345.3 290.1 334.3Q291.2 323.3 298.5 315.1Q305.7 307 317.9 307Q333 307 339.4 315.7L468.1 494.4L490.2 512.3L633.4 711.3Q640.4 720.6 639.8 732.2Q639.2 743.8 632 751.9Q624.7 760 612 760Z","Y":"M459.4 760Q447.2 760 438.5 751.3Q429.8 742.6 429.8 729.8V594.7L275 354Q267.4 341.8 269.2 331.1Q270.9 320.4 279.3 313.7Q287.7 307 298.8 307Q308.6 307 314.4 311.4Q320.2 315.7 325.4 323.8L472.8 557.6H449.6L599.2 321.5Q603.8 314.6 610.2 310.8Q616.6 307 625.9 307Q636.3 307 643.3 314.3Q650.2 321.5 651.4 332.2Q652.6 343 645.6 354L489.6 594.7V729.8Q489.6 742.6 480.9 751.3Q472.2 760 459.4 760Z","Z":"M306.3 760Q293 760 285.1 751.3Q277.3 742.6 276.4 731.3Q275.6 720 282.5 711.3L566.1 360.4H312.1Q297.6 360.4 290.3 353.1Q283.1 345.9 283.7 334.9Q283.1 322.7 291.8 314.8Q300.5 307 313.3 307H612.5Q625.9 307 634 315.1Q642.1 323.3 643.3 334.6Q644.4 345.9 636.9 354.6L352.1 706.6H612.5Q625.9 706.6 634 714.5Q642.1 722.3 642.1 732.7Q642.1 745.5 634 752.8Q625.9 760 612.5 760Z"};
+const TILE_VALUE_PATHS = {"1":"M761.9 280V251.4H809.6V120L763.4 148.9V118.7L811.7 87.4H848V251.4H892.2V280Z","2":"M754 280V253.3Q761.5 236.8 775.4 221.1Q789.3 205.4 810.3 188.3Q830.5 171.9 838.7 161.2Q846.8 150.5 846.8 140.3Q846.8 115.1 821.5 115.1Q809.2 115.1 802.7 121.7Q796.2 128.4 794.3 141.6L755.6 139.5Q758.9 112.7 775.7 98.6Q792.4 84.5 821.2 84.5Q852.4 84.5 869.1 98.7Q885.8 112.9 885.8 138.6Q885.8 152.2 880.4 163.1Q875.1 174 866.8 183.3Q858.4 192.5 848.3 200.6Q838.1 208.6 828.5 216.3Q818.9 223.9 811.1 231.7Q803.2 239.5 799.4 248.4H888.8V280Z","3":"M889.9 226.5Q889.9 253.6 872.1 268.4Q854.3 283.1 821.5 283.1Q790.5 283.1 772.2 268.9Q753.8 254.6 750.7 227.6L789.8 224.2Q793.5 252 821.4 252Q835.2 252 842.9 245.1Q850.5 238.3 850.5 224.2Q850.5 211.4 841.2 204.5Q831.9 197.7 813.6 197.7H800.2V166.7H812.8Q829.3 166.7 837.7 159.9Q846 153.1 846 140.5Q846 128.7 839.4 121.9Q832.7 115.1 820 115.1Q808.1 115.1 800.8 121.7Q793.5 128.2 792.4 140.3L754 137.5Q757 112.7 774.6 98.6Q792.3 84.5 820.7 84.5Q850.9 84.5 867.9 98.1Q885 111.7 885 135.8Q885 153.8 874.4 165.4Q863.8 177.1 843.8 180.9V181.4Q866 184 877.9 196Q889.9 207.9 889.9 226.5Z","4":"M872.8 240.8V280H836.2V240.8H748.5V211.9L829.9 87.4H872.8V212.2H898.5V240.8ZM836.2 149.2Q836.2 141.8 836.6 133.2Q837.1 124.6 837.4 122.1Q833.8 129.7 824.5 144.2L779.8 212.2H836.2Z","5":"M892.2 215.9Q892.2 246.5 873.1 264.6Q854.1 282.7 820.8 282.7Q791.9 282.7 774.4 269.7Q757 256.6 752.9 231.9L791.3 228.7Q794.3 241 802 246.6Q809.6 252.2 821.2 252.2Q835.6 252.2 844.2 243.1Q852.7 233.9 852.7 216.7Q852.7 201.5 844.6 192.4Q836.6 183.3 822.1 183.3Q806.1 183.3 796 195.8H758.5L765.2 87.4H881V115.9H800.1L796.9 164.6Q810.9 152.3 831.8 152.3Q859.3 152.3 875.7 169.4Q892.2 186.5 892.2 215.9Z","6":"M889.9 217Q889.9 247.7 872.7 265.2Q855.4 282.7 825.1 282.7Q791 282.7 772.8 258.9Q754.5 235 754.5 188.1Q754.5 136.6 773.1 110.5Q791.6 84.5 826 84.5Q850.5 84.5 864.7 95.3Q878.8 106.1 884.7 128.8L848.5 133.8Q843.3 114.8 825.2 114.8Q809.8 114.8 800.9 130.3Q792.1 145.7 792.1 177.2Q798.3 166.9 809.2 161.5Q820.2 156 834 156Q859.8 156 874.8 172.4Q889.9 188.8 889.9 217ZM851.3 218.1Q851.3 201.7 843.7 193Q836.2 184.3 822.9 184.3Q810.2 184.3 802.5 192.4Q794.9 200.6 794.9 214Q794.9 230.8 802.9 241.8Q810.9 252.8 823.8 252.8Q836.8 252.8 844.1 243.6Q851.3 234.3 851.3 218.1Z","8":"M891.4 225.7Q891.4 252.8 873.5 267.8Q855.6 282.7 822.3 282.7Q789.4 282.7 771.3 267.8Q753.2 252.9 753.2 226Q753.2 207.5 763.8 194.9Q774.5 182.2 792.4 179.2V178.7Q776.8 175.3 767.2 163.2Q757.7 151.2 757.7 135.5Q757.7 111.8 774.4 98.2Q791.2 84.5 821.8 84.5Q853.1 84.5 869.9 97.8Q886.6 111.2 886.6 135.8Q886.6 151.5 877.1 163.4Q867.6 175.3 851.6 178.4V179Q870.2 182 880.8 194.2Q891.4 206.4 891.4 225.7ZM847.1 137.8Q847.1 124.1 840.8 117.8Q834.5 111.4 821.8 111.4Q796.9 111.4 796.9 137.8Q796.9 165.4 822.1 165.4Q834.6 165.4 840.9 159Q847.1 152.6 847.1 137.8ZM851.6 222.6Q851.6 192.4 821.5 192.4Q807.6 192.4 800.1 200.3Q792.7 208.2 792.7 223.1Q792.7 240.1 800.1 247.9Q807.4 255.7 822.6 255.7Q837.5 255.7 844.6 247.9Q851.6 240.1 851.6 222.6Z","9":"M889.6 180.6Q889.6 231.9 870.9 257.3Q852.1 282.7 817.7 282.7Q792.3 282.7 777.8 271.9Q763.4 261 757.4 237.5L793.5 232.4Q798.8 252.5 818.1 252.5Q834.2 252.5 842.9 237.1Q851.6 221.6 851.9 191.3Q846.7 201.5 834.9 207.3Q823 213.1 809.4 213.1Q783.9 213.1 769 195.8Q754 178.6 754 149Q754 118.7 771.6 101.6Q789.1 84.5 821.2 84.5Q855.8 84.5 872.7 108.5Q889.6 132.5 889.6 180.6ZM849 153.7Q849 135.8 841.1 125.2Q833.3 114.6 820.3 114.6Q807.6 114.6 800.3 123.8Q792.9 133 792.9 149.3Q792.9 165.3 800.2 174.9Q807.4 184.6 820.4 184.6Q832.7 184.6 840.9 176.2Q849 167.8 849 153.7Z","10":"M606.2 280V251.4H653.9V120L607.7 148.9V118.7L656 87.4H692.3V251.4H736.5V280Z M888.5 183.6Q888.5 232.4 871.8 257.6Q855 282.7 821.5 282.7Q755.4 282.7 755.4 183.6Q755.4 149 762.6 127.1Q769.8 105.3 784.3 94.9Q798.8 84.5 822.6 84.5Q856.8 84.5 872.7 109.2Q888.5 134 888.5 183.6ZM850 183.6Q850 157 847.4 142.2Q844.8 127.4 839 121Q833.3 114.6 822.3 114.6Q810.7 114.6 804.8 121.1Q798.8 127.6 796.3 142.3Q793.8 157 793.8 183.6Q793.8 210 796.4 224.8Q799.1 239.7 804.9 246.1Q810.7 252.5 821.8 252.5Q832.7 252.5 838.7 245.8Q844.6 239 847.3 224.1Q850 209.2 850 183.6Z"};
+// v246 (Jeff, Dec 4, 2026): baked paths are back, at 10x resolution.
+// v245's real-text rendering made the W render bolder than the other
+// letters (Comfortaa's own weight varies by glyph) — the baked paths
+// keep every letter the same bold weight via the uniform stroke
+// (letters stroke-width 30, values 10, paint-order stroke, round
+// joins — the v244 treatment, scaled x10 into a 1000-unit viewBox,
+// coordinates at 3-decimal precision). The face is an SVG rounded
+// rect and the ring is an SVG stroke, so the corners and the ring
+// rasterize as one unit with the face — no CSS border-radius clip,
+// no box-shadow seam, no dark hairline at the ring/face boundary.
+// The tile's CSS background and box-shadow rings are gone; the SVG
+// defines the shape. kind is the tile's context ('board' 32px,
+// 'rack' 54px, 'ghost' 92px, 'mini' 6px) so the 8px corner radius
+// and the 2px ring stay exact at every size. ring is null, 'gold'
+// (#ffd166: pending / selected) or 'white' (#fff: last word).
+function tileSVG(letter, gold, grey, kind, ring) {
   const val = ({ A: 1, B: 4, C: 4, D: 3, E: 1, F: 5, G: 3, H: 4, I: 1, J: 9, K: 6, L: 2, M: 4, N: 2, O: 1, P: 4, Q: 10, R: 1, S: 1, T: 1, U: 2, V: 6, W: 5, X: 8, Y: 5, Z: 9 })[letter];
   const gid = 'tg' + (tileSVG.n = (tileSVG.n || 0) + 1);
-  // v217: gold tiles (review Optimal reveal) — a gold gradient
-  // with BLACK letters and BLACK point numbers (the same #1a1d24
-  // as the blue tiles).
-  // v234: grey tiles (pre-placed tiles on the opponent's turn) — a
-  // muted slate gradient, fully opaque, so the premium square behind
-  // is completely hidden. The letter stays #1a1d24 (readable on the
-  // mid-tone slate) and the gold pending ring stays (CSS).
-  // v242: the face rect is FULL-BLEED (0,0,100,100, no rx, no
-  // stroke) — the old 0.5-unit inset rect with rx=9 and a
-  // semi-transparent edge stroke fought the CSS border-radius
-  // (8px) at every size, which made the corners look jagged, let
-  // the blue CSS background bleed through the stroke at the
-  // perimeter, and put a dark line between the tile and its
-  // white/gold ring. Now the gradient covers the whole tile and
-  // the CSS border-radius:8px + overflow:hidden is the ONLY corner
-  // geometry — one smooth, anti-aliased curve at every size, and
-  // the box-shadow rings follow that same radius exactly.
-  // v245 (Jeff, Dec 4, 2026): letters and point values are REAL
-  // TEXT again (<text> in the SVG, Comfortaa Bold 58px centred at
-  // x=46 baseline 76; value Arial Bold 28px end-anchored at x=90
-  // baseline 28 — the exact size/position the baked paths used),
-  // not baked bezier paths. The baked paths (TILE_LETTER_PATHS /
-  // TILE_VALUE_PATHS, deleted with this change) rendered the
-  // curved letters (S, Q, A, Y) as generic path outlines, whose
-  // anti-aliasing staircases visibly at the small tile sizes
-  // (34px board, 60px rack) and on zoom; the font engine's glyph
-  // rasterizer (hinting + subpixel AA) draws the same Comfortaa
-  // curves smoothly at every size. The face, corners, rings and
-  // variants are unchanged — only the glyph rendering changed.
+  const sizePx = { board: 32, rack: 54, ghost: 92, mini: 6 }[kind] || 32;
+  const R = (8 / sizePx) * 1000; // 8px corner radius, in viewBox units
+  const M = (2 / sizePx) * 1000; // 2px ring width, in viewBox units
+  // The SVG element is 4px larger than the tile (CSS inset:-2px), so
+  // the 2px ring can sit outside the face; the viewBox is expanded
+  // by the same margin (plus 1 unit) so the face still maps to
+  // exactly the tile size.
+  const vb = (-M - 1) + ' ' + (-M - 1) + ' ' + (1000 + 2 * M + 2) + ' ' + (1000 + 2 * M + 2);
   const stops = grey ? ['#7e99a4', '#647f8b', '#4e6873'] : gold ? ['#ffe9a8', '#ffd166', '#e0a92e'] : ['#7df3ff', '#03eaff', '#00b8d2'];
-  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${stops[0]}"/><stop offset="50%" stop-color="${stops[1]}"/><stop offset="100%" stop-color="${stops[2]}"/></linearGradient></defs><rect x="0" y="0" width="100" height="100" fill="url(#${gid})"/><text x="46" y="76" text-anchor="middle" font-family="Comfortaa, sans-serif" font-weight="700" font-size="58" fill="#1a1d24">${letter}</text><text x="90" y="28" text-anchor="end" font-family="Arial, sans-serif" font-weight="700" font-size="28" fill="#1a1d24">${val}</text></svg>`;
+  const ringColor = ring === 'white' ? '#fff' : ring === 'gold' ? '#ffd166' : null;
+  // v246: the ring is drawn UNDER the face, stroke 4, at exactly
+  // the face's position (same x/y/w/h/rx). The face (drawn next,
+  // opaque) covers the ring's inner 2px, so the visible ring is
+  // exactly the outer 2px and its inner boundary IS the face's
+  // edge — no independent AA seam between two shapes (the old
+  // ring-on-top left a dark hairline where its inner edge met the
+  // face). The visible band is concentric: outer radius R+2px, inner R.
+  const ringEl = ringColor ? `<rect x="0" y="0" width="1000" height="1000" rx="${R}" fill="none" stroke="${ringColor}" stroke-width="4" vector-effect="non-scaling-stroke"/>` : '';
+  return `<svg viewBox="${vb}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${stops[0]}"/><stop offset="50%" stop-color="${stops[1]}"/><stop offset="100%" stop-color="${stops[2]}"/></linearGradient></defs>${ringEl}<rect x="0" y="0" width="1000" height="1000" rx="${R}" fill="url(#${gid})"/><path d="${TILE_LETTER_PATHS[letter]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="30" stroke-linejoin="round" paint-order="stroke"/><path d="${TILE_VALUE_PATHS[String(val)]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="10" stroke-linejoin="round" paint-order="stroke"/></svg>`;
 }
 // Out of time = human clock at 0 (displayed, i.e. elapsed-adjusted on
 // your turn), whatever the turn field currently says: after timeout the
@@ -4726,7 +4719,7 @@ function renderReviewRack(rack) {
     const t = document.createElement('div');
     if (letters && letters[i]) {
       t.className = 'tile';
-      t.innerHTML = tileSVG(letters[i]);
+      t.innerHTML = tileSVG(letters[i], false, false, 'rack');
       t.dataset.letter = letters[i];
     } else {
       t.className = 'tile empty';
@@ -4906,7 +4899,7 @@ function reviewApplyGold(mv, n) {
     if (!cell) return;
     const t = document.createElement('div');
     t.className = 'tile gold';
-    t.innerHTML = tileSVG(p.letter, true);
+    t.innerHTML = tileSVG(p.letter, true, false, 'board');
     t.addEventListener('pointerdown', () => {
       if (!$('defPopover').classList.contains('hidden')) return;
       defJustOpened = true;
@@ -5019,7 +5012,7 @@ function renderReplay() {
     const letter = st.board[r][c];
     cell.textContent = letter ? '' : (prem || '');
     if (letter) {
-      const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = tileSVG(letter);
+      const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = tileSVG(letter, false, false, 'board', lastCells.has(r + ',' + c) ? 'white' : null);
       // v163: definitions work during a review too — the same tap
       // opens the word's definition, read off the board at this
       // replay step (showDefinition uses the viewed board).
@@ -5355,11 +5348,11 @@ function renderGame() {
       // current turn's variant, like the rack preservation below.
       if (pend && pend === livePlacedDragPend && livePlacedDragEl) {
         livePlacedDragEl.className = 'tile pending' + (isPre ? ' preplaced grey' : '');
-        livePlacedDragEl.innerHTML = tileSVG(letter, false, isPre);
+        livePlacedDragEl.innerHTML = tileSVG(letter, false, isPre, 'board', 'gold');
         cell.appendChild(livePlacedDragEl);
       } else {
       const t = document.createElement('div'); t.className = 'tile' + (pend ? ' pending' : '') + (isPre ? ' preplaced grey' : '');
-      t.innerHTML = tileSVG(letter, false, isPre);
+      t.innerHTML = tileSVG(letter, false, isPre, 'board', pend ? 'gold' : (lastSet.has(r + ',' + c) ? 'white' : null));
       if (pend) enablePlacedDrag(t, pend);
       else t.addEventListener('pointerdown', () => {
         // If a definition is already open, this tap only dismisses it —
@@ -5423,23 +5416,22 @@ function renderGame() {
       // and keeping it alive keeps the touch target (and the pointerup
       // path to the document) intact. Opacity stays 0 while held.
       liveDragTileEl.style.opacity = '0';
-      // v242: the selection ring is a box-shadow, not an outline —
-      // same flush, same-radius ring as the pending/last-word rings.
-      // The grey class follows the turn, like the tile art below.
-      liveDragTileEl.style.boxShadow = (selectedRack === idx ? '0 0 0 2px #ffd166' : '');
+      // v246: the selection ring is an SVG stroke now (tileSVG
+      // ring='gold'), not a box-shadow — same flush, same-radius
+      // ring as the pending/last-word rings. The grey class follows
+      // the turn, like the tile art below.
       liveDragTileEl.classList.toggle('grey', rackGrey);
       // v238: refresh the tile's art to the current turn's variant, so
       // a mid-drag turn flip does not leave it blue in a grey rack
       // (or vice versa) once the drag ends and its opacity returns.
       // Rewriting innerHTML is safe here: the drag listener lives on
       // the div, not on the SVG.
-      liveDragTileEl.innerHTML = tileSVG(letter, false, rackGrey);
+      liveDragTileEl.innerHTML = tileSVG(letter, false, rackGrey, 'rack', selectedRack === idx ? 'gold' : null);
       rackEl.appendChild(liveDragTileEl);
       return;
     }
     const t = document.createElement('div'); t.className = 'tile' + (rackGrey ? ' grey' : ''); t.dataset.idx = idx;
-    t.innerHTML = tileSVG(letter, false, rackGrey);
-    if (selectedRack === idx) t.style.boxShadow = '0 0 0 2px #ffd166';
+    t.innerHTML = tileSVG(letter, false, rackGrey, 'rack', selectedRack === idx ? 'gold' : null);
     // v233: a render mid-rack-drag rebuilds the rack, so the dragged
     // tile's new element must be hidden again (the ghost is the tile
     // while it is held) — otherwise the tile shows both in the rack
@@ -9055,7 +9047,7 @@ function clearDropHighlights() { document.querySelectorAll('#board .cell.drop-ta
 // as the rack tile being held. Puzzle drags pass nothing and stay blue.
 function showGhost(letter, x, y, grey) {
   const ghost = $('dragGhost');
-  ghost.innerHTML = tileSVG(letter, false, grey);
+  ghost.innerHTML = tileSVG(letter, false, grey, 'ghost');
   ghost.classList.toggle('grey', !!grey);
   dragGhostLetter = letter; dragGhostGrey = !!grey;
   ghost.classList.remove('hidden');
@@ -9074,7 +9066,7 @@ function refreshDragGhost() {
   if (!ghost || ghost.classList.contains('hidden')) return;
   const grey = !!(game && game.status === 'active' && game.clocks.turn !== 'human');
   if (grey === dragGhostGrey) return;
-  ghost.innerHTML = tileSVG(dragGhostLetter, false, grey);
+  ghost.innerHTML = tileSVG(dragGhostLetter, false, grey, 'ghost');
   ghost.classList.toggle('grey', grey);
   dragGhostGrey = grey;
 }
@@ -9176,7 +9168,18 @@ function enableRackDrag(el, idx) {
       // Tap (not a drag): click-to-place selection. No re-render here — the
       // old code re-rendered on pointerup and killed the following click.
       selectedRack = (selectedRack === idx ? null : idx);
-      [...$('rack').querySelectorAll('.tile')].forEach(t => t.style.boxShadow = (Number(t.dataset.idx) === selectedRack ? '0 0 0 2px #ffd166' : ''));
+      // v246: the selection ring is an SVG stroke now, so the tap
+      // refreshes the two affected tiles' art instead of setting
+      // a box-shadow. The tile divs stay put (only their SVG
+      // content changes), so the following click still lands.
+      [...$('rack').querySelectorAll('.tile')].forEach(t => {
+        if (!t.dataset.idx) return; // empty slot
+        const ri = Number(t.dataset.idx);
+        const rl = game.humanRack && game.humanRack[ri];
+        if (!rl) return;
+        const rg = !!(game && game.status === 'active' && game.clocks.turn !== 'human');
+        t.innerHTML = tileSVG(rl, false, rg, 'rack', ri === selectedRack ? 'gold' : null);
+      });
       return;
     }
     if (myDrop && myDrop.kind === 'board') {
@@ -10413,7 +10416,7 @@ const CENSORED_DEF_WORDS = new Set([
 // Profanity roots, longest first: the mask hides the last 2 letters
 // of the root inside the word (FUCK -> FU**, BULLSHIT -> BULLSH**).
 const CENSORED_ROOTS = ['BASTARD', 'WETBACK', 'BELLEND', 'BOLLOCK', 'FAGGOT', 'KAFFIR', 'NIGGER', 'BITCH', 'PUSSY', 'WHORE', 'CHINK', 'NIGGA', 'PRICK', 'FUCK', 'SHIT', 'CUNT', 'COCK', 'DICK', 'PISS', 'WANK', 'ARSE', 'SLUT', 'FAG', 'TWAT', 'KNOB', 'DYKE', 'KIKE', 'SPIC', 'JAP', 'DAGO', 'GOOK', 'ASS'];
-const NAUGHTY_DEF = "can't show this definition, it's a naughty word.";
+const NAUGHTY_DEF = "can't show this definition, it's a naughty word";
 function maskWord(word) {
   const s = String(word || '');
   const up = s.toUpperCase();

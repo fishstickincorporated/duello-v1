@@ -257,31 +257,35 @@ name or a big score never reflows the board. Names never wrap. */
 .inner-glow.on{opacity:1}
 .inner-glow .glow-cell{border-radius:8px;aspect-ratio:1;animation:glow 3.2s ease-in-out infinite}
 @keyframes glow{0%,100%{box-shadow:inset 0 0 0 2px rgba(3,234,255,.35)}50%{box-shadow:inset 0 0 0 2px rgba(3,234,255,.9)}}
-.tile{width:100%;height:100%;aspect-ratio:1;border-radius:8px;overflow:hidden;background:linear-gradient(180deg,#7df3ff 0%,#03eaff 50%,#00b8d2 100%);box-shadow:none;color:#1a1d24;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;position:relative;cursor:grab;user-select:none;touch-action:none}
-/* v217: review Optimal reveal — gold tiles (the SVG face is gold
-   too; this paints the tile behind it, notably the rounded
-   corners the SVG rect does not cover). Black letters/numbers
-   come from the gold tileSVG variant. */
-.tile.gold{background:linear-gradient(180deg,#ffe9a8 0%,#ffd166 50%,#e0a92e 100%)}
-/* v242: grey tiles (pre-placed / opponent-turn rack) — the same slate
-   gradient as the grey tileSVG variant, painted behind it. The SVG
-   face is opaque and full-bleed now, so this never shows through;
-   it is here so a grey tile can never read blue from the default
-   .tile background (the blue at the bottom of grey tiles was the
-   blue-teal bottom inset shadow plus the blue background bleeding
-   through the old semi-transparent SVG edge stroke). */
-.tile.grey{background:linear-gradient(180deg,#7e99a4 0%,#647f8b 50%,#4e6873 100%)}
-.tile svg,.drag-ghost svg{width:100%;height:100%;display:block;pointer-events:none}
-/* v242: the pending (gold) and last-word (white) borders are
-   box-shadow rings, not outlines. An outline on a rounded tile
-   left a dark gap line between the ring and the tile (the old
-   semi-transparent SVG edge stroke) and its corner radius ran
-   wider than the tile's, so the corners showed a dark wedge. A
-   box-shadow ring sits flush on the tile's edge, follows the
-   tile's border-radius exactly (same 8px corner), and the 2px
-   spread is 1px thicker than the old 1px outline, all on the
-   outside — nothing encroaches on the tile. */
-.tile.pending{box-shadow:0 0 0 2px #ffd166}
+/* v246 (Jeff, Dec 4, 2026): the tile's shape, corners and ring are
+   drawn by the tile SVG now (rounded-rect face + stroked ring, one
+   rasterization), so the tile itself is transparent with no clip:
+   overflow:hidden would cut the 2px ring that sits outside the face,
+   and a CSS background would show as a square halo at the rounded
+   corners. border-radius stays for the .tile.empty slots (their own
+   dark background, no SVG inside). */
+.tile{width:100%;height:100%;aspect-ratio:1;border-radius:8px;background:transparent;box-shadow:none;color:#1a1d24;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;position:relative;cursor:grab;user-select:none;touch-action:none}
+/* v246: the gold/grey tile colours come from the tile SVG now; the
+   tile's own background is transparent so it can never show as a
+   square halo at the rounded corners. */
+.tile.gold{background:transparent}
+/* v246: the grey tile colour comes from the tile SVG now (see .tile). */
+.tile.grey{background:transparent}
+/* v246: the tile SVG is 4px larger than the tile (inset:-2px) so its
+   2px ring can sit outside the face, in the grid gap — the viewBox
+   is expanded by the same margin, so the face still maps to exactly
+   the tile size. The SVG is absolutely positioned, so the tile's
+   size still comes from its parent (cell / rack grid). */
+.tile svg,.drag-ghost svg{position:absolute;inset:-2px;width:auto;height:auto;display:block;pointer-events:none}
+/* v246: the pending (gold) and last-word (white) rings are SVG
+   strokes now (tileSVG ring='gold'/'white'), drawn as one unit
+   with the face — the box-shadow rings are gone. A box-shadow ring
+   is a separate compositor layer from the face, so its AA never
+   quite met the face's edge: a soft rim and a dark hairline at the
+   corners on zoom. The SVG ring is concentric with the face (same
+   corner centre, same radius) and shares its rasterization, so
+   there is no seam. The .pending and .last-word classes stay as
+   state markers; they just no longer paint the ring. */
 /* v233: a pre-placed tile (placed on the opponent's turn) is greyed
    until the turn flips to the human, when the .preplaced class comes
    off and it reads as an ordinary tile. v234: the grey comes from the
@@ -294,7 +298,7 @@ name or a big score never reflows the board. Names never wrap. */
 /* Board tiles must cover their whole cell even if a premium label is ever
 present again; a flex-shared cell previously squeezed them to half width. */
 .cell .tile{position:absolute;inset:0;width:auto;height:auto}
-.cell.last-word .tile{box-shadow:0 0 0 2px #fff}
+/* (v246: the last-word white ring is an SVG stroke now — see above.) */
 .status{display:flex;align-items:center;justify-content:center;min-height:22px;margin:3px 0;padding:8px 0;font-size:14px;line-height:1.3;white-space:nowrap}
 /* v148: in a game review, the "___ played ___" line is Duello blue. */
 .status.review-played{color:#03eaff}

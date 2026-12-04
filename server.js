@@ -862,7 +862,7 @@ async function profileStatsFor(userId) {
     // v227: most recent 100 qualifying games only — gs is
     // newest-first, so stop once 100 clock-expired, non-forfeit,
     // non-Fishstick games have been counted.
-    for (const g of gs) { if (played >= 100) break; if (skip(g)) continue; if (g.botType === 'fishstick') continue; if (g.reason === 'By forfeit') continue; const mySide = (g.userId === userId) ? 'human' : 'bot'; if (!(g.clocks && g.clocks[mySide] <= 0)) continue; totalScore += (g.scores && g.scores[mySide]) || 0; played++; }
+    for (const g of gs) { if (played >= 100) break; if (skip(g)) continue; if (g.botType === 'fishstick') continue; if (g.reason === 'By forfeit' || g.reason === 'By abandonment.') continue; const mySide = (g.userId === userId) ? 'human' : 'bot'; if (!(g.clocks && g.clocks[mySide] <= 0)) continue; totalScore += (g.scores && g.scores[mySide]) || 0; played++; }
     st.avgGameScore = played ? Math.round(totalScore / played) : 0;
     st.avgWordScore = wordCount ? Math.round(wordScoreSum / wordCount * 10) / 10 : 0;
     st.optimalPct = st.totalMoves ? Math.round(st.optimalMoves / st.totalMoves * 1000) / 10 : 0;
@@ -1162,7 +1162,33 @@ async function presenceCheckExit(game, user) {
   // exit.
   console.log(`Presence exit: game ${game.id}, player ${leaverId} (${name}) unseen ${Math.round(goneMs / 1000)}s, ended by ${user.id}`);
   // The remaining player (mySide) wins; the absent player loses.
-  await endGame(game, user, `${name} exited the game.`, mySide);
+  // v239: the stat window names the forfeit "By abandonment."
+  await endGame(game, user, 'By abandonment.', mySide);
+  presenceByGame.delete(game.id);
+  broadcastGame(game);
+  return true;
+}
+// v239: abandonment by the REQUESTING player themself. presenceCheckExit
+// only ends the game when the OPPONENT is gone; it never fires for the
+// player making the request (their touch just ran). But a player who
+// returns after 30s+ out has abandoned the game just as surely —
+// without this, a leaver who returns first escapes the forfeit, and
+// a persona game (whose only real player is the requester) could
+// never be forfeited at all. Reads the player's own lastSeen BEFORE
+// the touch below updates it; if the gap is >30s in a started active
+// game, they forfeit ("By abandonment.") and the other side wins.
+// Only for games with a real player who can abandon: human games and
+// persona games (a bot game has no presence; the client handles it).
+async function presenceCheckSelfExit(game, user) {
+  if (!game || (game.botType !== 'human' && game.botType !== 'persona') || game.status !== 'active' || !game.started) return false;
+  const p = presenceByGame.get(game.id);
+  if (!p) return false;
+  const seen = p.lastSeen[user.id];
+  if (!seen || Date.now() - seen <= PRESENCE_GONE_MS) return false;
+  const { mySide } = gameSides(game, user);
+  const winnerSide = mySide === 'human' ? 'bot' : 'human';
+  console.log(`Presence self-exit: game ${game.id}, player ${user.id} unseen ${Math.round((Date.now() - seen) / 1000)}s, forfeited by abandonment.`);
+  await endGame(game, user, 'By abandonment.', winnerSide);
   presenceByGame.delete(game.id);
   broadcastGame(game);
   return true;
@@ -1964,7 +1990,7 @@ function validateOfflineSync(eng, payload, opts = {}) {
   // as winner (or any points on the board) is not a real game.
   if (!Array.isArray(plays)) return fail('plays must be an array.');
   if (plays.length === 0) {
-    const noMoveForfeit = state.reason === 'By forfeit' && state.winner === 'bot'
+    const noMoveForfeit = (state.reason === 'By forfeit' || state.reason === 'By abandonment.') && state.winner === 'bot'
       && state.scores && state.scores.human === 0 && state.scores.bot === 0
       && state.moves && Array.isArray(state.moves.human) && state.moves.human.length === 0
       && Array.isArray(state.moves.bot) && state.moves.bot.length === 0;
@@ -2077,7 +2103,9 @@ function replayOfflineSync(eng, payload) {
     }
   }
   if (scores.human !== state.scores.human || scores.bot !== state.scores.bot) return fail('Replayed scores do not match the recorded scores.');
-  if (state.reason !== 'By forfeit') {
+  // v239: an abandonment keeps its winner too — the abandoner loses
+  // regardless of the score, same as a forfeit.
+  if (state.reason !== 'By forfeit' && state.reason !== 'By abandonment.') {
     const expectedWinner = scores.human > scores.bot ? 'human' : scores.bot > scores.human ? 'bot' : 'draw';
     if (state.winner !== expectedWinner) return fail('Winner does not match the scores.');
   }
@@ -3748,7 +3776,7 @@ const server = http.createServer(async (req, res) => {
       // the client drops it from the outbox instead of retrying.
       const noMoveForfeitSync = (b.botType === 'competitive' || b.botType === 'fishstick')
         && Array.isArray(b.plays) && b.plays.length === 0
-        && b.state && b.state.reason === 'By forfeit' && b.state.winner === 'bot'
+        && b.state && (b.state.reason === 'By forfeit' || b.state.reason === 'By abandonment.') && b.state.winner === 'bot'
         && b.state.scores && b.state.scores.human === 0 && b.state.scores.bot === 0;
       if (noMoveForfeitSync) return sendJson(res, 200, { synced: true, freeExit: true });
       const dup = await q('SELECT id FROM games WHERE client_game_id=$1', [b.offlineId]);
@@ -3861,6 +3889,15 @@ const server = http.createServer(async (req, res) => {
       // Presence (v123, item 2): any game request counts as "seen"
       // (the GET handler also runs the exit check; the heartbeat
       // handler runs it too).
+      // v239: abandonment by the requester themself — if this player
+      // was unseen for 30s+ they forfeited (see presenceCheckSelfExit).
+      // Reads their lastSeen BEFORE the touch below overwrites it.
+      // Serves the finished game at once, like the exit check below.
+      if (await presenceCheckSelfExit(game, user)) {
+        const out = serializeGame(game, user);
+        if (game.status === 'finished') out.stats = gameStatsPayload(game, isOpp);
+        return sendJson(res, 200, out);
+      }
       presenceTouch(game, user.id);
       if (req.method === 'GET' && !action) {
         // v140: a finished 0-0 bot game is not history — it was a

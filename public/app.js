@@ -171,7 +171,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 238;
+const APP_VERSION = 239;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -5251,7 +5251,11 @@ function renderGame() {
       // ordinary pending tile. v234: the grey is the tileSVG grey
       // variant (fully opaque slate) — opacity .35 let the premium
       // square bleed through, so the tile is opaque now.
-      const isPre = !!pend && game.status === 'active' && game.clocks.turn !== 'human';
+      // v239: NOT during an optimistic Play — the pending tiles there
+      // are the live play being submitted (the turn already flipped
+      // to the opponent at the tap), not a pre-placement, so they
+      // stay blue until the reply lands and they become fixed tiles.
+      const isPre = !!pend && !optimisticPlay && game.status === 'active' && game.clocks.turn !== 'human';
       const t = document.createElement('div'); t.className = 'tile' + (pend ? ' pending' : '') + (isPre ? ' preplaced' : '');
       t.innerHTML = tileSVG(letter, false, isPre);
       if (pend) enablePlacedDrag(t, pend);
@@ -5472,6 +5476,10 @@ let byoyomiSide = null, byoyomiEndsAt = 0, byoyomiLastLogLen = 0, byoyomiLastMov
 function armByoyomi(side) {
   if (byoyomiSide) return;
   byoyomiSide = side; byoyomiEndsAt = Date.now() + BYOYOMI_MS;
+  // v239: a fresh shot-clock period (the human just ran out of time)
+  // resets the bot-move count — the first bot move thinks 3s, the
+  // ones after think 1s (see botThinkMsForLocal).
+  if (side === 'bot' && game) game.shotClockBotMoves = 0;
   byoyomiLastLogLen = (game && Array.isArray(game.moveLog)) ? game.moveLog.length : 0;
   byoyomiLastMoveSeq = (game && typeof game.moveSeq === 'number') ? game.moveSeq : 0;
   updateByoyomiDisplay();
@@ -5486,6 +5494,7 @@ function resetByoyomi(side) {
 }
 function clearByoyomi() {
   byoyomiSide = null; byoyomiEndsAt = 0;
+  if (game) game.shotClockBotMoves = 0;
   updateByoyomiDisplay();
 }
 // v204: a dropped online game (Jeff, Nov 27 — persona games must
@@ -5592,9 +5601,16 @@ function canPlaceOrPrePlace() { return canPlaceTiles() || isPreplacing(); }
 // letter there can only be the opponent's move.
 function resolvePreplacedConflicts() {
   if (!pending.length || !game) return;
-  const before = pending.length;
-  pending = pending.filter(p => !game.board[p.row] || !game.board[p.row][p.col]);
-  if (pending.length !== before) selectedRack = null;
+  // v239 (Jeff, Dec 3, 2026): if the opponent's move disrupts even ONE
+  // pre-placed tile, the WHOLE pre-placement comes off the board —
+  // all pending tiles return to the rack, not just the disrupted
+  // one(s). If nothing is disrupted, the pre-placement stays as it
+  // is. The Queue disarms via the pendingMatchesPrePlay() mismatch
+  // (updateStatus / maybeFirePrePlay), so no stale "Queued" line.
+  const disrupted = pending.some(p => game.board[p.row] && game.board[p.row][p.col]);
+  if (!disrupted) return;
+  pending = [];
+  selectedRack = null;
 }
 // v234: Queue (renamed from Pre-Play in v235). A valid pre-placement arms the move; at the turn
 // flip it plays automatically (maybeFirePrePlay, called from the
@@ -5713,13 +5729,14 @@ function tickClocks() {
   // runs. handleTimeoutFetch throttles itself and fails silently
   // while still offline.
   if (isOnlineGameDropped() && Date.now() - droppedFetchAt > 5000) { droppedFetchAt = Date.now(); handleTimeoutFetch(); }
-  // Offline pause (v107): while the app is hidden, no wall-clock time
-  // may accumulate — reset the turn timer on every tick so the elapsed
-  // never grows, and run none of the timeout/end logic. v106 only
-  // settled the clock once at hide time, but this 100ms interval kept
-  // running and kept draining the settled clocks while the app sat in
-  // the background. Online games are untouched: the server clock runs
-  // there by design, and the next poll re-syncs on return.
+  // v239: while the app is hidden the tick still does not drain the
+  // clocks in real time — the return fold (handleReturnFromAbsence,
+  // from game.hiddenAt) is the single drain, so a real-time drain
+  // here would double-count. The clocks still "keep ticking": the
+  // elapsed absence is charged on return, and 30s+ forfeits. (v107
+  // froze them outright; that pause is gone.) Online games are
+  // untouched: the server clock runs there by design, and the next
+  // poll re-syncs on return.
   if (game.offline && typeof document !== 'undefined' && document.visibilityState === 'hidden') {
     gameFetchAt = Date.now();
     return;
@@ -6041,9 +6058,10 @@ function openGameStream() {
     if (state.status === 'void') { exitVoidGame(state); return; }
     // v233: placed tiles only go back when the game is over. A move by
     // the opponent flips the turn TO me, and my own play's echo leaves
-    // the turn with them — in neither case is anything placed to lose,
-    // and pre-placed tiles survive the opponent's move (only a tile
-    // the opponent just occupied returns to the rack).
+    // the turn with them — in neither case is anything placed to lose.
+    // v239: when the game is still active, an opponent move that
+    // disrupts even one pre-placed tile recalls the WHOLE
+    // pre-placement (see resolvePreplacedConflicts).
     if (state.status !== 'active') { pending = []; selectedRack = null; }
     else resolvePreplacedConflicts();
     renderGame();
@@ -6077,8 +6095,8 @@ async function pollBotTurn() {
     if (mySeq <= gameAppliedSeq) return;
     const botMoved = (next.lastBot ? JSON.stringify(next.lastBot) : '') !== prevBot || (next.scores && next.scores.bot !== prevBotScore);
     game = next; gameAppliedSeq = mySeq; gameFetchAt = Date.now();
-    // v233: the opponent's move must NOT wipe pre-placed tiles — only a
-    // tile the opponent just occupied returns to the rack (see
+    // v239: if the opponent's move disrupts even one pre-placed tile,
+    // the whole pre-placement comes off the board (see
     // resolvePreplacedConflicts). And it must NOT cancel a live drag:
     // game drags are document-level now, so the gesture survives the
     // render and the move shows while the user keeps holding the tile.
@@ -6810,20 +6828,33 @@ function settleLocalClock() {
 }
 function startLocalBotTurn() {
   game.clocks.turn = 'bot'; game.clocks.turnStartedAt = Date.now(); gameFetchAt = Date.now();
-  // Think is 5s normally, 2s once the human clock is at 0 (same rule as
-  // botThinkMsFor for non-persona bots) — except in shot-clock mode
-  // (v161 Fishstick, v182 Doppelgänger): the human clock is at 0 and
-  // the bot still has time, so the bot is playing on under the
-  // countdown, and it thinks a full 5s there.
-  const botHasShotClock = game.clocks.human <= 0 && game.clocks.bot > 0;
-  game.botThinkMs = (game.clocks.human <= 0 && !(botHasShotClock && (game.botType === 'fishstick' || game.botType === 'competitive'))) ? 2000 : 5000;
+  game.botThinkMs = botThinkMsForLocal();
   game.botThinkUntil = Date.now() + game.botThinkMs;
   // v182: Doppelgänger shot-clock skip — 1 in 6 moves he lets the 12s
   // run out without playing (random per move, not a sequence). The
   // roll happens once per turn, here; the flag stays set for the whole
   // turn because the watchdog re-invokes the turn while the countdown
   // runs, and every invocation must still skip (see runLocalBotTurnInner).
+  const botHasShotClock = game.clocks.human <= 0 && game.clocks.bot > 0;
   game.botShotClockSkip = game.botType === 'competitive' && botHasShotClock && Math.random() < 1 / 6;
+  // v239: the skip's 12s runoff (runLocalBotTurnInner) drains once
+  // per skip turn.
+  game.botShotClockSkipDrained = false;
+}
+// v239: the bot's think time in shot-clock mode (human clock at 0, bot
+// still has time, Fishstick/Doppelgänger). First bot move after the
+// human runs out of time: 3s think, then the remaining 9s runs off.
+// Every move after: 1s think, then the remaining 11s runs off — the
+// bot plays super fast and the human's shot clock ticks down at
+// animation runoff speed. Outside shot-clock mode the old rule
+// stands: 5s normally, 2s once the human clock is at 0. Shared by
+// startLocalBotTurn and the relaunch resume (maybeResumeOfflineGame).
+function botThinkMsForLocal() {
+  const botHasShotClock = game.clocks.human <= 0 && game.clocks.bot > 0;
+  if (botHasShotClock && (game.botType === 'fishstick' || game.botType === 'competitive')) {
+    return (game.shotClockBotMoves || 0) === 0 ? 3000 : 1000;
+  }
+  return game.clocks.human <= 0 ? 2000 : 5000;
 }
 function stepLocalBotClock() {
   if (game.clocks.bot > 0) game.clocks.bot = Math.floor((game.clocks.bot - 1) / 20000) * 20000;
@@ -7056,7 +7087,23 @@ async function runLocalBotTurnInner() {
   // The flag is NOT cleared here: the watchdog re-invokes this turn
   // while the countdown runs, and every invocation must skip, or
   // the bot would play before the 12s expires.
-  if (game.botShotClockSkip) { renderGame(); return; }
+  // v239: even when he runs out of time, the full 12s runs off at
+  // animation runoff speed — drain the remainder of the 12s window
+  // (12s minus the think time already elapsed) off the bot's clock
+  // via the animated runoff, once per skip turn (the per-turn flag
+  // guards the drain; the watchdog re-invokes this branch).
+  if (game.botShotClockSkip) {
+    if (!game.botShotClockSkipDrained) {
+      game.botShotClockSkipDrained = true;
+      const elapsedMs = preThinkBot - Math.max(0, game.clocks.bot);
+      const runoffMs = Math.max(0, BYOYOMI_MS - elapsedMs);
+      const fromMs = Math.max(0, game.clocks.bot);
+      game.clocks.bot = Math.max(0, game.clocks.bot - runoffMs);
+      animateClockRunoff(fromMs, game.clocks.bot);
+      persistOfflineGame();
+    }
+    renderGame(); return;
+  }
   if (!localWords) { try { await ensureLocalWords(); } catch {} }
   if (!localEngine || !localWords) { $('status').textContent = 'Offline play needs the dictionary — connect once to download it.'; return; }
   const isFirst = game.isFirst;
@@ -7115,8 +7162,8 @@ async function runLocalBotTurnInner() {
   const move = game.botType === 'fishstick' ? moves[0] : localEngine.pickCompetitiveMove(moves, game.botElo, game.board); // v224: board feeds the branching tie-break (Fishstick still takes moves[0])
   offlinePlays.push({ side: 'bot', rack: offlineBotRack.slice(), placements: move.placements.map((p) => ({ row: p.row, col: p.col, letter: p.letter })) });
   applyLocalMove('bot', move, bestScore);
-  // v233: the bot's move must not wipe pre-placed tiles — only a tile
-  // the bot just occupied returns to the rack. (This is the local
+  // v239: if the bot's move disrupts even one pre-placed tile, the
+  // whole pre-placement comes off the board. (This is the local
   // equivalent of the poll/stream conflict resolution.)
   resolvePreplacedConflicts();
   resetByoyomi('bot'); // v157: a move by the countdown player refreshes the 12s.
@@ -7135,6 +7182,9 @@ async function runLocalBotTurnInner() {
     const elapsedMs = preThinkBot - fromMs;
     const runoffMs = Math.max(0, BYOYOMI_MS - elapsedMs);
     game.clocks.bot = Math.max(0, game.clocks.bot - runoffMs);
+    // v239: this bot move used the shot-clock think (3s first, 1s
+    // after) — the next bot turn thinks 1s.
+    game.shotClockBotMoves = (game.shotClockBotMoves || 0) + 1;
   } else {
     stepLocalBotClock();
   }
@@ -7183,16 +7233,24 @@ async function applyHumanNoMovePassLocal() {
 }
 
 // ---------- Pause on close / resume on return ----------
-// Offline clocks PAUSE when the app is closed (Jeff's decision 1): the
-// elapsed turn time is folded into the stored clocks at pause, and on
-// return the turn timer restarts from now — no wall-clock time while
-// closed is ever charged.
+// Offline clocks KEEP TICKING when the app is closed (v239, Jeff Dec 3,
+// 2026 — this reverses the v107 pause): the elapsed time is folded
+// into the clocks on return (resumeOfflineClocks), and 30s or more
+// out forfeits the game ("By abandonment."). pauseOfflineClocks
+// records when the player left (game.hiddenAt, persisted) and clears
+// the bot timer so the bot cannot move while the app is out; it does
+// NOT settle the clocks — settling here would freeze them at the hide
+// time and the return fold would double-count. The tick's hidden
+// early-return (which resets gameFetchAt) is what stops real-time
+// drain while hidden; the return fold is the single drain.
 function pauseOfflineClocks() {
   if (!game || !game.offline || game.status !== 'active') return;
   // A pending bot think must not fire while the app is closed: the bot
   // would move (and drain its clock) in the background. Cleared here;
   // resumeOfflineClocks re-arms the turn on return.
   if (botTimer) { clearTimeout(botTimer); botTimer = null; }
+  // v239: when the player left, for the abandonment clock.
+  game.hiddenAt = Date.now();
   // Pause the countdown too (v107): the 5s overlay must not complete
   // while the app is closed. The remaining time is kept and the
   // countdown resumes on return. The clocks have not started yet
@@ -7202,10 +7260,38 @@ function pauseOfflineClocks() {
     if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; }
     countdownPausedRemainingMs = Math.max(0, (countdownTargetMs || Date.now()) - Date.now());
     countdownPaused = true;
-  } else {
-    settleLocalClock();
   }
   persistOfflineGame();
+}
+// v239: settle an absence on return. Returns 'forfeited' if 30s or more
+// elapsed while out (the game is ended — "By abandonment." — or, for a
+// game with no moves yet, free-exited as v138), 'folded' if the elapsed
+// time was charged to the clocks, or null if there was no absence to
+// account for (hiddenAt was never set, e.g. a relaunch whose persist
+// did not land). Called on return from background (resumeOfflineClocks)
+// and on relaunch resume (maybeResumeOfflineGame). The forfeit is a
+// normal loss: endLocalGame computes the Elo delta (0 for Fishstick,
+// normal for Doppelgänger) and syncs the finished game, so the loser
+// sees the Elo decline on return and the loss is in the game log.
+function handleReturnFromAbsence() {
+  if (!game || !game.offline || game.status !== 'active') return null;
+  const hiddenAt = game.hiddenAt || 0;
+  game.hiddenAt = null;
+  if (!hiddenAt) return null;
+  const elapsed = Date.now() - hiddenAt;
+  if (elapsed >= 30000) {
+    // A game with no moves yet is a free exit (v138), not a loss —
+    // nothing was played, so there is nothing to record.
+    const noMoves = (!game.moves || (!game.moves.human.length && !game.moves.bot.length)) && !game.lastHuman && !game.lastBot;
+    if (noMoves) { doLocalFreeExit(); return 'forfeited'; }
+    endLocalGame('By abandonment.', 'bot');
+    return 'forfeited';
+  }
+  if (elapsed > 0) {
+    if (game.clocks.turn === 'human') game.clocks.human = Math.max(0, game.clocks.human - elapsed);
+    else game.clocks.bot = Math.max(0, game.clocks.bot - elapsed);
+  }
+  return 'folded';
 }
 function resumeOfflineClocks() {
   if (!game || !game.offline || game.status !== 'active') return;
@@ -7218,6 +7304,11 @@ function resumeOfflineClocks() {
     startCountdown(Date.now() + Math.max(200, remaining));
     return;
   }
+  // v239: a 30s+ absence forfeits (the stat window shows it); a
+  // shorter absence charges the elapsed time to the clocks.
+  // endLocalGame already rendered the stat window for a forfeit; a
+  // free exit cleared the game, so go home.
+  if (handleReturnFromAbsence() === 'forfeited') { if (!game) goHome(); return; }
   renderGame();
   if (game.clocks.turn === 'bot' && !botTimer) beginBotTurn();
 }
@@ -7312,11 +7403,30 @@ async function maybeResumeOfflineGame() {
   offlinePlays = (rec.plays || []).map((p) => ({ side: p.side, rack: p.rack.slice(), placements: p.placements.map((q) => ({ row: q.row, col: q.col, letter: q.letter })) }));
   offlineMeta = { offlineId: rec.offlineId, playerEloAtStart: rec.playerEloAtStart, startedAt: rec.startedAt, finishedAt: rec.finishedAt || null, eloDelta: rec.eloDelta, botType: rec.botType, botElo: rec.botElo };
   if (!game.moves) game.moves = { human: [], bot: [] };
+  // v239: abandonment on relaunch — the app was out when it closed.
+  // 30s+ out forfeits ("By abandonment."); a shorter absence charges
+  // the elapsed time to the clocks. A no-move game free-exits (v138)
+  // instead of recording a loss. The forfeit is recorded after
+  // entering the screen, so the stat window is visible.
+  let abandonForfeit = false;
+  if (game.hiddenAt) {
+    const elapsed = Date.now() - game.hiddenAt;
+    game.hiddenAt = null;
+    if (elapsed >= 30000) {
+      const noMoves = (!game.moves.human.length && !game.moves.bot.length) && !game.lastHuman && !game.lastBot;
+      if (noMoves) { try { offlineStoreDel(rec.offlineId); } catch {} return false; }
+      abandonForfeit = true;
+    } else if (elapsed > 0) {
+      if (game.clocks.turn === 'human') game.clocks.human = Math.max(0, game.clocks.human - elapsed);
+      else game.clocks.bot = Math.max(0, game.clocks.bot - elapsed);
+    }
+  }
   game.clocks.turnStartedAt = Date.now();
-  if (game.clocks.turn === 'bot') { game.botThinkMs = game.clocks.human <= 0 ? 2000 : 5000; game.botThinkUntil = Date.now() + game.botThinkMs; }
+  if (game.clocks.turn === 'bot') { game.botThinkMs = botThinkMsForLocal(); game.botThinkUntil = Date.now() + game.botThinkMs; }
   resumeSkipCountdown = true;
   currentBot = game.botType;
   enterGameScreen();
+  if (abandonForfeit) endLocalGame('By abandonment.', 'bot');
   return true;
 }
 if (typeof document !== 'undefined' && document.addEventListener) {
@@ -7440,7 +7550,9 @@ function normalizeSyncPayload(p) {
       });
     }
     // Winner + Elo delta from the repaired scores (forfeits keep theirs).
-    if (p.state.reason !== 'By forfeit') {
+    // v239: abandonments keep theirs too — the abandoner loses
+    // regardless of the score.
+    if (p.state.reason !== 'By forfeit' && p.state.reason !== 'By abandonment.') {
       p.state.winner = scores.human > scores.bot ? 'human' : scores.bot > scores.human ? 'bot' : 'draw';
     }
     const actual = p.state.winner === 'human' ? 1 : p.state.winner === 'bot' ? 0 : 0.5;

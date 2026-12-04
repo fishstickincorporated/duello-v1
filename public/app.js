@@ -181,7 +181,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 248;
+const APP_VERSION = 249;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -5016,7 +5016,13 @@ function reviewBoardHint() {
 function renderReplay() {
   if (replayIndex === null || !game) return;
   const log = game.moveLog || [];
-  const n = Math.max(0, Math.min(replayIndex, log.length));
+  // v249 (Jeff, Dec 4, 2026): the review cannot rewind before the
+  // first move — the earliest review position is move 1 (the first
+  // move is the left-most play). Step 0 (empty board) is not a
+  // review position; replayStateAt(0) is still used internally for
+  // the pre-move board (Optimal), but the displayed index never
+  // goes below 1.
+  const n = Math.max(1, Math.min(replayIndex, log.length));
   replayIndex = n;
   const total = log.length;
   const st = replayStateAt(n);
@@ -5135,7 +5141,8 @@ function stepReplay(dir) {
   // steps the replay.
   const total = game.moveLog.length;
   if (replayIndex === null) replayIndex = total;
-  replayIndex = Math.max(0, Math.min(total, replayIndex + dir));
+  // v249: clamp to 1, not 0 — the first move is the left-most play.
+  replayIndex = Math.max(1, Math.min(total, replayIndex + dir));
   renderReplay();
 }
 function clearReplay() { replayIndex = null; }
@@ -9772,7 +9779,7 @@ async function openStatWordBoard(gameId, moveIndex, word) {
   if (!g) { openPastGames(); return; }
   game = JSON.parse(JSON.stringify(g)); gameFetchAt = Date.now(); pending = []; selectedRack = null;
   reviewMode = true;
-  replayIndex = (g.moveLog && g.moveLog.length) ? (moveIndex ? Math.min(moveIndex, g.moveLog.length) : 0) : null;
+  replayIndex = (g.moveLog && g.moveLog.length) ? (moveIndex ? Math.max(1, Math.min(moveIndex, g.moveLog.length)) : 1) : null;
   statShownGameId = g.id;
   reviewOrigin = 'profile'; // v182: a record word from the Profile tab — Exit goes back there.
   enterReviewScreen();

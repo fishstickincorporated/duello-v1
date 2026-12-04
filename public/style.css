@@ -264,13 +264,24 @@ name or a big score never reflows the board. Names never wrap. */
    and a CSS background would show as a square halo at the rounded
    corners. border-radius stays for the .tile.empty slots (their own
    dark background, no SVG inside). */
-.tile{width:100%;height:100%;aspect-ratio:1;border-radius:8px;background:transparent;box-shadow:none;color:#1a1d24;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;position:relative;cursor:grab;user-select:none;touch-action:none}
-/* v246: the gold/grey tile colours come from the tile SVG now; the
-   tile's own background is transparent so it can never show as a
-   square halo at the rounded corners. */
-.tile.gold{background:transparent}
-/* v246: the grey tile colour comes from the tile SVG now (see .tile). */
-.tile.grey{background:transparent}
+.tile{width:100%;height:100%;aspect-ratio:1;border-radius:8px;background:linear-gradient(180deg,#7df3ff 0%,#03eaff 50%,#00b8d2 100%);box-shadow:none;color:#1a1d24;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;position:relative;cursor:grab;user-select:none;touch-action:none}
+/* v249 (Jeff, Dec 4, 2026): the tile's own gradient background is
+   back as an opaque backing layer. v246 made it transparent so the
+   SVG face was the only paint, but the SVG face maps to slightly
+   less than the tile (the viewBox is expanded by the ring margin,
+   so the face is ~0.25px short per side at board size, more on
+   bigger tiles) and its corner radius runs a touch large — so the
+   cell's premium colour (DL red, DW orange, TL green, TW pink)
+   showed through as a rim around placed tiles. The tile element
+   exactly fills its cell (inset:0, same 8px radius), so its
+   background fully covers the premium; the SVG face on top is the
+   crisp visible tile, and the two gradients are identical, so the
+   join is invisible. This restores the v242 backing (which never
+   showed a halo — the background is clipped to the tile's own
+   8px border-radius). */
+.tile.gold{background:linear-gradient(180deg,#ffe9a8 0%,#ffd166 50%,#e0a92e 100%)}
+/* v249: grey backing, same slate gradient as the SVG. */
+.tile.grey{background:linear-gradient(180deg,#7e99a4 0%,#647f8b 50%,#4e6873 100%)}
 /* v246: the tile SVG is 4px larger than the tile (inset:-2px) so its
    2px ring can sit outside the face, in the grid gap — the viewBox
    is expanded by the same margin, so the face still maps to exactly

@@ -101,6 +101,24 @@ function loadDefsFile(file, src) {
 try { DEFS = {}; } catch (e) { DEFS = {}; }
 for (const extraFile of ['definitions-curated-a.json', 'definitions-curated-b.json', 'definitions-curated-c.json', 'definitions-curated-d.json', 'definitions-curated-e.json', 'definitions-curated-f.json', 'definitions-curated-g.json', 'definitions-curated-h.json', 'definitions-curated-i.json', 'definitions-curated-j.json', 'definitions-curated-k.json']) loadDefsFile(extraFile, 'curated');
 
+// ---------- Daily Puzzle optimals (v242) ----------
+// Average puzzle score is a PERCENT (best / that day's optimal),
+// but best_score stores raw POINTS — averaging the points and
+// displaying them as a % read Jeff's ~40pt average as "40.0%"
+// (Jeff, Dec 4, 2026). Load each date's optimalScore from
+// public/daily-puzzles.json at startup so profileStatsFor can turn
+// a best_score into a %. Defensive: a missing/unreadable file just
+// means no date has a known optimal, and those solves are skipped
+// from the average rather than crashing the server.
+const PUZZLE_OPTIMAL = new Map();
+try {
+  const puzzles = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'daily-puzzles.json'), 'utf8'));
+  for (const [date, entry] of Object.entries(puzzles || {})) {
+    const opt = entry && entry.optimalScore;
+    if (typeof opt === 'number' && opt > 0) PUZZLE_OPTIMAL.set(String(date), opt);
+  }
+} catch (e) { /* no puzzle optimals — averages skip those dates */ }
+
 // ---------- Shared engine (public/engine.js) ----------
 // The pure game logic (solver, validation, scoring, pickers, rack
 // dealing, Elo, stats) lives in one file both Node and the browser
@@ -880,6 +898,14 @@ async function profileStatsFor(userId) {
   // but never played, and unplayed puzzles do not count toward the
   // average (Jeff, Dec 2, 2026). Any placed word scores above 0,
   // so a 0 can only mean "not played".
+  // v242 (Jeff, Dec 4, 2026): best_score is raw POINTS, not a % —
+  // averaging the points and displaying them as a % read Jeff's
+  // ~40pt average as "40.0%". The average is of per-day
+  // percentages (best / that day's optimal, clamped to 100 — the
+  // same formula as the client's puzzleBestPct). A solve whose date
+  // has no known optimal in PUZZLE_OPTIMAL is skipped: no % can be
+  // computed for it. The 0/null exclusion above is unchanged — the
+  // 0% was never the problem; the units were.
   // Puzzles have no bot/human scope, so all three scopes carry the
   // same value.
   let avgPuzzleScore = 0;
@@ -889,7 +915,12 @@ async function profileStatsFor(userId) {
     const tb = b.solved_at ? new Date(b.solved_at).getTime() : 0;
     return (tb - ta) || String(b.date || '').localeCompare(String(a.date || ''));
   }).slice(0, 100);
-  if (scored.length) avgPuzzleScore = Math.round(scored.reduce((s, x) => s + x.best_score, 0) / scored.length * 10) / 10;
+  const pcts = [];
+  for (const s of scored) {
+    const opt = PUZZLE_OPTIMAL.get(String(s.date || ''));
+    if (typeof opt === 'number' && opt > 0) pcts.push(Math.min(100, s.best_score / opt * 100));
+  }
+  if (pcts.length) avgPuzzleScore = Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length * 10) / 10;
   const out = { aggregate: scope('aggregate'), vsBots: scope('vsBots'), vsHumans: scope('vsHumans') };
   for (const s of [out.aggregate, out.vsBots, out.vsHumans]) s.avgPuzzleScore = avgPuzzleScore;
   return out;

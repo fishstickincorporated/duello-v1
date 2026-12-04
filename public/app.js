@@ -61,6 +61,16 @@ let selectedRack = null, armed = {}, currentBot = 'competitive';
 // a live rack drag, so a renderGame rebuild during the drag can
 // re-hide that tile (the ghost is the tile while it is held).
 let gameDragPointerDown = false, liveRackDragIdx = null, liveRackDragLetter = null;
+// v242: the pend object of a live placed-tile drag, and its DOM node.
+// renderGame rebuilds the whole board (boardEl.innerHTML = '') on
+// every render, so without preserving this node the same way the rack
+// drag's node is preserved (v235), an opponent move landing mid-drag
+// destroys the held tile and iOS dispatches the pointerup to the
+// detached node — the document listener never fires and the ghost
+// freezes mid-air (Jeff, Dec 4, 2026: U ghost stuck over the board
+// as Doppelgänger played). Set in enablePlacedDrag's pointerdown,
+// cleared in its cleanup (and by any rack drag starting).
+let livePlacedDragPend = null, livePlacedDragEl = null;
 // v238: the letter (and grey/blue variant) currently shown in the drag
 // ghost, so a mid-drag turn flip can re-render it. Set by showGhost,
 // cleared by the game-drag cleanups.
@@ -171,7 +181,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 240;
+const APP_VERSION = 242;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -716,7 +726,7 @@ function renderPuzzleBoard() {
       if (t.used) { const e = document.createElement('div'); e.className = 'tile empty'; rackEl.appendChild(e); return; }
       const d = document.createElement('div'); d.className = 'tile'; d.dataset.idx = i;
       d.innerHTML = tileSVG(t.ch);
-      if (st.selected === i) d.style.outline = '2px solid #ffd166';
+      if (st.selected === i) d.style.boxShadow = '0 0 0 2px #ffd166';
       enablePuzzleRackDrag(d, i);
       rackEl.appendChild(d);
     });
@@ -2029,7 +2039,7 @@ async function drawShareCardCanvas() {
     ctx.fillText('@' + me.username, 600, 388);
     const elo = (typeof localElo === 'function' ? localElo() : me.elo);
     const rank = await myGlobalRank();
-    drawShareCardStat(ctx, 'Elo', String(elo), 600, 462);
+    drawShareCardStat(ctx, 'elo', String(elo), 600, 462);
     drawShareCardStat(ctx, 'Global Rank', rank == null ? '—' : String(rank), 600, 520);
     return cv;
   } catch { return null; }
@@ -4382,14 +4392,23 @@ function tileSVG(letter, gold, grey) {
   const gid = 'tg' + (tileSVG.n = (tileSVG.n || 0) + 1);
   // v217: gold tiles (review Optimal reveal) — a gold gradient
   // with BLACK letters and BLACK point numbers (the same #1a1d24
-  // as the blue tiles) and a gold-tinted edge.
+  // as the blue tiles).
   // v234: grey tiles (pre-placed tiles on the opponent's turn) — a
   // muted slate gradient, fully opaque, so the premium square behind
   // is completely hidden. The letter stays #1a1d24 (readable on the
-  // mid-tone slate) and the gold pending outline stays (CSS).
+  // mid-tone slate) and the gold pending ring stays (CSS).
+  // v242: the face rect is FULL-BLEED (0,0,100,100, no rx, no
+  // stroke) — the old 0.5-unit inset rect with rx=9 and a
+  // semi-transparent edge stroke fought the CSS border-radius
+  // (8px) at every size, which made the corners look jagged, let
+  // the blue CSS background bleed through the stroke at the
+  // perimeter, and put a dark line between the tile and its
+  // white/gold ring. Now the gradient covers the whole tile and
+  // the CSS border-radius:8px + overflow:hidden is the ONLY corner
+  // geometry — one smooth, anti-aliased curve at every size, and
+  // the box-shadow rings follow that same radius exactly.
   const stops = grey ? ['#7e99a4', '#647f8b', '#4e6873'] : gold ? ['#ffe9a8', '#ffd166', '#e0a92e'] : ['#7df3ff', '#03eaff', '#00b8d2'];
-  const edge = grey ? 'rgba(40,60,70,0.45)' : gold ? 'rgba(120,80,0,0.45)' : 'rgba(0,90,110,0.4)';
-  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${stops[0]}"/><stop offset="50%" stop-color="${stops[1]}"/><stop offset="100%" stop-color="${stops[2]}"/></linearGradient></defs><rect x="0.5" y="0.5" width="99" height="99" rx="9" fill="url(#${gid})" stroke="${edge}"/><path d="${TILE_LETTER_PATHS[letter]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/><path d="${TILE_VALUE_PATHS[String(val)]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="1" stroke-linejoin="round" paint-order="stroke"/></svg>`;
+  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${stops[0]}"/><stop offset="50%" stop-color="${stops[1]}"/><stop offset="100%" stop-color="${stops[2]}"/></linearGradient></defs><rect x="0" y="0" width="100" height="100" fill="url(#${gid})"/><path d="${TILE_LETTER_PATHS[letter]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/><path d="${TILE_VALUE_PATHS[String(val)]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="1" stroke-linejoin="round" paint-order="stroke"/></svg>`;
 }
 // Out of time = human clock at 0 (displayed, i.e. elapsed-adjusted on
 // your turn), whatever the turn field currently says: after timeout the
@@ -5059,6 +5078,23 @@ function clearReplay() { replayIndex = null; }
 function renderGame() {
   if (!game) return;
   refreshDragGhost(); // v238: a held tile's ghost follows the turn if it flips mid-drag
+  // v242: a placed-tile drag whose tile was recalled is void — the
+  // opponent's move conflicted with the pre-placement, so the whole
+  // pre-placement came off the board (v239) and the tile is home in
+  // the rack. End the drag NOW, before the board rebuild below
+  // destroys the held node and strands the ghost (iOS sends the
+  // pointerup to the detached node).
+  if (livePlacedDragPend && !pending.includes(livePlacedDragPend)) cleanupStuckDrag();
+  // v242: never leave a stranded ghost visible after a render. If no
+  // drag is live — no game drag held, no puzzle drag live, no
+  // registered drag cleanup — a visible ghost is a leftover from a
+  // pointerup lost to a rebuild: hide it. A live game drag sets
+  // gameDragPointerDown; a live puzzle drag sets puzzleDragLive and
+  // holds pointer capture, so neither is touched here.
+  if (!gameDragPointerDown && !puzzleDragLive && !activeDragCleanup) {
+    const g = $('dragGhost');
+    if (g && !g.classList.contains('hidden')) { g.classList.add('hidden'); dragGhostLetter = null; }
+  }
   // v218 (Jeff, Nov 30, 2026): the old post-game end screen is
   // gone — there is no Main Menu / Play Again / Game Stats screen
   // any more. A finished game IS the new review board at once
@@ -5256,7 +5292,19 @@ function renderGame() {
       // to the opponent at the tap), not a pre-placement, so they
       // stay blue until the reply lands and they become fixed tiles.
       const isPre = !!pend && !optimisticPlay && game.status === 'active' && game.clocks.turn !== 'human';
-      const t = document.createElement('div'); t.className = 'tile' + (pend ? ' pending' : '') + (isPre ? ' preplaced' : '');
+      // v242: preserve the live placed-drag tile's DOM node across the
+      // rebuild — same strand as the rack drag (v235): destroying the
+      // held tile mid-gesture loses the pointerup on iOS (it goes to
+      // the detached node) and the ghost freezes. The node's own
+      // pointerdown listener survives (same node), so enablePlacedDrag
+      // is NOT re-attached; its classes + art are refreshed to the
+      // current turn's variant, like the rack preservation below.
+      if (pend && pend === livePlacedDragPend && livePlacedDragEl) {
+        livePlacedDragEl.className = 'tile pending' + (isPre ? ' preplaced grey' : '');
+        livePlacedDragEl.innerHTML = tileSVG(letter, false, isPre);
+        cell.appendChild(livePlacedDragEl);
+      } else {
+      const t = document.createElement('div'); t.className = 'tile' + (pend ? ' pending' : '') + (isPre ? ' preplaced grey' : '');
       t.innerHTML = tileSVG(letter, false, isPre);
       if (pend) enablePlacedDrag(t, pend);
       else t.addEventListener('pointerdown', () => {
@@ -5269,6 +5317,7 @@ function renderGame() {
         showDefinition(r, c);
       });
       cell.appendChild(t);
+      }
     } else {
       cell.onclick = () => { if (suppressNextClick) { suppressNextClick = false; return; } if (selectedRack !== null) placeTile(r, c); };
     }
@@ -5307,12 +5356,24 @@ function renderGame() {
     if (countdownActive) return;
     if (!letter) { const s = document.createElement('div'); s.className = 'tile empty'; rackEl.appendChild(s); return; }
     if (!optimisticPlay && pending.some(p => p.rackIndex === idx)) { const s = document.createElement('div'); s.className = 'tile empty'; rackEl.appendChild(s); return; }
+    if (idx === liveRackDragIdx && (!liveDragTileEl || liveRackDragLetter !== letter)) {
+      // v242: the held rack tile's node cannot be reused — its letter
+      // changed under the drag (e.g. a queued play fired while it was
+      // held). Destroying the node would strand the ghost exactly
+      // like the board rebuild did (v235): end the drag cleanly now,
+      // then build a fresh tile below.
+      cleanupStuckDrag();
+    }
     if (idx === liveRackDragIdx && liveDragTileEl && liveRackDragLetter === letter) {
       // Reuse the live node: its pointerdown listener is already bound,
       // and keeping it alive keeps the touch target (and the pointerup
       // path to the document) intact. Opacity stays 0 while held.
       liveDragTileEl.style.opacity = '0';
-      liveDragTileEl.style.outline = (selectedRack === idx ? '2px solid #ffd166' : '');
+      // v242: the selection ring is a box-shadow, not an outline —
+      // same flush, same-radius ring as the pending/last-word rings.
+      // The grey class follows the turn, like the tile art below.
+      liveDragTileEl.style.boxShadow = (selectedRack === idx ? '0 0 0 2px #ffd166' : '');
+      liveDragTileEl.classList.toggle('grey', rackGrey);
       // v238: refresh the tile's art to the current turn's variant, so
       // a mid-drag turn flip does not leave it blue in a grey rack
       // (or vice versa) once the drag ends and its opacity returns.
@@ -5322,9 +5383,9 @@ function renderGame() {
       rackEl.appendChild(liveDragTileEl);
       return;
     }
-    const t = document.createElement('div'); t.className = 'tile'; t.dataset.idx = idx;
+    const t = document.createElement('div'); t.className = 'tile' + (rackGrey ? ' grey' : ''); t.dataset.idx = idx;
     t.innerHTML = tileSVG(letter, false, rackGrey);
-    if (selectedRack === idx) t.style.outline = '2px solid #ffd166';
+    if (selectedRack === idx) t.style.boxShadow = '0 0 0 2px #ffd166';
     // v233: a render mid-rack-drag rebuilds the rack, so the dragged
     // tile's new element must be hidden again (the ghost is the tile
     // while it is held) — otherwise the tile shows both in the rack
@@ -8831,7 +8892,7 @@ async function showDefinition(r, c) {
   // whole popover feel delayed. No auto-hide any more: it stays until
   // the X or a tap elsewhere.
   const pop = $('defPopover');
-  pop.innerHTML = `<button class="def-close" aria-label="Close definition">×</button><div class="def-body">${words.map(w => `<div data-def-word="${w}">${w} — Loading…</div>`).join('')}</div>`;
+  pop.innerHTML = `<button class="def-close" aria-label="Close definition">×</button><div class="def-body">${words.map(w => `<div data-def-word="${w}">${displayWord(w)} — Loading…</div>`).join('')}</div>`;
   pop.querySelector('.def-close').onclick = hideDefinition;
   pop.classList.remove('hidden');
   // The popover must never cover a board tile: anchor its top just
@@ -8871,8 +8932,8 @@ async function showDefinition(r, c) {
         }
       }
       const el = pop.querySelector(`[data-def-word="${w}"]`);
-      if (el) el.textContent = `${w} ${d.pos ? '(' + d.pos + ') ' : ''}— ${d.definition}`;
-    } catch { const el = pop.querySelector(`[data-def-word="${w}"]`); if (el) el.textContent = `${w} — Could not load definition.`; }
+      if (el) el.textContent = displayDefinitionLine(w, d); // v241: masked for censored words
+    } catch { const el = pop.querySelector(`[data-def-word="${w}"]`); if (el) el.textContent = displayWord(w) + ' — Could not load definition.'; }
   }));
 }
 // Drag / tap handling.
@@ -8936,6 +8997,7 @@ function clearDropHighlights() { document.querySelectorAll('#board .cell.drop-ta
 function showGhost(letter, x, y, grey) {
   const ghost = $('dragGhost');
   ghost.innerHTML = tileSVG(letter, false, grey);
+  ghost.classList.toggle('grey', !!grey);
   dragGhostLetter = letter; dragGhostGrey = !!grey;
   ghost.classList.remove('hidden');
   ghost.style.left = x + 'px'; ghost.style.top = y + 'px';
@@ -8954,6 +9016,7 @@ function refreshDragGhost() {
   const grey = !!(game && game.status === 'active' && game.clocks.turn !== 'human');
   if (grey === dragGhostGrey) return;
   ghost.innerHTML = tileSVG(dragGhostLetter, false, grey);
+  ghost.classList.toggle('grey', grey);
   dragGhostGrey = grey;
 }
 function clearRackShift() { document.querySelectorAll('#rack .tile').forEach(t => { t.style.transform = ''; t.style.zIndex = ''; }); }
@@ -9002,7 +9065,7 @@ function enableRackDrag(el, idx) {
     document.removeEventListener('pointerup', onUp);
     document.removeEventListener('pointercancel', onCancel);
     if (liveRackDragIdx === idx) { liveRackDragIdx = null; liveRackDragLetter = null; }
-    gameDragPointerDown = false; pointerId = null; dragGhostLetter = null;
+    gameDragPointerDown = false; pointerId = null; dragGhostLetter = null; livePlacedDragPend = null; livePlacedDragEl = null;
     clearDragCleanup(cleanup);
   };
   const onMove = e => {
@@ -9054,7 +9117,7 @@ function enableRackDrag(el, idx) {
       // Tap (not a drag): click-to-place selection. No re-render here — the
       // old code re-rendered on pointerup and killed the following click.
       selectedRack = (selectedRack === idx ? null : idx);
-      [...$('rack').querySelectorAll('.tile')].forEach(t => t.style.outline = (Number(t.dataset.idx) === selectedRack ? '2px solid #ffd166' : ''));
+      [...$('rack').querySelectorAll('.tile')].forEach(t => t.style.boxShadow = (Number(t.dataset.idx) === selectedRack ? '0 0 0 2px #ffd166' : ''));
       return;
     }
     if (myDrop && myDrop.kind === 'board') {
@@ -9097,7 +9160,7 @@ function enableRackDrag(el, idx) {
     dragging = true; moved = false; startX = e.clientX; startY = e.clientY; drop = null; pointerId = e.pointerId;
     hapticLight(); // pickup buzz
     registerDragCleanup(cleanup, el, e.pointerId);
-    gameDragPointerDown = true; liveRackDragIdx = idx;
+    gameDragPointerDown = true; liveRackDragIdx = idx; livePlacedDragPend = null; livePlacedDragEl = null; // v242: one drag at a time
     lastGameDragPointerAt = Date.now(); liveRackDragLetter = (game && game.humanRack) ? game.humanRack[idx] : null; // v235
     document.addEventListener('pointermove', onMove);
     document.addEventListener('pointerup', onUp);
@@ -9118,7 +9181,7 @@ function enablePlacedDrag(el, pend) {
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerup', onUp);
     document.removeEventListener('pointercancel', onCancel);
-    gameDragPointerDown = false; pointerId = null; dragGhostLetter = null;
+    gameDragPointerDown = false; pointerId = null; dragGhostLetter = null; livePlacedDragPend = null; livePlacedDragEl = null;
     clearDragCleanup(cleanup);
   };
   const onMove = e => {
@@ -9219,7 +9282,7 @@ function enablePlacedDrag(el, pend) {
     dragging = true; moved = false; startX = e.clientX; startY = e.clientY; drop = null; pointerId = e.pointerId;
     hapticLight(); // pickup buzz
     registerDragCleanup(cleanup, el, e.pointerId);
-    gameDragPointerDown = true;
+    gameDragPointerDown = true; livePlacedDragPend = pend; livePlacedDragEl = el; // v242: preserve the held node across renders
     lastGameDragPointerAt = Date.now(); // v235: watchdog heartbeat
     document.addEventListener('pointermove', onMove);
     document.addEventListener('pointerup', onUp);
@@ -9459,15 +9522,19 @@ function renderStatsList() {
   const longestLine = tenCount > 0
     ? ['10 letter words', tenCount]
     : ['Longest word', st.longestWord ? `${st.longestWord} (${st.longestWordLen} letters)` : '—'];
+  // v242 (Jeff, Dec 4, 2026): profile-stats order — puzzle score last,
+  // Optimal renamed to 'Optimal word %'; every other label/value
+  // exactly as before.
   const lines = [
     ['Average game score', st.avgGameScore], ['Highest game score', st.highestGameScore],
     ['Average word score', fmt1(st.avgWordScore)], ['Highest word score', st.highestWord ? `${st.highestWord} (${st.highestWordScore} pts)` : '—'],
-    ['Average puzzle score', fmt1(st.avgPuzzleScore) + '%'],
+    longestLine,
     ['50+ point words', st.wordsOver50], ['100+ point words', st.wordsOver100],
     ['Lifetime bingos', st.bingos],
-    longestLine,
+    ['Optimal word %', fmt1(st.optimalPct) + '%'],
     ['Games played', st.gamesPlayed], ['Lifetime record', st.record || '0W-0L'],
-    ['Optimal move %', fmt1(st.optimalPct) + '%'], ['Unique words played', st.uniqueWords],
+    ['Unique words played', st.uniqueWords],
+    ['Average puzzle score', fmt1(st.avgPuzzleScore) + '%'],
   ];
   // v209: no sync state in the profile at all — the "Games waiting
   // to sync" line (v106) and the "Couldn't sync" line (v208) are
@@ -10240,13 +10307,105 @@ function dictPrefixMatches(q, limit) {
   }
   return out;
 }
+// v241 (Jeff, Dec 4, 2026): profanity masking in the Dictionary.
+// Display-only — the underlying words and definitions are unchanged,
+// so search matching (prefix over the real words) and gameplay are
+// unaffected; only what the Dictionary SHOWS is masked. Category A
+// (152 words): the word displays masked and its definition is replaced
+// with the naughty-word message. Category B (23 words): the word
+// displays as-is, but the swear word inside its definition is masked
+// with the same rule. Mask rule: the last 2 letters of the profane
+// root become ** (FUCK -> FU**, FUCKING -> FU**ING,
+// MOTHERFUCKER -> MOTHERFU**ER, BULLSHIT -> BULLSH**, ASSHOLE -> A**HOLE).
+// NOT censored: the mild families (DAMN, HELL, BLOODY, CRAP, FART,
+// JACKASS, SOD, TURD, BOOB, TIT, BUGGER), PUSSYCAT/PUSSYFOOT, anatomy
+// (PENIS etc.), and words that only contain a profanity substring or
+// use it in a non-profane sense (DONKEY's "a domesticated ass",
+// DOORKNOB's "knob", COCKEREL, CHINKIER, MATTERY). The words stay
+// fully playable on the board — a played FUCK shows as FUCK in the
+// game, the game log and reviews. Source of truth:
+// ~/workspace/duello-censored-words.txt.
+const CENSORED_WORDS = new Set([
+  'ARSE', 'ARSEHOLE', 'ARSEHOLES', 'ARSES', 'ASS', 'ASSES', 'ASSHAT', 'ASSHATS',
+  'ASSHOLE', 'ASSHOLES', 'ASSWIPE', 'ASSWIPES', 'BADASS', 'BADASSES', 'BASTARD', 'BASTARDISE',
+  'BASTARDIZE', 'BASTARDS', 'BASTARDY', 'BITCH', 'BITCHED', 'BITCHES', 'BITCHIER', 'BITCHIEST',
+  'BITCHINESS', 'BITCHING', 'BITCHY', 'BOLLOCKING', 'BOLLOCKS', 'BULLSHIT', 'BULLSHITS', 'CHINK',
+  'CHINKS', 'CHINKY', 'COCK', 'COCKBLOCK', 'COCKBLOCKS', 'COCKED', 'COCKING', 'COCKS',
+  'COCKSUCKER', 'CUNT', 'CUNTS', 'DAGO', 'DAGOS', 'DICK', 'DICKED', 'DICKHEAD',
+  'DICKHEADS', 'DICKING', 'DICKS', 'DIPSHIT', 'DIPSHITS', 'DUMBASS', 'DUMBASSES', 'DYKE',
+  'DYKES', 'FAG', 'FAGGOT', 'FAGGOTS', 'FAGOT', 'FAGOTS', 'FAGS', 'FUCK',
+  'FUCKED', 'FUCKER', 'FUCKERS', 'FUCKFACE', 'FUCKFACES', 'FUCKHEAD', 'FUCKHEADS', 'FUCKING',
+  'FUCKOFF', 'FUCKS', 'FUCKUP', 'FUCKUPS', 'FUCKWIT', 'FUCKWITS', 'GOOK', 'GOOKS',
+  'HORSESHIT', 'JAP', 'JAPS', 'KAFFIR', 'KAFFIRS', 'KIKE', 'KIKES', 'KNOB',
+  'KNOBS', 'NIGGA', 'NIGGAS', 'NIGGER', 'NIGGERS', 'OUTBITCH', 'OUTBITCHED', 'OUTBITCHES',
+  'PISS', 'PISSANT', 'PISSANTS', 'PISSED', 'PISSER', 'PISSERS', 'PISSES', 'PISSING',
+  'PRICK', 'PRICKED', 'PRICKING', 'PRICKS', 'PUSSIES', 'PUSSY', 'SHIT', 'SHITBAG',
+  'SHITBAGS', 'SHITFACED', 'SHITHEAD', 'SHITHEADS', 'SHITHOLE', 'SHITHOLES', 'SHITLOAD', 'SHITLOADS',
+  'SHITS', 'SHITSTORM', 'SHITSTORMS', 'SHITTED', 'SHITTIER', 'SHITTIEST', 'SHITTING', 'SHITTY',
+  'SLUT', 'SLUTS', 'SLUTTIER', 'SLUTTIEST', 'SLUTTISH', 'SLUTTY', 'SPIC', 'SPICS',
+  'TWAT', 'TWATS', 'WANK', 'WANKED', 'WANKER', 'WANKERS', 'WANKING', 'WANKS',
+  'WETBACK', 'WETBACKS', 'WHORE', 'WHORED', 'WHOREHOUSE', 'WHORES', 'WHORING', 'WHORISH',
+]);
+const CENSORED_DEF_WORDS = new Set([
+  'BASEBORN', 'BITCHILY', 'BLOWSIER', 'BLOWSIEST', 'BLOWSY', 'DOUCHEBAGS', 'EFF', 'EFFED',
+  'FRICKING', 'MERDE', 'MILF', 'MILFS', 'MOFO', 'MOFOS', 'SHINOLA', 'SHITE',
+  'SHITTINESS', 'SLATTERNLY', 'SUMBITCH', 'SUMBITCHES', 'TARTIER', 'TARTIEST', 'TARTY',
+]);
+// Profanity roots, longest first: the mask hides the last 2 letters
+// of the root inside the word (FUCK -> FU**, BULLSHIT -> BULLSH**).
+const CENSORED_ROOTS = ['BASTARD', 'WETBACK', 'BELLEND', 'BOLLOCK', 'FAGGOT', 'KAFFIR', 'NIGGER', 'BITCH', 'PUSSY', 'WHORE', 'CHINK', 'NIGGA', 'PRICK', 'FUCK', 'SHIT', 'CUNT', 'COCK', 'DICK', 'PISS', 'WANK', 'ARSE', 'SLUT', 'FAG', 'TWAT', 'KNOB', 'DYKE', 'KIKE', 'SPIC', 'JAP', 'DAGO', 'GOOK', 'ASS'];
+const NAUGHTY_DEF = "can't show this definition, it's a naughty word.";
+function maskWord(word) {
+  const s = String(word || '');
+  const up = s.toUpperCase();
+  for (const r of CENSORED_ROOTS) {
+    const i = up.indexOf(r);
+    if (i >= 0) { const st = i + r.length - 2; return s.slice(0, st) + '**' + s.slice(st + 2); }
+  }
+  // No root inside (WHORING, PUSSIES — the root's vowel dropped):
+  // mask the 3rd and 4th letters, keep the rest.
+  if (up.length >= 4) return s.slice(0, 2) + '**' + s.slice(4);
+  if (up.length === 3) return s.slice(0, 2) + '*';
+  return s;
+}
+// The word as the Dictionary displays it: masked for Category A,
+// as-is for everything else.
+function displayWord(word) {
+  const w = String(word || '').toUpperCase();
+  return CENSORED_WORDS.has(w) ? maskWord(w) : w;
+}
+// Mask every word token containing a profanity root. Only ever called
+// for the 23 curated Category B words, whose definitions were checked
+// to hold profanity solely in its profane sense — DONKEY's
+// "a domesticated ass" never passes through here.
+const CENSORED_ROOT_RE = new RegExp("\\b[\\w']*(?:" + CENSORED_ROOTS.join('|') + ")[\\w']*\\b", 'gi');
+function maskDefinitionText(text) {
+  return String(text || '').replace(CENSORED_ROOT_RE, (m) => maskWord(m));
+}
+// Full "WORD (pos) — definition" line for the definition popovers.
+// Category A: masked word + the naughty-word message, no pos.
+// Category B: word as-is + the definition with its swear word masked.
+function displayDefinitionLine(word, d) {
+  const w = String(word || '').toUpperCase();
+  const dw = displayWord(w);
+  if (CENSORED_WORDS.has(w)) return dw + ' — ' + NAUGHTY_DEF;
+  if (!d) return dw + ' — Could not load definition.';
+  const body = CENSORED_DEF_WORDS.has(w) ? maskDefinitionText(d.definition) : d.definition;
+  return dw + ' ' + (d.pos ? '(' + d.pos + ') ' : '') + '— ' + body;
+}
 function dictDefText(word) {
   // The row format, same as the definition popover minus the word:
   // "(pos) — definition". Sync lookup only — callers await
   // preloadDefinitions() first so every word resolves here.
+  // v241: a Category A word shows the naughty-word message instead
+  // of its definition; a Category B word shows its definition with
+  // the swear word inside masked.
+  const w = String(word || '').toUpperCase();
+  if (CENSORED_WORDS.has(w)) return NAUGHTY_DEF;
   const e = localDefinitionSync(word);
   if (!e) return '';
-  return (e.pos ? '(' + e.pos + ') ' : '') + '— ' + e.def;
+  const body = CENSORED_DEF_WORDS.has(w) ? maskDefinitionText(e.def) : e.def;
+  return (e.pos ? '(' + e.pos + ') ' : '') + '— ' + body;
 }
 function dictSearchRow(word) {
   // Search results: the same row as the 2/3-letter lists — word left
@@ -10262,7 +10421,7 @@ function dictListRow(word) {
   row.className = 'dict-row';
   const w = document.createElement('span');
   w.className = 'dict-word';
-  w.textContent = word;
+  w.textContent = displayWord(word); // v241: masked for Category A
   const d = document.createElement('span');
   d.className = 'dict-def';
   d.textContent = dictDefText(word);
@@ -10388,7 +10547,7 @@ async function showWordDefinition(word) {
   const w = String(word || '').toUpperCase();
   if (!w) return;
   const pop = $('defPopover');
-  pop.innerHTML = `<button class="def-close" aria-label="Close definition">×</button><div class="def-body"><div data-def-word="${w}">${w} — Loading…</div></div>`;
+  pop.innerHTML = `<button class="def-close" aria-label="Close definition">×</button><div class="def-body"><div data-def-word="${w}">${displayWord(w)} — Loading…</div></div>`;
   pop.querySelector('.def-close').onclick = hideDefinition;
   pop.classList.remove('hidden');
   pop.style.top = '50%';
@@ -10415,10 +10574,10 @@ async function showWordDefinition(word) {
       }
     }
     const el = pop.querySelector(`[data-def-word="${w}"]`);
-    if (el) el.textContent = d ? `${w} ${d.pos ? '(' + d.pos + ') ' : ''}— ${d.definition}` : `${w} — Could not load definition.`;
+    if (el) el.textContent = displayDefinitionLine(w, d); // v241: masked for censored words
   } catch {
     const el = pop.querySelector(`[data-def-word="${w}"]`);
-    if (el) el.textContent = `${w} — Could not load definition.`;
+    if (el) el.textContent = displayWord(w) + ' — Could not load definition.';
   }
 }
 $('dictionaryRow').onclick = () => openDictionaryScreen();

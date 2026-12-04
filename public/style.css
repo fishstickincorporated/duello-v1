@@ -231,7 +231,7 @@ name or a big score never reflows the board. Names never wrap. */
 .lastplay.from-bot{text-align:right}
 .lastplay .pts{color:#03eaff;font-weight:700}
 .lastplay .bingo{color:#ffd166;font-weight:800;white-space:nowrap}
-.board{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;width:100%;aspect-ratio:1;background:#11131a;padding:3px;border-radius:10px}
+.board{display:grid;grid-template-columns:repeat(10,1fr);grid-template-rows:repeat(10,1fr);gap:3px;width:100%;aspect-ratio:1;background:#11131a;padding:3px;border-radius:10px}
 .cell{aspect-ratio:1;border-radius:8px;background:#262a33;display:flex;align-items:center;justify-content:center;font-size:1em;color:#b3b2b1;position:relative}
 .cell.DL,.cell.TL,.cell.DW,.cell.TW{font-family:"Comfortaa",sans-serif}.cell.DL{background:#ff1303;color:#fff;-webkit-text-fill-color:#fff;font-size:15px;font-weight:800;text-shadow:-0.75px 0 0 #000,0.75px 0 0 #000,0 -0.75px 0 #000,0 0.75px 0 #000,-0.75px -0.75px 0 #000,-0.75px 0.75px 0 #000,0.75px -0.75px 0 #000,0.75px 0.75px 0 #000}.cell.TL{background:#1cff03;color:#fff;-webkit-text-fill-color:#fff;font-size:15px;font-weight:800;text-shadow:-0.75px 0 0 #000,0.75px 0 0 #000,0 -0.75px 0 #000,0 0.75px 0 #000,-0.75px -0.75px 0 #000,-0.75px 0.75px 0 #000,0.75px -0.75px 0 #000,0.75px 0.75px 0 #000}.cell.DW{background:#ff8d03;color:#fff;-webkit-text-fill-color:#fff;font-size:15px;font-weight:800;text-shadow:-0.75px 0 0 #000,0.75px 0 0 #000,0 -0.75px 0 #000,0 0.75px 0 #000,-0.75px -0.75px 0 #000,-0.75px 0.75px 0 #000,0.75px -0.75px 0 #000,0.75px 0.75px 0 #000}.cell.TW{background:#ff03ee;color:#fff;-webkit-text-fill-color:#fff;font-size:15px;font-weight:800;text-shadow:-0.75px 0 0 #000,0.75px 0 0 #000,0 -0.75px 0 #000,0 0.75px 0 #000,-0.75px -0.75px 0 #000,-0.75px 0.75px 0 #000,0.75px -0.75px 0 #000,0.75px 0.75px 0 #000}
 /* v178 (Jeff, Nov 23, 2026): during the 5-second game-start countdown the
@@ -257,14 +257,31 @@ name or a big score never reflows the board. Names never wrap. */
 .inner-glow.on{opacity:1}
 .inner-glow .glow-cell{border-radius:8px;aspect-ratio:1;animation:glow 3.2s ease-in-out infinite}
 @keyframes glow{0%,100%{box-shadow:inset 0 0 0 2px rgba(3,234,255,.35)}50%{box-shadow:inset 0 0 0 2px rgba(3,234,255,.9)}}
-.tile{width:100%;height:100%;border-radius:8px;overflow:hidden;background:linear-gradient(180deg,#7df3ff 0%,#03eaff 50%,#00b8d2 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.65),inset 0 -2px 0 rgba(0,90,110,.35);color:#1a1d24;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;position:relative;cursor:grab;user-select:none;touch-action:none}
+.tile{width:100%;height:100%;aspect-ratio:1;border-radius:8px;overflow:hidden;background:linear-gradient(180deg,#7df3ff 0%,#03eaff 50%,#00b8d2 100%);box-shadow:none;color:#1a1d24;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;position:relative;cursor:grab;user-select:none;touch-action:none}
 /* v217: review Optimal reveal — gold tiles (the SVG face is gold
    too; this paints the tile behind it, notably the rounded
    corners the SVG rect does not cover). Black letters/numbers
    come from the gold tileSVG variant. */
 .tile.gold{background:linear-gradient(180deg,#ffe9a8 0%,#ffd166 50%,#e0a92e 100%)}
+/* v242: grey tiles (pre-placed / opponent-turn rack) — the same slate
+   gradient as the grey tileSVG variant, painted behind it. The SVG
+   face is opaque and full-bleed now, so this never shows through;
+   it is here so a grey tile can never read blue from the default
+   .tile background (the blue at the bottom of grey tiles was the
+   blue-teal bottom inset shadow plus the blue background bleeding
+   through the old semi-transparent SVG edge stroke). */
+.tile.grey{background:linear-gradient(180deg,#7e99a4 0%,#647f8b 50%,#4e6873 100%)}
 .tile svg,.drag-ghost svg{width:100%;height:100%;display:block;pointer-events:none}
-.tile.pending{outline:1px solid #ffd166}
+/* v242: the pending (gold) and last-word (white) borders are
+   box-shadow rings, not outlines. An outline on a rounded tile
+   left a dark gap line between the ring and the tile (the old
+   semi-transparent SVG edge stroke) and its corner radius ran
+   wider than the tile's, so the corners showed a dark wedge. A
+   box-shadow ring sits flush on the tile's edge, follows the
+   tile's border-radius exactly (same 8px corner), and the 2px
+   spread is 1px thicker than the old 1px outline, all on the
+   outside — nothing encroaches on the tile. */
+.tile.pending{box-shadow:0 0 0 2px #ffd166}
 /* v233: a pre-placed tile (placed on the opponent's turn) is greyed
    until the turn flips to the human, when the .preplaced class comes
    off and it reads as an ordinary tile. v234: the grey comes from the
@@ -277,7 +294,7 @@ name or a big score never reflows the board. Names never wrap. */
 /* Board tiles must cover their whole cell even if a premium label is ever
 present again; a flex-shared cell previously squeezed them to half width. */
 .cell .tile{position:absolute;inset:0;width:auto;height:auto}
-.cell.last-word .tile{outline:1px solid #fff}
+.cell.last-word .tile{box-shadow:0 0 0 2px #fff}
 .status{display:flex;align-items:center;justify-content:center;min-height:22px;margin:3px 0;padding:8px 0;font-size:14px;line-height:1.3;white-space:nowrap}
 /* v148: in a game review, the "___ played ___" line is Duello blue. */
 .status.review-played{color:#03eaff}
@@ -430,7 +447,8 @@ button,input{font-family:"Comfortaa",sans-serif}
 .person-add.sent{border-color:#b3b2b1;color:#b3b2b1}
 .person-add:disabled{opacity:.6;cursor:default;border-color:#b3b2b1;color:#b3b2b1}
 .person-add svg{display:block}
-.drag-ghost{position:fixed;width:92px;height:92px;border-radius:12px;overflow:hidden;background:linear-gradient(180deg,#7df3ff 0%,#03eaff 50%,#00b8d2 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.65),inset 0 -2px 0 rgba(0,90,110,.35);color:#1a1d24;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700;z-index:60;pointer-events:none;transform:translate(-50%,-90%)}
+.drag-ghost{position:fixed;width:92px;height:92px;border-radius:12px;overflow:hidden;background:linear-gradient(180deg,#7df3ff 0%,#03eaff 50%,#00b8d2 100%);box-shadow:none;color:#1a1d24;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700;z-index:60;pointer-events:none;transform:translate(-50%,-90%)}
+.drag-ghost.grey{background:linear-gradient(180deg,#7e99a4 0%,#647f8b 50%,#4e6873 100%)}
 
 /* v212 (Jeff, Nov 28, 2026): the icons sit 1/3 of the way from the
    top of the dock and 2/3 from the bottom — NOT vertically centred.

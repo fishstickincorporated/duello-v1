@@ -414,15 +414,16 @@
   // floor (a random common word is ~185), so 800/1000/1200 sit
   // ~183/195/197 — monotonic, just tightly spaced.
   function personaReach(elo) {
-    // v239 (Jeff, Dec 3, 2026 — calibrate so Jeff settles at ~1300):
-    // the 1300 anchor is strengthened hard (0.15 -> 0.05) so a 1300
-    // Doppelganger/persona averages ~250 — Jeff's own average game
-    // score — making 1300 the 50% point for him. The 1400/1500
-    // anchors tighten further so the curve still rises above 1300
-    // (a stable equilibrium: above 1300 he faces stronger opponents
-    // and drifts back down). The top end is capped by the optimal-play
-    // ceiling (~264-268), so the 1300->1500 gap is ~18, not ~31.
-    const anchors = [[0, 1.00], [800, 0.80], [1000, 0.80], [1200, 0.65], [1300, 0.05], [1400, 0.03], [1500, 0.01], [2000, 0.01], [3000, 0.01]];
+    // Dec 4, 2026 (Jeff: Doppelganger at 1311 scores 332+ live, should
+    // average ~230): the v239 tightening is REVERTED — the 1300/1400/
+    // 1500 anchors go back to the pre-v239 (v214-measured) values, so a
+    // 1300 opponent averages ~230 again (v214: 228.8) instead of ~251.
+    // The v239 assumption (Jeff's average ~250) was wrong: his actual
+    // average vs personas is ~186, and the 1300 anchors were far too
+    // strong. The 1200 anchor is untouched (~197), so the curve still
+    // rises steeply from 1200 to 1300 and the top end stays capped by
+    // the optimal-play ceiling (~264-268).
+    const anchors = [[0, 1.00], [800, 0.80], [1000, 0.80], [1200, 0.65], [1300, 0.15], [1400, 0.10], [1500, 0.03], [2000, 0.01], [3000, 0.01]];
     const e = Math.max(0, Math.min(3000, elo));
     for (let i = 0; i < anchors.length - 1; i++) {
       const [e0, r0] = anchors[i]; const [e1, r1] = anchors[i + 1];
@@ -431,12 +432,12 @@
     return 0.03;
   }
   function personaCommonBias(elo) {
-    // v239 (Jeff, Dec 3, 2026): same calibration as personaReach —
-    // the common-words-only share falls faster above 1200, so a 1300
-    // opponent reaches the best overall moves more often (0.60 ->
-    // 0.40) and a 1500 opponent almost never plays common-only
-    // (0.20 -> 0.05). Below 1300 the curve is unchanged.
-    const anchors = [[0, 0.85], [1200, 0.85], [1300, 0.30], [1400, 0.20], [1500, 0.00], [2000, 0.00], [3000, 0.00]];
+    // Dec 4, 2026: same revert as personaReach — the v239 tightening
+    // (1300 0.60 -> 0.30, 1400 0.50 -> 0.20, 1500 0.20 -> 0.00) is
+    // undone, so a 1300 opponent plays common-only 60% of the time
+    // again and reaches the best overall moves less often. Below 1300
+    // the curve is unchanged.
+    const anchors = [[0, 0.85], [1200, 0.85], [1300, 0.60], [1400, 0.50], [1500, 0.20], [2000, 0.00], [3000, 0.00]];
     const e = Math.max(0, Math.min(3000, elo));
     for (let i = 0; i < anchors.length - 1; i++) {
       const [e0, b0] = anchors[i]; const [e1, b1] = anchors[i + 1];
@@ -492,11 +493,10 @@
     // everyday words 85% of the time — an obscure best play is only
     // even on the table 15% of the time, and only a few of the very
     // best plays are ever candidates. Above 1200 the everyday-only
-    // share falls (30% at 1300, 20% at 1400, 0% at 1500, 0 at 2000)
+    // share falls (60% at 1300, 50% at 1400, 20% at 1500, 0 at 2000)
     // so a top persona reaches the best overall moves — that is what
-    // makes the top end steep (v213 item 2; v239 tightened the
-    // 1300-1500 fall so a 1300 opponent averages ~250, Jeff's own
-    // average, making 1300 his 50% point). Within the pool the pick is
+    // makes the top end steep (v213 item 2; the Dec 4, 2026 revert
+    // undid v239's tightening, so a 1300 opponent averages ~230). Within the pool the pick is
     // spread over a wider slice than before, so the single best move
     // is picked far less often: the old reach let a ~1130 persona pick
     // the optimal move about half the time. The reach still tightens
@@ -513,11 +513,10 @@
     const top = moves.slice(0, topN);
     // Common-word bias (v213 item 2): personaCommonBias(elo) of
     // the time the pool is everyday words only — 85% up to 1200,
-    // falling to 30% at 1300, 20% at 1400, 0% at 1500 and 0 at 2000
-    // (v239 tightened the 1300-1500 fall), so a top persona
-    // reaches the best overall moves instead of only the best
-    // everyday word. With no common move available, the pool is all
-    // moves and the same Elo reach applies.
+    // falling to 60% at 1300, 50% at 1400, 20% at 1500 and 0 at 2000,
+    // so a top persona reaches the best overall moves instead of
+    // only the best everyday word. With no common move available, the
+    // pool is all moves and the same Elo reach applies.
     const pool = [];
     if (common.length && Math.random() < personaCommonBias(elo)) pool.push(...common);
     else {
@@ -528,11 +527,10 @@
     pool.sort((a, b) => b.score - a.score);
     // Reach is rounded to three decimals so a floating-point hair above
     // a round number cannot push the pool depth up by a whole move.
-    // personaReach(elo): 0.80 at 800, 0.65 at 1200, 0.05 at 1300,
-    // 0.03 at 1400, 0.01 at 1500+ (v239: tightened above 1200 so a
-    // 1300 opponent averages ~250 — Jeff's own average — and the
-    // curve still rises above 1300; the pre-v239 values were 0.15 at
-    // 1300, 0.10 at 1400, 0.03 at 1500). The pre-v212 formula floored
+    // personaReach(elo): 0.80 at 800, 0.65 at 1200, 0.15 at 1300,
+    // 0.10 at 1400, 0.03 at 1500+ (Dec 4, 2026: reverted v239's
+    // tightening — 0.05/0.03/0.01 — back to the v214 values, so a
+    // 1300 opponent averages ~230). The pre-v212 formula floored
     // at 0.20 for Elo >= 1200, which is why 1200-2000 all scored
     // ~215 and a 1500 scored no more than a 1300.
     const reach = Math.round(personaReach(elo) * 1000) / 1000;

@@ -539,17 +539,40 @@
     const picked = slice[Math.floor(Math.random() * slice.length)];
     // v224: branching tie-break — among slice moves with EXACTLY the
     // picked move's score, prefer the one that branches most (see
-    // branchingScore). The score distribution is preserved exactly
-    // (the pick's score never changes), so the Elo calibration
-    // (average game score at each Elo) cannot move; without a board
-    // the pick is unchanged. A higher-branching but lower-scoring
-    // move is never picked.
+    // branchingScore). Without a board the pick is unchanged. The
+    // v250 openness rule below generalises this to a symmetric band
+    // around the pick's score (a slightly lower-scoring move may win
+    // if it opens the board much more).
     if (!board) return picked;
     let best = picked, bestBranch = branchingScore(board, picked);
     for (const m of slice) {
       if (m.score === picked.score) {
         const b = branchingScore(board, m);
         if (b > bestBranch) { best = m; bestBranch = b; }
+      }
+    }
+    // v250 (Jeff, Dec 4, 2026): openness preference — the v224
+    // tie-break only fires on exact score ties, so a random pick that
+    // seals the board (branching 0: it creates no NEW anchor square,
+    // tucking entirely into the existing cluster) usually stood, and a
+    // few such plays early can block the board up while it is still
+    // mostly empty. The first version of this (rescue only
+    // zero-branching picks, one-sided band) changed nothing
+    // measurable in simulation, so the mechanism is now a symmetric
+    // band: among slice moves scoring within OPENNESS_BAND points of
+    // the pick — above OR below — take the highest-branching one
+    // (ties: highest score). The band is symmetric, so the pick's
+    // score can rise as well as fall and the mean score stays put
+    // (measured with sim-v250-deadend.js before/after), while the
+    // board stays open longer: more moves and more tiles per game,
+    // fewer forced passes. The exact-score tie-break above is the
+    // BAND = 0 special case of this rule.
+    const OPENNESS_BAND = 5;
+    for (const m of slice) {
+      if (Math.abs(m.score - picked.score) > OPENNESS_BAND) continue;
+      const b = branchingScore(board, m);
+      if (b > bestBranch || (b === bestBranch && m.score > best.score)) {
+        best = m; bestBranch = b;
       }
     }
     return best;

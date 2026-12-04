@@ -181,7 +181,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 249;
+const APP_VERSION = 250;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -1944,9 +1944,24 @@ async function renderPuzzleLog() {
 // to the sms: jump so sharing never breaks. A user dismissal
 // (AbortError) is not a failure — do nothing, don't open Messages.
 function shareText(msg) {
+  // v250 (Jeff, Dec 4, 2026 — fallback per his Dec 4 clarification):
+  // pass the link as a separate `url` alongside the text, so iOS
+  // renders a link preview (from the URL's og:image) at the top of
+  // the share sheet instead of the generic "A" text icon. The URL is
+  // the trailing link already in the message — the text itself is
+  // unchanged, and the sms: fallback still sends the full message.
+  // Which image the preview shows is set by the URL's og:image:
+  // ?puzzle= and ?invite= serve the app icon (/assets/app-icon.png),
+  // while ?friend= serves the sender's share-card image
+  // (/api/share-card/<user>.png) — so the profile share's preview
+  // shows the share card (and the sent message keeps the card exactly
+  // as before), and puzzle + invite previews show the app icon.
+  let url = null;
+  const m = String(msg).match(/https?:\/\/\S+$/);
+  if (m) url = m[0];
   try {
     if (navigator.share) {
-      navigator.share({ text: msg }).catch((e) => {
+      navigator.share(url ? { text: msg, url } : { text: msg }).catch((e) => {
         if (e && e.name === 'AbortError') return; // user dismissed the sheet
         window.location.href = 'sms:?&body=' + encodeURIComponent(msg);
       });
@@ -4414,22 +4429,34 @@ function tileSVG(letter, gold, grey, kind, ring) {
   const gid = 'tg' + (tileSVG.n = (tileSVG.n || 0) + 1);
   const sizePx = { board: 32, rack: 54, ghost: 92, mini: 6 }[kind] || 32;
   const R = (8 / sizePx) * 1000; // 8px corner radius, in viewBox units
-  const M = (2 / sizePx) * 1000; // 2px ring width, in viewBox units
-  // The SVG element is 4px larger than the tile (CSS inset:-2px), so
-  // the 2px ring can sit outside the face; the viewBox is expanded
+  const M = (3 / sizePx) * 1000; // 3px ring margin, in viewBox units
+  // The SVG element is 6px larger than the tile (CSS inset:-3px), so
+  // the 2.5px ring can sit outside the face; the viewBox is expanded
   // by the same margin (plus 1 unit) so the face still maps to
   // exactly the tile size.
   const vb = (-M - 1) + ' ' + (-M - 1) + ' ' + (1000 + 2 * M + 2) + ' ' + (1000 + 2 * M + 2);
   const stops = grey ? ['#7e99a4', '#647f8b', '#4e6873'] : gold ? ['#ffe9a8', '#ffd166', '#e0a92e'] : ['#7df3ff', '#03eaff', '#00b8d2'];
   const ringColor = ring === 'white' ? '#fff' : ring === 'gold' ? '#ffd166' : null;
-  // v246: the ring is drawn UNDER the face, stroke 4, at exactly
+  // v246: the ring is drawn UNDER the face, stroke 5, at exactly
   // the face's position (same x/y/w/h/rx). The face (drawn next,
-  // opaque) covers the ring's inner 2px, so the visible ring is
-  // exactly the outer 2px and its inner boundary IS the face's
+  // opaque) covers the ring's inner 2.5px, so the visible ring is
+  // exactly the outer 2.5px and its inner boundary IS the face's
   // edge — no independent AA seam between two shapes (the old
   // ring-on-top left a dark hairline where its inner edge met the
-  // face). The visible band is concentric: outer radius R+2px, inner R.
-  const ringEl = ringColor ? `<rect x="0" y="0" width="1000" height="1000" rx="${R}" fill="none" stroke="${ringColor}" stroke-width="4" vector-effect="non-scaling-stroke"/>` : '';
+  // face). The visible band is concentric: outer radius R+2.5px,
+  // inner R.
+  // v250 (Jeff, Dec 4, 2026): the stroke is 5, not 4. The face maps
+  // ~0.5px short of the tile (the viewBox is tuned for a 31.5px tile
+  // but the board tile is ~32.6px), so a 4px stroke only reached
+  // ~1.4px into the 3px gap and the gold and white rings merely
+  // abutted at the midpoint — the shared-edge pixel was a
+  // rasterisation coin-flip that flip-flopped by DOM order, and the
+  // tile z-index (gold 2, white 1) had no overlap to resolve. A 5px
+  // stroke reaches ~1.9px into the gap, so adjacent rings genuinely
+  // overlap and gold (z-index 2) deterministically covers white at
+  // the shared edge in both DOM orders. The ring reads 0.5px thicker;
+  // the colour and style are unchanged.
+  const ringEl = ringColor ? `<rect x="0" y="0" width="1000" height="1000" rx="${R}" fill="none" stroke="${ringColor}" stroke-width="5" vector-effect="non-scaling-stroke"/>` : '';
   return `<svg viewBox="${vb}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${stops[0]}"/><stop offset="50%" stop-color="${stops[1]}"/><stop offset="100%" stop-color="${stops[2]}"/></linearGradient></defs>${ringEl}<rect x="0" y="0" width="1000" height="1000" rx="${R}" fill="url(#${gid})"/><path d="${TILE_LETTER_PATHS[letter]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="30" stroke-linejoin="round" paint-order="stroke"/><path d="${TILE_VALUE_PATHS[String(val)]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="10" stroke-linejoin="round" paint-order="stroke"/></svg>`;
 }
 // Out of time = human clock at 0 (displayed, i.e. elapsed-adjusted on
@@ -5037,7 +5064,7 @@ function renderReplay() {
     const letter = st.board[r][c];
     cell.textContent = letter ? '' : (prem || '');
     if (letter) {
-      const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = tileSVG(letter, false, false, 'board', lastCells.has(r + ',' + c) ? 'white' : null);
+      const t = document.createElement('div'); t.className = 'tile' + (lastCells.has(r + ',' + c) ? ' ring-white' : ''); t.innerHTML = tileSVG(letter, false, false, 'board', lastCells.has(r + ',' + c) ? 'white' : null);
       // v163: definitions work during a review too — the same tap
       // opens the word's definition, read off the board at this
       // replay step (showDefinition uses the viewed board).
@@ -5110,7 +5137,12 @@ function renderReplay() {
     const isMyStep = !!stepMove && stepMove.side === 'human';
     if (hintBtn) hintBtn.disabled = !(n >= 1 && isMyStep && !!replayRackAt(n) && !!localEngine) || replayMoveIsOptimal(n);
     const rback = $('reviewBackBtn'), rfwd = $('reviewFwdBtn');
-    if (rback) rback.disabled = n === 0;
+    // v250 (Jeff, Dec 4, 2026): at the first move the back arrow is
+    // unclickable (v249 clamps replayIndex to >= 1), so it must render
+    // disabled — no blue border — like the forward arrow at the last
+    // move. The old `n === 0` test could never fire after the v249
+    // clamp, so the arrow looked live while doing nothing.
+    if (rback) rback.disabled = n <= 1;
     if (rfwd) rfwd.disabled = n === total;
     // v217: same-step re-render — put the gold back and restore
     // the Hide state (Hide stays enabled: it is the undo).
@@ -5343,7 +5375,13 @@ function renderGame() {
   }
   // Board
   const boardEl = $('board'); boardEl.innerHTML = '';
-  const lastSet = new Set((game.lastCells || []).map(([r, c]) => r + ',' + c));
+  // v250 (Jeff, Dec 4, 2026): the white ring marks only the tiles the
+  // last move placed (lastPlacedCells), not the whole word span — a
+  // bot extending your word highlights just its own new tiles. Falls
+  // back to lastCells for games restored from an older payload that
+  // never recorded placements. The point bubble still anchors on
+  // lastCells (the word's last tile) — see the bubble block below.
+  const lastSet = new Set(((game.lastPlacedCells || game.lastCells) || []).map(([r, c]) => r + ',' + c));
   for (let r = 0; r < 10; r++) for (let c = 0; c < 10; c++) {
     const cell = document.createElement('div');
     const prem = game.premiums[`${r},${c}`];
@@ -5373,12 +5411,20 @@ function renderGame() {
       // is NOT re-attached; its classes + art are refreshed to the
       // current turn's variant, like the rack preservation below.
       if (pend && pend === livePlacedDragPend && livePlacedDragEl) {
-        livePlacedDragEl.className = 'tile pending' + (isPre ? ' preplaced grey' : '');
+        livePlacedDragEl.className = 'tile pending ring-gold' + (isPre ? ' preplaced grey' : '');
         livePlacedDragEl.innerHTML = tileSVG(letter, false, isPre, 'board', 'gold');
         cell.appendChild(livePlacedDragEl);
       } else {
-      const t = document.createElement('div'); t.className = 'tile' + (pend ? ' pending' : '') + (isPre ? ' preplaced grey' : '');
-      t.innerHTML = tileSVG(letter, false, isPre, 'board', pend ? 'gold' : (lastSet.has(r + ',' + c) ? 'white' : null));
+      // v250 (Jeff, Dec 4, 2026): ring layering — a gold ring must
+      // ALWAYS paint above a white ring where the two meet (each ring
+      // extends 2px past its tile into the 3px gap, so adjacent ringed
+      // tiles overlap by 1px and DOM order alone flip-flopped it).
+      // The ring class carries the z-index (see style.css: gold 2,
+      // white 1); plain tiles stay auto. The cells create no stacking
+      // context, so the tiles' z-index resolves across the board.
+      const ring = pend ? 'gold' : (lastSet.has(r + ',' + c) ? 'white' : null);
+      const t = document.createElement('div'); t.className = 'tile' + (pend ? ' pending' : '') + (isPre ? ' preplaced grey' : '') + (ring ? ' ring-' + ring : '');
+      t.innerHTML = tileSVG(letter, false, isPre, 'board', ring);
       if (pend) enablePlacedDrag(t, pend);
       else t.addEventListener('pointerdown', () => {
         // If a definition is already open, this tap only dismisses it —
@@ -6915,7 +6961,7 @@ function buildOfflineGame(botType) {
     // keeps — it travels with the game in the offline sync payload,
     // so a synced offline game replays too.
     moveLog: [],
-    lastCells: [], lastWord: null, lastScore: null, lastBy: null,
+    lastCells: [], lastPlacedCells: [], lastWord: null, lastScore: null, lastBy: null,
     lastHuman: null, lastBot: null,
     eloDeltaHuman: null, eloDeltaBot: null, eloAfterHuman: null, eloAfterBot: null,
     isFirst: true,
@@ -7054,6 +7100,13 @@ function applyLocalMove(side, move, bestScore) {
   else { offlineBotRack = applyRack(offlineBotRack); game.botRackCount = offlineBotRack.length; }
   game.scores[side] += move.score;
   game.lastCells = move.highlightCells;
+  // v250 (Jeff, Dec 4, 2026): the live white highlight covers ONLY the
+  // tiles this move placed (move.placements) — NOT the whole word span
+  // (highlightCells includes reused tiles from earlier plays). The
+  // review already scopes its white border to placements; the live
+  // game now matches. lastCells keeps the full span so the point
+  // bubble still anchors on the word's last tile.
+  game.lastPlacedCells = (move.placements || []).map((p) => [p.row, p.col]);
   game.lastWord = move.mainWord; game.lastScore = move.score; game.lastBy = side;
   const allWords = (move.words || []).map((w) => w.word);
   if (isHuman) game.lastHuman = { word: move.mainWord, points: move.score, bonus: move.bonus, isDuello: move.isDuello, bingo: move.bingo, words: allWords };
@@ -7181,7 +7234,7 @@ async function doLocalPass() {
   game.clocks.human = Math.max(0, game.clocks.human - 30000);
   game.consecutivePasses++; game.consecutiveNoMoves = 0;
   game.lastHuman = { word: null, points: 0, passed: true };
-  game.lastBy = 'human'; game.lastCells = [];
+  game.lastBy = 'human'; game.lastCells = []; game.lastPlacedCells = [];
   // v245 (Jeff, Dec 4, 2026): a manual pass is a review step too —
   // the review shows it at the time it happened ("passed -30s", red,
   // board unchanged, Optimal still shown). Log it like an auto-pass
@@ -7336,7 +7389,7 @@ async function runLocalBotTurnInner() {
     game.consecutivePasses++; game.consecutiveNoMoves++;
     game.clocks.bot = Math.max(0, game.clocks.bot - 30000);
     game.lastBot = { word: null, points: 0, passed: true, auto: true, noMoves: true };
-    game.lastBy = 'bot'; game.lastCells = [];
+    game.lastBy = 'bot'; game.lastCells = []; game.lastPlacedCells = [];
     // v222: the bot's no-moves pass is a review step too, same
     // shape as the human's (no plays entry — see the human branch).
     (game.moveLog = game.moveLog || []).push({ side: 'bot', passed: true, auto: true, noMoves: true, placements: [], clocks: { human: game.clocks.human, bot: game.clocks.bot } });
@@ -7414,7 +7467,7 @@ async function applyHumanNoMovePassLocal() {
   game.clocks.human = Math.max(0, game.clocks.human - 30000);
   game.consecutivePasses++; game.consecutiveNoMoves++;
   game.lastHuman = { word: null, points: 0, passed: true, auto: true, noMoves: true };
-  game.lastBy = 'human'; game.lastCells = [];
+  game.lastBy = 'human'; game.lastCells = []; game.lastPlacedCells = [];
   // v222 (Jeff, Dec 1, 2026): the pass is a step in the review log
   // — "no possible moves, -30s", in sequence, with the post-pass
   // clocks (replayClocksAt then rewinds to them exactly). No plays
@@ -7787,6 +7840,7 @@ function buildSyncPayload(rec) {
         bot: (st.moves.bot || []).map((m) => ({ ...m, words: (m.words || []).map((w) => ({ ...w })) })),
       },
       lastCells: (st.lastCells || []).map((c) => c.slice()),
+      lastPlacedCells: (st.lastPlacedCells || []).map((c) => c.slice()),
       lastWord: st.lastWord, lastScore: st.lastScore, lastBy: st.lastBy,
       lastHuman: st.lastHuman ? { ...st.lastHuman } : null,
       lastBot: st.lastBot ? { ...st.lastBot } : null,
@@ -8170,7 +8224,16 @@ function attachBubble(score, target, kind) {
   // already-played optimal's bubble ('last' kind) never takes this
   // branch and stays normal gold with black numbers and NO outline.
   if (kind === 'gold') { b.style.background = '#1a1d24'; b.style.color = '#ffd166'; b.style.webkitTextFillColor = '#ffd166'; b.style.border = '1px solid #ffd166'; }
-  cell.style.position = 'relative'; cell.style.zIndex = '50'; cell.appendChild(b);
+  // v250 (Jeff, Dec 4, 2026): the cell NO LONGER gets an inline zIndex.
+  // It made the bubble's cell a stacking context, so a white ring on
+  // that cell painted above a neighbouring gold ring no matter what
+  // z-index the tiles carried — the gold-over-white rule (below) could
+  // never hold at the bubble's edge. The bubble itself carries
+  // z-index:50 in CSS (.play-bubble), which still puts it above every
+  // tile, so dropping the cell stacking context loses nothing: the
+  // v217 AJI case (gold bubble tucked behind a neighbour) stays fixed
+  // because the bubble's own z-index resolves in the root context.
+  cell.style.position = 'relative'; cell.appendChild(b);
 }
 function showBubble(score, mainCells) {
   hideBubble();

@@ -171,7 +171,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 239;
+const APP_VERSION = 240;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -5624,8 +5624,17 @@ function pendingMatchesPrePlay() {
   if (!prePlayArmed || pending.length !== prePlayArmed.length) return false;
   return pending.every((p, i) => p.row === prePlayArmed[i].row && p.col === prePlayArmed[i].col && p.letter === prePlayArmed[i].letter);
 }
+// v240 (Jeff, Dec 4, 2026): no Queue on the opponent's FIRST move
+// (the board is still empty — game.isFirst — and the opponent moves
+// first). The user can still place tiles and CHECK whether they form
+// a word (validation still runs), but the move cannot be queued.
+// Once the opponent has played their first word (isFirst false),
+// queuing works as normal.
+function isOpponentFirstMove() {
+  return !!game && game.status === 'active' && !!game.isFirst && game.clocks.turn !== 'human';
+}
 function canArmPrePlay() {
-  return !!game && game.status === 'active' && game.clocks.turn !== 'human' && pending.length > 0 && lastValidate && lastValidate.valid && lastValidatePlacements === pendingKey();
+  return !!game && game.status === 'active' && game.clocks.turn !== 'human' && !isOpponentFirstMove() && pending.length > 0 && lastValidate && lastValidate.valid && lastValidatePlacements === pendingKey();
 }
 function armPrePlay() {
   if (!canArmPrePlay()) return;
@@ -5902,18 +5911,28 @@ setInterval(tickClocks, 100);
 // Presence heartbeat (v123, item 2): every 5s while a real-player
 // game is open, tell the server "I am still here" — so it can tell
 // my opponent's phone that I am gone (faded pfp) and, at 30s, end
-// the game. Only runs for active human games; bot games are local
-// (offline games never reach the server at all). The reply carries
-// the opponent's connection state and whether they exited.
+// the game. Runs for active human AND persona games (v240: a persona
+// game has no real opponent to heartbeat, so without this the server
+// never records the human's presence and a 30s+ absence on their own
+// turn could never forfeit them — presenceCheckSelfExit needs a
+// lastSeen to compare against, and the heartbeat is what keeps it
+// fresh while the player is in the app, so a slow thinker is never
+// falsely forfeited). Bot games are local (offline games never reach
+// the server at all). The reply carries the opponent's connection
+// state and whether they exited.
 let heartbeatInFlight = false;
 setInterval(async () => {
-  if (!game || game.offline || game.botType !== 'human' || game.status !== 'active' || isOffline() || heartbeatInFlight) return;
+  if (!game || game.offline || (game.botType !== 'human' && game.botType !== 'persona') || game.status !== 'active' || isOffline() || heartbeatInFlight) return;
   if ($('gameScreen') && $('gameScreen').classList.contains('hidden')) return;
   heartbeatInFlight = true;
   try {
     const r = await api(`/api/games/${game.id}/heartbeat`, { method: 'POST' });
     if (!r) return;
-    if (r.opponentExited && r.status === 'finished') {
+    // v240: a heartbeat can return a finished game for either reason
+    // — the opponent exited (opponentExited) or the player themself
+    // forfeited by abandonment (selfExited, from the heartbeat's own
+    // presenceCheckSelfExit). Either way, apply the finished game.
+    if (r.status === 'finished') {
       game = r; gameAppliedSeq = gameFetchSeq; gameFetchAt = Date.now(); pending = []; renderGame();
       return;
     }
@@ -7864,7 +7883,11 @@ function applyValidationVerdict(v) {
     // checked, not played, until the turn flips. v236: while armed,
     // the status reads "Queued, waiting for ___." instead, so the
     // user can see at a glance that the move is queued.
-    if (oppTurn) { $('status').textContent = prePlayArmed ? `Queued, waiting for ${opponentName()}.` : `Valid move, waiting for ${opponentName()}.`; setPlayState(prePlayArmed ? 'preplay-armed' : 'preplay'); }
+    // v240: on the opponent's first move the Queue button must not
+    // appear at all (isOpponentFirstMove) — but the placement is
+    // still validated, so the status still reads whether it is a
+    // word; only the button is suppressed (setPlayState 'off').
+    if (oppTurn) { $('status').textContent = prePlayArmed ? `Queued, waiting for ${opponentName()}.` : `Valid move, waiting for ${opponentName()}.`; setPlayState(prePlayArmed ? 'preplay-armed' : (isOpponentFirstMove() ? 'off' : 'preplay')); }
     else { $('status').textContent = 'Play?'; setPlayState('valid'); }
     showBubble(v.score, v.mainCells);
   } else if (v.invalidWords && v.invalidWords.length) {

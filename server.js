@@ -1111,7 +1111,12 @@ const PRESENCE_GONE_MS = 30000; // unseen this long -> exits the game
 const PRESENCE_FADE_MS = 10000; // unseen this long -> pfp fades grey
 const presenceByGame = new Map(); // gameId -> { challengerId, opponentId, lastSeen: { [userId]: ms } }
 function presenceTouch(game, userId) {
-  if (!game || game.botType !== 'human') return;
+  // v240: persona games track presence too — the human is the only
+  // real player, and their lastSeen is what presenceCheckSelfExit
+  // compares on return. Without this a 30s+ absence on the human's
+  // own turn in a persona game could never forfeit them (no lastSeen
+  // was ever recorded). Human games unchanged.
+  if (!game || (game.botType !== 'human' && game.botType !== 'persona')) return;
   let p = presenceByGame.get(game.id);
   if (!p) { p = { challengerId: game.userId, opponentId: game.opponentId, lastSeen: {} }; presenceByGame.set(game.id, p); }
   p.lastSeen[userId] = Date.now();
@@ -4185,6 +4190,16 @@ const server = http.createServer(async (req, res) => {
       // It also runs the exit check, so the remaining player ends a
       // gone opponent's game promptly on their own heartbeat.
       if (req.method === 'POST' && action === 'heartbeat') {
+        // v240: check self-exit BEFORE the touch below overwrites
+        // lastSeen — a heartbeat that fires on return (before the
+        // game GET) must not erase the 30s+ absence evidence, or the
+        // returning player would escape the forfeit. Serves the
+        // finished game at once, like the game endpoint does.
+        if (await presenceCheckSelfExit(game, user)) {
+          const out = serializeGame(game, user);
+          if (game.status === 'finished') out.stats = gameStatsPayload(game, isOpp);
+          return sendJson(res, 200, { ...out, selfExited: true });
+        }
         presenceTouch(game, user.id);
         if (await presenceCheckExit(game, user)) {
           const out = serializeGame(game, user);

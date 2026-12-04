@@ -1210,13 +1210,23 @@ squares are the premium colours, spread out across the whole screen. */
    rects: score glyphs 152.7-183.7, label glyphs 188.7-202.7,
    visual center 177.7 vs row center 172.2). The Duo rule scales
    the offset by --ps. */
-.puzzle-final-row{position:relative;display:flex;margin:10px 0 0}
+/* v240 (Jeff, Dec 4, 2026): the final row carries the same 12px
+   breathing room below it that the timer pill does (its 25px bottom
+   margin = 12 breathing + the 13px the label occupies inside the
+   row), so the pill -> final-row swap at finalize is jump-free —
+   the layout slot is 83px in both states and the board/scoreboard
+   stay still. Before this the row was 12px shorter than the pill,
+   so the board jumped UP 12px the second the puzzle finalized
+   (measured in headless Chrome at 393x852: boardTop 268.7 -> 256.7).
+   The v225 translateY on the pill already centres it visually on
+   the final group, so this only equalises the layout slot. */
+.puzzle-final-row{position:relative;display:flex;margin:10px 0 12px}
 .puzzle-final-score-group{flex:1;display:flex;flex-direction:column;align-items:center;min-width:0}
 #puzzleBoardHintBtn,#puzzleBoardShareBtn{position:absolute;top:calc(50% + 5.5px);transform:translateY(-50%);width:28%;height:46px;padding:4px;background:#3a3f4b;color:#e8ecf1;border:2px solid #03eaff;border-radius:14px;font-size:14px;font-weight:700;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
 #puzzleBoardHintBtn{left:0}
 #puzzleBoardShareBtn{right:0}
 #puzzleBoardHintBtn:disabled,#puzzleBoardShareBtn:disabled{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
-body.duo .puzzle-final-row{margin-top:calc(var(--ps) * 10)}
+body.duo .puzzle-final-row{margin-top:calc(var(--ps) * 10);margin-bottom:0} /* v240: Duo's row already balances with the Duo pill (ps*1 bottom margin) — the base 12px below would break it. */
 body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzleBoardShareBtn{width:28%;height:calc(var(--ps) * 46);font-size:calc(var(--ps) * 14);border-radius:calc(var(--ps) * 14);top:calc(50% + calc(var(--ps) * 5.5px))}
 /* v214: Hint highlights the optimal word's cells — the same gold
    outline as a pending tile, on the cell so it reads on empty
@@ -1848,6 +1858,9 @@ body.duo-open-p .puzzle-final-score{margin-top:calc(var(--ps) * 10 + 16px)}
   .puzzle-board-title{margin-top:12.7px}
   .puzzle-timer-pill{margin-top:26px}
   .puzzle-final-score{margin-top:26px}
+  /* v240: Pro Max pill slot is 99px (26+48+25), the row slot 97px
+     (10 + 26+48+13) — the row needs 2px below it, not the base 12px. */
+  .puzzle-final-row{margin-bottom:2px}
 }
 
 /* ================================================================

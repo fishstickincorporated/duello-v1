@@ -4186,6 +4186,12 @@ const server = http.createServer(async (req, res) => {
         game.consecutivePasses++;
         game.consecutiveNoMoves = 0;
         game[mySide === 'human' ? 'lastHuman' : 'lastBot'] = { word: null, points: 0, passed: true };
+        // v245 (Jeff, Dec 4, 2026): a manual pass is a review step too —
+        // log it like an auto-pass but with no auto/noMoves flags, so the
+        // review can tell them apart ("passed -30s", red, board
+        // unchanged, Optimal still shown). Logged before the
+        // two-pass game-end below, so it survives even then.
+        (game.moveLog = game.moveLog || []).push({ side: mySide, passed: true, placements: [], clocks: { human: game.clocks.human, bot: game.clocks.bot } });
         // v211: a manual pass is a move-sequence event too (same stamp
         // as applyMove). A pass can never land while a countdown is
         // live (rejected above when either clock is 0), so this never

@@ -3653,6 +3653,19 @@ const server = http.createServer(async (req, res) => {
       if (!def) return sendJson(res, 404, { error: 'No definition found.' });
       return sendJson(res, 200, def);
     }
+    if (pathname === '/api/client-diag' && req.method === 'POST') {
+      // v253: background-only client diagnostics (Jeff, Dec 5, 2026)
+      // — silent, invisible logging for the two online-game bugs
+      // (stale 4:00 human clock; word tap opening no definition).
+      // Logs to the Render console only; never writes to the
+      // database, never touches game state, never requires auth, and
+      // never returns an error the client could surface.
+      try {
+        const b = await readBody(req);
+        console.log('[client-diag]', JSON.stringify(b).slice(0, 2000));
+      } catch {}
+      return sendJson(res, 200, { ok: true });
+    }
     if (pathname === '/api/games' && req.method === 'POST') {
       const user = await authUser(req);
       if (!user) return sendJson(res, 401, { error: 'Not signed in.' });

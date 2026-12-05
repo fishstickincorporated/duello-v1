@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 252;
+const APP_VERSION = 253;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -6301,9 +6301,38 @@ function openGameStream() {
   // 1s poll covers any gap while it does.
 }
 function closeGameStream() { if (gameStream) { try { gameStream.close(); } catch {} gameStream = null; gameStreamGameId = null; } }
+// v253: background-only diagnostics (Jeff, Dec 5, 2026) — silent,
+// invisible logging for the two online-game bugs that only repro on
+// his phone (stale 4:00 human clock; word tap opening no definition).
+// Fire-and-forget: a plain fetch, no retries, no error surfacing, no
+// UI of any kind, no visible behavior change. Throttled per game+kind
+// so a persistent divergence cannot spam the server log. The server
+// only logs the record ([client-diag]) — it never writes to the
+// database or touches game state.
+const CLIENT_DIAG_THROTTLE_MS = { 'clock-poll': 10000, 'clock-240000': 10000, 'clock-play': 10000, 'def-empty-words': 5000, 'def-ok': 30000 };
+const clientDiagLastSent = {};
+function sendClientDiag(record) {
+  try {
+    const key = (record.gameId || '?') + ':' + (record.kind || '?');
+    const now = Date.now();
+    const wait = CLIENT_DIAG_THROTTLE_MS[record.kind] || 10000;
+    if (clientDiagLastSent[key] && now - clientDiagLastSent[key] < wait) return;
+    clientDiagLastSent[key] = now;
+    fetch(API_BASE + '/api/client-diag', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+      body: JSON.stringify(record),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {}
+}
 async function pollBotTurn() {
   if (game && game.offline) return; // offline bot turns never poll
   if (!game || game.status !== 'active' || game.clocks.turn !== 'bot' || playInFlight) return;
+  // v253 diag: capture the poll-loop state before this poll clears it
+  // (botTimer is nulled and lastBotPollAt re-stamped just below).
+  const diagPrevPollAt = lastBotPollAt;
+  const diagBotTimerWasSet = botTimer !== null;
   lastBotPollAt = Date.now(); botTimer = null;
   try {
     // Runoff start from the game state, not from the displayed text:
@@ -6325,7 +6354,30 @@ async function pollBotTurn() {
     if (playInFlight) return;
     if (mySeq <= gameAppliedSeq) return;
     const botMoved = (next.lastBot ? JSON.stringify(next.lastBot) : '') !== prevBot || (next.scores && next.scores.bot !== prevBotScore);
+    // v253 diag: what the client was displaying before this reply
+    // (the tick writes game.clocks.human straight to the DOM on the
+    // bot's turn), captured before the fresh state replaces it.
+    const diagPrevHuman = game.clocks ? game.clocks.human : null;
+    const diagPrevFetchAt = gameFetchAt;
+    const diagPrevDomHuman = parseClockText($('clockHuman') ? $('clockHuman').textContent : null);
     game = next; gameAppliedSeq = mySeq; gameFetchAt = Date.now();
+    // v253 diag (background only): the human clock the client was
+    // displaying vs the fresh server value. A gap >10s is a real
+    // divergence and is logged to the server, silently. The 10s bar
+    // (not 2s) is deliberate: the server legitimately settles a
+    // fresh 240000 clock down by ~2s at game start (bot-first setup
+    // drains it before the client has received an updated state),
+    // and that small startup settle must not fire the diagnostic.
+    // A stuck clock — the Bug A signature, 87s stale in game 497 —
+    // is far above 10s. The 240000 value only picks the KIND (the
+    // client stuck at the fresh-game value).
+    if (diagPrevHuman != null && next.clocks) {
+      const diagGap = Math.abs(diagPrevHuman - next.clocks.human);
+      if (diagGap > 10000) {
+        const diagIs240000 = diagPrevHuman === 240000;
+        sendClientDiag({ kind: diagIs240000 ? 'clock-240000' : 'clock-poll', gameId: next.id, displayedHuman: diagPrevHuman, displayedTextMs: diagPrevDomHuman, serverHuman: next.clocks.human, serverBot: next.clocks.bot, turn: next.clocks.turn, gameFetchAt: diagPrevFetchAt, lastBotPollAt: diagPrevPollAt, botTimerSet: diagBotTimerWasSet, countdownActive, at: Date.now() });
+      }
+    }
     // v239: if the opponent's move disrupts even one pre-placed tile,
     // the whole pre-placement comes off the board (see
     // resolvePreplacedConflicts). And it must NOT cancel a live drag:
@@ -8581,7 +8633,24 @@ async function doPlay() {
   $('status').textContent = botHasTime ? waitingStatus() : 'Your move.'; tickClocks();
   try {
     botTurnTapTime = tapAt;
+    // v253 diag: the tap-time frozen human clock (set just above) —
+    // the value the client will display against the server's settled
+    // reply below.
+    const diagTapHuman = game.clocks.human;
     game = await api(`/api/games/${game.id}/play`, { method: 'POST', body: JSON.stringify({ placements: pending.map(p => ({ row: p.row, col: p.col, letter: p.letter, rackIndex: p.rackIndex })), rack: prevRack, clientElapsedMs }) });
+    // v253 diag (background only): the tap-time human clock vs the
+    // server's settled value after the play. A gap >10s is a real
+    // divergence and is logged to the server, silently (same 10s bar
+    // as the poll hook — the server's small start-of-game settle
+    // must not fire the diagnostic). The 240000 value only picks
+    // the KIND.
+    if (game.clocks) {
+      const diagGap = Math.abs(diagTapHuman - game.clocks.human);
+      if (diagGap > 10000) {
+        const diagIs240000 = diagTapHuman === 240000;
+        sendClientDiag({ kind: diagIs240000 ? 'clock-240000' : 'clock-play', gameId: game.id, displayedHuman: diagTapHuman, displayedTextMs: parseClockText($('clockHuman') ? $('clockHuman').textContent : null), serverHuman: game.clocks.human, serverBot: game.clocks.bot, turn: game.clocks.turn, gameFetchAt, lastBotPollAt, botTimerSet: botTimer !== null, countdownActive, at: Date.now() });
+      }
+    }
     // This reply is the newest state: invalidate every fetch sent
     // before it, so a slow pre-play GET landing after the reply can
     // no longer overwrite the board with the pre-play snapshot.
@@ -9089,7 +9158,16 @@ async function showDefinition(r, c) {
     if (cells.length >= 2) words.push(cells.map(([a, b]) => bd[a][b]).join(''));
   };
   collect(0, 1); collect(1, 0);
-  if (!words.length) return;
+  // v253 diag (background only): a tap that reaches here but finds no
+  // word is the silent-failure path of Bug B — log it to the server.
+  // A tap that finds words is the normal path; log it only as a
+  // throttled heartbeat, so the absence of any record still means
+  // "the tap never reached showDefinition".
+  if (!words.length) {
+    sendClientDiag({ kind: 'def-empty-words', gameId: game ? game.id : null, r, c, letter: bd[r] ? bd[r][c] : null, turn: game && game.clocks ? game.clocks.turn : null, replayIndex, at: Date.now() });
+    return;
+  }
+  sendClientDiag({ kind: 'def-ok', gameId: game ? game.id : null, r, c, words: words.slice(), turn: game && game.clocks ? game.clocks.turn : null, replayIndex, at: Date.now() });
   // Show the window immediately, with loading lines, then fill each
   // definition in as it arrives (in parallel, cached). The old code
   // waited for every definition fetch in sequence before showing

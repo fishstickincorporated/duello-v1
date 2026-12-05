@@ -2661,7 +2661,12 @@ const server = http.createServer(async (req, res) => {
           if (fu) {
             html = fs.readFileSync(safe, 'utf8')
               .replace('<meta property="og:title" content="Duello">', '<meta property="og:title" content="Add friend - @' + fu.username + '">')
-              .replace('<meta property="og:image" content="/assets/app-icon.png">', '<meta property="og:image" content="/api/share-card/' + fu.username + '.png">');
+              // v251: og:image must be absolute — iOS's link-preview
+              // fetcher fails on relative og:image and falls back to
+              // the Safari icon. Share card is 1200x630 (v187).
+              .replace('<meta property="og:image" content="https://duellogame.com/assets/app-icon.png">', '<meta property="og:image" content="https://duellogame.com/api/share-card/' + fu.username + '.png">')
+              .replace('<meta property="og:image:width" content="1024">', '<meta property="og:image:width" content="1200">')
+              .replace('<meta property="og:image:height" content="1024">', '<meta property="og:image:height" content="630">');
           }
         } else if (url.searchParams.has('challenge')) {
           html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello">', '<meta property="og:title" content="Play Duello">');

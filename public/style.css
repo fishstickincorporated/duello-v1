@@ -93,6 +93,14 @@ input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #
 .mode-friends:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #22741c}
 .mode-bots:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #88541c}
 .mode-puzzle:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #761c6f}
+/* v251: Invite Friends (.challenge-text-btn) is position:fixed and
+   centred with translateX(-50%) — the generic .mode.pressed rule's
+   translateY(6px) REPLACES that transform (one property), so
+   pressing it jumped ~179px right instead of sinking. Keep the
+   centring AND sink 6px. Higher specificity than the generic rule
+   so it wins; shadow/filter still come from the generic +
+   .mode-friends rules. */
+.mode.challenge-text-btn:not(.greyed).pressed{transform:translateX(-50%) translateY(6px)}
 /* v200 (caught by the render check, same defect): the two bot
    buttons carry ID-level colours (#competitiveBtn #88541c orange,
    #fishstickBtn #671410 dark red), which outrank the generic
@@ -589,7 +597,11 @@ same 52px column, right-aligned, on every row including your own
 .gear-btn{position:absolute;top:calc(28px + var(--sat));right:16px;background:none;border:0;font-size:26px;cursor:pointer;margin-top:0}
 /* v187: the share icon mirrors the gear — same size, same top
    offset, opposite corner (left:16px instead of right:16px). */
-.share-btn{position:absolute;top:calc(28px + var(--sat));left:16px;background:none;border:0;font-size:26px;cursor:pointer;margin-top:0}
+.share-btn{position:absolute;top:calc(28px + var(--sat));left:16px;background:none;border:0;font-size:26px;cursor:pointer;margin-top:0;transition:transform 150ms ease-out,filter 150ms ease-out}
+/* v251: the profile share icon gets the same push as the home
+   buttons — sink 6px + dim, 60ms in / 150ms out. It has no bottom
+   shadow to compress, so the sink + dim is the whole effect. */
+.share-btn.pressed{transform:translateY(6px);filter:brightness(.92);transition:transform 60ms ease-in,filter 60ms ease-in}
 .elo-box{background:#262a33;border-radius:16px;padding:16px;margin:12px 0 16px;text-align:left}
 .elo-row{display:flex;gap:12px}
 .elo-row>div{flex:1}

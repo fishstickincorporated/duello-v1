@@ -156,13 +156,15 @@ function syncRackOrder(rack) {
     .catch(() => { if (attempt === 0) setTimeout(() => send(1), 1500); });
   send(0);
 }
-// Display rounding is CEIL, not floor: with floor, 4:00 dropped to 3:59
-// within ~100ms of starting (299500ms remaining floors to 4:59), so
-// the timer never sat on 4:00 for a full second. With ceil, 4:00 shows
-// for the whole first second (240000 down to 239001ms), then 3:59 for
-// the next full second, and so on. The old ceil problem (runoff parsed
-// back from displayed text jumping up a second) no longer applies:
-// runoff now starts from game state, not from displayed text.
+// Display rounding is FLOOR: the displayed second is the completed
+// second — 4:00 shows only at the exact start (240000ms), then 3:59
+// once any time has elapsed, 3:58 a second later, and so on. There is
+// no hold pinning 4:00 (v251 removed it, Jeff Dec 4, 2026: "Get rid of
+// the 1 sec pause entirely") — the clock starts ticking immediately,
+// so 4:00 shows briefly, then 3:59 for a full second. The old ceil
+// problem (runoff parsed back from displayed text jumping up a second)
+// no longer applies: runoff now starts from game state, not from
+// displayed text.
 const fmtClock = ms => { ms = Math.max(0, Math.floor(ms / 1000) * 1000); if (ms === 0) return '0:00'; const m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000); return `${m}:${String(s).padStart(2, '0')}`; };
 // Clock accuracy fix: the old code used Math.ceil, so the display was
 // always rounded UP to the next second — the clock looked a second
@@ -181,7 +183,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 250;
+const APP_VERSION = 251;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -1947,21 +1949,25 @@ function shareText(msg) {
   // v250 (Jeff, Dec 4, 2026 — fallback per his Dec 4 clarification):
   // pass the link as a separate `url` alongside the text, so iOS
   // renders a link preview (from the URL's og:image) at the top of
-  // the share sheet instead of the generic "A" text icon. The URL is
-  // the trailing link already in the message — the text itself is
-  // unchanged, and the sms: fallback still sends the full message.
-  // Which image the preview shows is set by the URL's og:image:
-  // ?puzzle= and ?invite= serve the app icon (/assets/app-icon.png),
-  // while ?friend= serves the sender's share-card image
+  // the share sheet instead of the generic "A" text icon. Which
+  // image the preview shows is set by the URL's og:image: ?puzzle=
+  // and ?invite= serve the app icon (/assets/app-icon.png), while
+  // ?friend= serves the sender's share-card image
   // (/api/share-card/<user>.png) — so the profile share's preview
   // shows the share card (and the sent message keeps the card exactly
   // as before), and puzzle + invite previews show the app icon.
+  // v251: strip the trailing URL out of the TEXT for navigator.share
+  // — Messages generates one preview for the URL in the text AND one
+  // for the `url` item, giving two identical cards. The sms: fallback
+  // keeps the FULL original message (URL inline) since sms: has no
+  // separate url field.
   let url = null;
   const m = String(msg).match(/https?:\/\/\S+$/);
   if (m) url = m[0];
+  const text = url ? String(msg).slice(0, m.index).trimEnd() : String(msg);
   try {
     if (navigator.share) {
-      navigator.share(url ? { text: msg, url } : { text: msg }).catch((e) => {
+      navigator.share(url ? { text, url } : { text: msg }).catch((e) => {
         if (e && e.name === 'AbortError') return; // user dismissed the sheet
         window.location.href = 'sms:?&body=' + encodeURIComponent(msg);
       });
@@ -3855,7 +3861,7 @@ $('dailyPuzzleBtn').onclick = () => {
 // v199 (ADD-ON 6): the 7 big buttons depress while held —
 // the 4 home buttons, the 2 bot buttons, Invite Friends.
 // (enablePress is defined near hapticLight, above.)
-['playOnlineBtn', 'playFriendsBtn', 'playBotsBtn', 'dailyPuzzleBtn', 'competitiveBtn', 'fishstickBtn', 'challengeTextBtn'].forEach((id) => enablePress($(id)));
+['playOnlineBtn', 'playFriendsBtn', 'playBotsBtn', 'dailyPuzzleBtn', 'competitiveBtn', 'fishstickBtn', 'challengeTextBtn', 'profileShareBtn'].forEach((id) => enablePress($(id)));
 $('puzzleLogBackBtn').onclick = () => show('homeScreen');
 // v231 item 10b: endless scroll — the window scroll listener shows
 // the next 7 log rows when the log screen is showing and the scroll
@@ -4191,7 +4197,6 @@ function enterGameScreen() {
     countdownActive = false;
     $('gameScreen').classList.remove('counting');
     $('countdownOverlay').classList.add('hidden');
-    clockHoldUntil = Date.now() + 1000;
     renderGame();
     if (game.status === 'active' && game.clocks.turn === 'bot') { botTurnTapTime = 0; beginBotTurn(); }
     return;
@@ -4269,7 +4274,6 @@ function enterGameScreen() {
     countdownActive = false;
     $('gameScreen').classList.remove('counting');
     $('countdownOverlay').classList.add('hidden');
-    clockHoldUntil = Date.now() + 1000;
     renderGame();
     if (game.status === 'active' && game.clocks.turn === 'bot') { botTurnTapTime = 0; beginBotTurn(); }
     return;
@@ -4353,7 +4357,6 @@ async function endCountdown() {
     game.started = true;
     countdownActive = false;
     $('gameScreen').classList.remove('counting');
-    clockHoldUntil = Date.now() + 1000;
     gameFetchAt = Date.now(); game.clocks.turnStartedAt = Date.now(); pending = []; selectedRack = null; renderGame();
     // Arm the bot think HERE, at countdown end (v109) — not at game
     // creation. The think must run after the countdown, not during it:
@@ -4374,10 +4377,9 @@ async function endCountdown() {
     if (game && game.status === 'void') { countdownActive = false; $('gameScreen').classList.remove('counting'); exitVoidGame(game); return; }
     countdownActive = false;
     $('gameScreen').classList.remove('counting');
-    clockHoldUntil = Date.now() + 1000;
     gameFetchAt = Date.now(); pending = []; selectedRack = null; renderGame();
     if (game.status === 'active' && game.clocks.turn === 'bot') { botTurnTapTime = 0; beginBotTurn(); }
-  } catch { countdownActive = false; $('gameScreen').classList.remove('counting'); clockHoldUntil = Date.now() + 1000; botTurnTapTime = 0; beginBotTurn(); }
+  } catch { countdownActive = false; $('gameScreen').classList.remove('counting'); botTurnTapTime = 0; beginBotTurn(); }
 }
 function startCountdown(targetMs) {
   if (countdownInterval) clearInterval(countdownInterval);
@@ -4472,22 +4474,26 @@ function humanOutOfTime() {
 // reads "Exit" instead of "Forfeit". Persona and real-player games
 // never get a free exit (their forfeit is a loss even before the
 // first move), so they always read "Forfeit" until the clock runs
-// out. Out of time is always "Exit" now — the old "Leave" (out of
-// time + losing) is renamed, not removed. No button anywhere in the
-// game says "Leave" anymore.
+// out. Out of time reads "Exit" ONLY when losing (v251, Jeff Dec 4,
+// 2026: his 168-101 win showed "Exit" while winning) — a winning or
+// tied out-of-time player still reads "Forfeit", matching the click
+// path (wasOutOfTime && wasLosing). No button anywhere in the game
+// says "Leave" anymore.
 function isFreeExitBotGame() {
   return !!(game && (game.botType === 'competitive' || game.botType === 'fishstick')
     && Array.isArray(game.moveLog) && game.moveLog.filter((e) => !e || !e.passed).length === 0);
 }
 function forfeitLabel() {
   if (isFreeExitBotGame()) return 'Exit';
-  if (humanOutOfTime()) return 'Exit';
+  // v251: out-of-time "Exit" is gated on losing — winning or tied
+  // stays "Forfeit" (same comparison as the click path's wasLosing).
+  if (humanOutOfTime() && game && game.scores && game.scores.human < game.scores.bot) return 'Exit';
   return 'Forfeit';
 }
-// After your time expires the Forfeit button reads "Exit" instead:
-// the opponent plays on, but you can leave without waiting. Never
-// overwrites the armed "SURE?" confirm, and only writes when the
-// label actually changes, so it is cheap to call every tick.
+// After your time expires AND you are losing, the Forfeit button reads
+// "Exit" instead: the opponent plays on, but you can leave without
+// waiting. Never overwrites the armed "SURE?" confirm, and only writes
+// when the label actually changes, so it is cheap to call every tick.
 function updateForfeitLabel() {
   const btn = $('forfeitBtn');
   if (!btn || armed[btn.id]) return;
@@ -5761,7 +5767,6 @@ let countdownInterval = null, countdownActive = false;
 // Countdown pause (v107): the absolute target, and the remaining time
 // saved when the app hides mid-countdown so it resumes on return.
 let countdownTargetMs = 0, countdownPaused = false, countdownPausedRemainingMs = 0;
-let clockHoldUntil = 0;
 function canPlaceTiles() { return !!game && game.status === 'active' && game.clocks.turn === 'human' && !playInFlight && !countdownActive && !isOnlineGameDropped(); }
 // v233: pre-placement — placing tiles on the board while the opponent
 // thinks, to check whether they form real words. Pre-placed tiles are
@@ -5939,12 +5944,6 @@ function tickClocks() {
     startCountdown(Date.now() + game.countdownRemainingMs);
     return;
   }
-  // Game-start hold: both timers sit on 4:00 for a full second before
-  // ticking to 3:59. With floor display, 4:00 would otherwise drop to
-  // 3:59 within ~100ms of starting. This is display-only: the underlying
-  // elapsed time keeps running from the start, so at hold end the clock
-  // reads exactly 3:59, then 3:58 a second later, with no jump.
-  if (Date.now() < clockHoldUntil) { $('clockHuman').textContent = '4:00'; $('clockBot').textContent = '4:00'; return; }
   // During the countdown both clocks are pinned to 4:00, every tick.
   // Any render that recomputed from the server create time (4:59) or
   // from elapsed time during the countdown was the first-seconds glitch
@@ -9358,15 +9357,23 @@ function enableRackDrag(el, idx) {
 }
 // Drag a tile that is already placed on the board to a new cell.
 // Tap (no movement) recalls it, exactly as before; a drag moves it.
+// v251: while the tile is being dragged it is hidden from its old
+// cell — only the drag ghost shows it (Jeff, Dec 4, 2026: the Y was
+// visible in both its old square and the ghost mid-drag). The tile
+// is hidden when the drag first moves, and restored in cleanup()
+// (drop, cancel, tap) so a cancelled drag puts it back.
 function enablePlacedDrag(el, pend) {
   // v233: document-level drag, same as enableRackDrag — no pointer
   // capture, so a renderGame rebuild (opponent's move landing
-  // mid-drag) cannot kill the gesture. The tile being dragged stays
-  // visible on the board while the ghost moves (same as before).
+  // mid-drag) cannot kill the gesture. The held node is preserved
+  // across rebuilds (v242), and its inline visibility survives the
+  // re-append (renderGame only refreshes className + art), so the
+  // tile stays hidden for the whole drag.
   let dragging = false, moved = false, startX = 0, startY = 0, drop = null, pointerId = null, rackSlotEl = null;
   const clearRackSlot = () => { if (rackSlotEl) { rackSlotEl.style.outline = ''; rackSlotEl = null; } };
   const cleanup = () => {
     dragging = false; $('dragGhost').classList.add('hidden'); clearDropHighlights(); clearRackSlot(); clearRackShift();
+    el.style.visibility = ''; // v251: put the held tile back in its cell (drop, cancel, or tap — the drop logic re-renders after this)
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerup', onUp);
     document.removeEventListener('pointercancel', onCancel);
@@ -9380,6 +9387,8 @@ function enablePlacedDrag(el, pend) {
     if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) moved = true;
     if (!moved) return;
     suppressNextClick = true;
+    // v251: hide the tile from its old cell — only the ghost shows it.
+    el.style.visibility = 'hidden';
     showGhost(pend.letter, e.clientX, e.clientY, game && game.status === 'active' && game.clocks.turn !== 'human');
     clearDropHighlights(); clearRackSlot(); clearRackShift();
     const hit = dropCellForPointer(e.clientX, e.clientY);

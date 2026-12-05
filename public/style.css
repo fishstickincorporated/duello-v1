@@ -289,7 +289,7 @@ name or a big score never reflows the board. Names never wrap. */
    8px border-radius). */
 .tile.gold{background:linear-gradient(180deg,#ffe9a8 0%,#ffd166 50%,#e0a92e 100%)}
 /* v249: grey backing, same slate gradient as the SVG. */
-.tile.grey{background:linear-gradient(180deg,#7e99a4 0%,#647f8b 50%,#4e6873 100%)}
+.tile.grey{background:linear-gradient(180deg,#91a8b2 0%,#7b929c 50%,#697f88 100%)}
 /* v246: the tile SVG is 6px larger than the tile (inset:-3px) so its
    2.5px ring can sit outside the face, in the grid gap — the viewBox
    is expanded by the same margin, so the face still maps to exactly
@@ -489,7 +489,7 @@ button,input{font-family:"Comfortaa",sans-serif}
 .person-add:disabled{opacity:.6;cursor:default;border-color:#b3b2b1;color:#b3b2b1}
 .person-add svg{display:block}
 .drag-ghost{position:fixed;width:92px;height:92px;border-radius:12px;overflow:hidden;background:linear-gradient(180deg,#7df3ff 0%,#03eaff 50%,#00b8d2 100%);box-shadow:none;color:#1a1d24;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700;z-index:60;pointer-events:none;transform:translate(-50%,-90%)}
-.drag-ghost.grey{background:linear-gradient(180deg,#7e99a4 0%,#647f8b 50%,#4e6873 100%)}
+.drag-ghost.grey{background:linear-gradient(180deg,#91a8b2 0%,#7b929c 50%,#697f88 100%)}
 
 /* v212 (Jeff, Nov 28, 2026): the icons sit 1/3 of the way from the
    top of the dock and 2/3 from the bottom — NOT vertically centred.

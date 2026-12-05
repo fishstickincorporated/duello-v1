@@ -46,6 +46,13 @@ let reviewOrigin = 'gamelog';
 let authMode = 'signup';
 let pending = []; // {row,col,letter,rackIndex}
 let prePlayArmed = null; // v234: snapshot of the pending placement armed via Queue (null when not armed). Fires at the turn flip via maybeFirePrePlay.
+// v252: turn-flip vibration — lastTurnGameId/lastTurnSeen remember the
+// turn of the last renderGame in the same game, so the turn-flip buzz
+// fires only on a real bot->human flip (never game start, resume, or a
+// re-render). queuedPlayFired marks a queued move that was fired by
+// maybeFirePrePlay and is awaiting its success buzz (cleared on any
+// failure path, so a failed/cancelled queue never buzzes).
+let lastTurnGameId = null, lastTurnSeen = null, queuedPlayFired = false;
 let selectedRack = null, armed = {}, currentBot = 'competitive';
 // Global drag state: only one drag can be live, and a stuck drag must be
 // cleanable from anywhere (notably Play). The old per-tile closures could
@@ -183,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 251;
+const APP_VERSION = 252;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -4437,7 +4444,7 @@ function tileSVG(letter, gold, grey, kind, ring) {
   // by the same margin (plus 1 unit) so the face still maps to
   // exactly the tile size.
   const vb = (-M - 1) + ' ' + (-M - 1) + ' ' + (1000 + 2 * M + 2) + ' ' + (1000 + 2 * M + 2);
-  const stops = grey ? ['#7e99a4', '#647f8b', '#4e6873'] : gold ? ['#ffe9a8', '#ffd166', '#e0a92e'] : ['#7df3ff', '#03eaff', '#00b8d2'];
+  const stops = grey ? ['#91a8b2', '#7b929c', '#697f88'] : gold ? ['#ffe9a8', '#ffd166', '#e0a92e'] : ['#7df3ff', '#03eaff', '#00b8d2'];
   const ringColor = ring === 'white' ? '#fff' : ring === 'gold' ? '#ffd166' : null;
   // v246: the ring is drawn UNDER the face, stroke 5, at exactly
   // the face's position (same x/y/w/h/rx). The face (drawn next,
@@ -5634,6 +5641,14 @@ function renderGame() {
     const hintBtn = $('reviewHintBtn');
     if (hintBtn) hintBtn.disabled = true;
   }
+  // v252: turn-flip vibration — one light buzz when the turn flips to
+  // the human in the SAME game (lastTurnGameId match), so a new game
+  // starting on the human turn, a resume, or a page reload never
+  // buzzes, and a re-render of the same turn never re-buzzes. Fires
+  // before maybeFirePrePlay, so a queued move that plays gives two
+  // quick buzzes in order: turn, then move played.
+  if (game.status === 'active' && game.clocks && game.clocks.turn === 'human' && lastTurnGameId === game.id && lastTurnSeen === 'bot') hapticLight();
+  if (game.clocks) { lastTurnGameId = game.id; lastTurnSeen = game.clocks.turn; }
   // v234: an armed pre-play fires here, at the tail of the render —
   // every turn-flip path (poll, stream, timeout fetch, local bot
   // turn, the tick's bot-out-of-time skip) ends in a render, so the
@@ -5848,6 +5863,7 @@ function maybeFirePrePlay() {
   if (!prePlayArmed || !game || game.status !== 'active' || game.clocks.turn !== 'human') return;
   if (!pendingMatchesPrePlay() || !pending.every(p => !game.board[p.row] || !game.board[p.row][p.col])) { disarmPrePlay(); return; }
   prePlayArmed = null;
+  queuedPlayFired = true; // v252: the success buzz for this queued move lives in doPlay/doLocalPlay.
   doPlay();
 }
 async function handleTimeoutFetch() {
@@ -7169,12 +7185,12 @@ async function doLocalPlay() {
   // the live drag) and Play applied the pending word to the finished
   // game. The button is hidden/disabled by the end render now, and
   // this guard is the backstop.
-  if (!game || game.status !== 'active') return;
+  if (!game || game.status !== 'active') { queuedPlayFired = false; return; }
   // The dictionary may still be loading behind the countdown (v112):
   // wait for it here — validation cannot run without it — instead of
   // failing the play.
   if (!localWords) { try { await ensureLocalWords(); } catch {} }
-  if (!localEngine || !localWords) { $('status').textContent = 'Offline play needs the dictionary — connect once to download it.'; return; }
+  if (!localEngine || !localWords) { $('status').textContent = 'Offline play needs the dictionary — connect once to download it.'; queuedPlayFired = false; return; }
   playInFlight = true;
   try {
     const placements = pending.map((p) => ({ row: p.row, col: p.col, letter: p.letter, rackIndex: p.rackIndex }));
@@ -7187,6 +7203,7 @@ async function doLocalPlay() {
     const v = localEngine.validatePlay(game.board, game.humanRack, placements, game.premiums, isFirst);
     if (!v.valid) {
       $('status').textContent = (v.invalidWords && v.invalidWords.length) ? invalidWordsStatus(v.invalidWords) : sentence(String(v.error || 'Invalid play').slice(0, 48));
+      queuedPlayFired = false; // v252: an invalid queued move never buzzes.
       // v237: clear playInFlight BEFORE the failure render. renderGame
       // derives yourTurn from !playInFlight, so rendering while the
       // flag is still set leaves Recall disabled with the invalid
@@ -7212,6 +7229,9 @@ async function doLocalPlay() {
     botTurnTapTime = Date.now();
     persistOfflineGame();
     renderGame();
+    // v252: a queued move that processed gives its second buzz here
+    // (the turn buzz already fired at the flip).
+    if (queuedPlayFired) { queuedPlayFired = false; hapticLight(); }
     if (finishLocalIfNeeded()) return;
     if (game.status === 'active' && game.clocks.turn === 'human') {
       await applyHumanNoMovePassLocal();
@@ -8466,14 +8486,17 @@ async function doPlay() {
   // and the Play tap itself was the thing that had to wait for a
   // validation round-trip to show any feedback.
   cleanupStuckDrag(); suppressNextClick = false;
-  if (!game || game.clocks.turn !== 'human' || !pending.length || playInFlight || isOnlineGameDropped()) return;
+  if (!game || game.clocks.turn !== 'human' || !pending.length || playInFlight || isOnlineGameDropped()) { queuedPlayFired = false; return; }
   // v234: a real Play consumes any armed pre-play — the move is being
   // played now, so it is no longer armed (maybeFirePrePlay already
   // clears it, but a manual tap on the human turn must too).
   prePlayArmed = null;
   // A real Play — the guard above already filtered out taps that do
   // nothing (not your turn, no tiles placed, already in flight).
-  hapticLight();
+  // v252: a queued move fired by maybeFirePrePlay is not a tap, so it
+  // gets no tap buzz — its buzz is the success buzz below (turn buzz
+  // + success buzz = 2 total, as Jeff asked).
+  if (!queuedPlayFired) hapticLight();
   // Offline games play locally: authoritative local validation, no POST.
   if (game.offline) { await doLocalPlay(); return; }
   // A Play tap with no valid word does nothing: when the verdict for
@@ -8586,9 +8609,14 @@ async function doPlay() {
       }
     }
     gameFetchAt = tapAt; pending = []; optimisticPlay = false; cleanupStuckDrag(); $('rack').classList.add('instant'); renderGame(); setTimeout(() => $('rack').classList.remove('instant'), 100); beginBotTurn(); loadMe();
+    // v252: a queued move that processed gives its second buzz here
+    // (the turn buzz already fired at the flip). A manual Play never
+    // sets the flag, so it never double-buzzes.
+    if (queuedPlayFired) { queuedPlayFired = false; hapticLight(); }
   } catch (e) {
     // Play failed: restore the human turn, its pre-tap clock, and the
     // pre-tap score / last play (undoing the optimistic score above).
+    queuedPlayFired = false; // v252: a failed queued move never buzzes.
     game.clocks.turn = 'human'; game.clocks.human = prevHuman; gameFetchAt = prevFetchAt;
     game.scores.human = prevScore; game.lastHuman = prevLastHuman; game.humanRack = prevRack; optimisticPlay = false; pendingShuffleRack = null; // v212 (item 8): a failed play restores the pre-tap rack, so the in-flight shuffle is lost with it — the record must not merge onto a later play's reply.
     $('status').textContent = (e.invalidWords && e.invalidWords.length) ? invalidWordsStatus(e.invalidWords) : sentence(String(e.message || '').slice(0, 48));

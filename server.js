@@ -4127,6 +4127,7 @@ const server = http.createServer(async (req, res) => {
         // (loading after the scan means bot saves made in between are kept).
         // The reply itself carries the refilled rack immediately.
         const preBoard = game.board.map(row => row.slice());
+        preBoard.__premiums = game.premiums; // map/slice drops custom props — without this the scan scores with no premiums at all (BAPS 79 vs FAB 19, Dec 4 2026)
         const preRack = myRack().slice();
         const deferredGameId = game.id, deferredUserId = game.userId, deferredScore = v.score, deferredSide = mySide;
         const runDeferredOptimal = () => setImmediate(async () => {
@@ -4138,7 +4139,7 @@ const server = http.createServer(async (req, res) => {
             const last = g2.moves[deferredSide][g2.moves[deferredSide].length - 1];
             last.isOptimal = (bestScore !== null && deferredScore === bestScore);
             await saveGameRow(g2);
-          } catch {}
+          } catch (e) { try { console.error('[deferred-optimal] game', deferredGameId, 'side', deferredSide, e && e.message ? e.message : e); } catch {} }
         });
         applyMove(game, mySide, v, null);
         if (game.clocks[oppSide] <= 0) {

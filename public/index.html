@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="https://duellogame.com/assets/app-icon.png"><meta property="og:image:width" content="1024"><meta property="og:image:height" content="1024"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=257"></head>
+<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="https://duellogame.com/assets/app-icon.png"><meta property="og:image:width" content="1024"><meta property="og:image:height" content="1024"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=258"></head>
 <body><div id="introOverlay"><div id="introFlicker"></div><div id="introInner"><div id="introLogoZoom"><img id="introLogo" src="/assets/logo.png?v=2" alt="DUELLO"></div></div></div><div id="bootError" style="display:none;position:fixed;top:12px;left:12px;right:12px;z-index:9999;background:#ffd166;color:#1a1d24;padding:12px;border-radius:10px;font-size:14px;line-height:1.4" onclick="this.style.display='none'"></div><div id="app">
   <noscript><p style="color:#e8ecf1;text-align:center;padding:40px 20px">Duello needs JavaScript enabled to run. Turn JavaScript on in your browser settings and reload.</p></noscript>
 
@@ -547,18 +547,20 @@
   <div id="deleteModal" class="person-modal hidden"><div class="person-card"><div class="crop-title">Delete account?</div><p class="small">This permanently deletes your account, games, elo, and stats. This cannot be undone.</p><p id="editDeleteError" class="error"></p><div class="edit-actions stacked" id="editDeleteActions"><button class="btn cancel" type="button" id="editDeleteCancelBtn">Keep my account</button><button class="btn danger" type="button" id="editDeleteConfirmBtn">Yes, delete my account</button></div><div id="editDeleteCode" class="hidden"><p class="small" id="editDeleteCodeMsg"></p><div class="edit-field"><label for="editDeleteCodeInput">Code</label><input id="editDeleteCodeInput" inputmode="numeric" maxlength="6" placeholder="6-digit code" autocomplete="one-time-code"></div><p id="editDeleteCodeError" class="error"></p><div class="edit-actions stacked"><button class="btn primary" type="button" id="editDeleteCodeVerifyBtn">Delete my account</button><button class="btn cancel" type="button" id="editDeleteCodeBackBtn">Back</button></div><button class="link" id="editDeleteCodeResendBtn" type="button">Send a new code</button></div></div></div>
 </div>
 <script>
+// v258 (Jeff, Dec 6, 2026): uncaught errors NEVER show a banner to
+// the user — the old handler dumped raw error text ("Error:
+// undefined is not an object…") into the yellow #bootError box on
+// top of the game. Errors still go to the console for debugging,
+// and the v253 sendClientDiag diagnostics are untouched. The
+// #bootError box itself stays: the script-load onerror handlers
+// below still use it for the friendly "Duello code failed to load"
+// message, which is a load failure, not a raw error dump.
 (function () {
-  function show(msg) {
-    var box = document.getElementById('bootError');
-    if (box) { box.style.display = 'block'; box.textContent = msg; }
-  }
   window.addEventListener('error', function (e) {
-    if (!e.message) return;
-    show('Error: ' + e.message + (e.filename ? ' @ ' + e.filename + ':' + e.lineno + ':' + e.colno : ''));
+    if (e && e.message) console.error('Uncaught error:', e.message, e.filename, e.lineno, e.colno);
   }, true);
   window.addEventListener('unhandledrejection', function (e) {
-    var r = e.reason;
-    show('Error: ' + (r && r.message ? r.message : String(r)));
+    console.error('Unhandled rejection:', e && e.reason);
   });
 })();
 </script>
@@ -578,7 +580,7 @@
   } catch (e) {}
 })();
 </script>
-<script src="/engine.js?v=257" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
+<script src="/engine.js?v=258" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
   <!-- v227 Phase 3 fix: the definition popover used to live inside
        #gameScreen, so it rendered 0x0 on the Dictionary screen (its
        ancestor was display:none) — the word-tap definition was set in
@@ -586,4 +588,4 @@
        so living at top level changes nothing about its placement in
        the game; it is now visible from every screen. -->
   <div id="defPopover" class="def-popover hidden"></div>
-<script src="/app.js?v=257" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>
+<script src="/app.js?v=258" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>

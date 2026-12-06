@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 257;
+const APP_VERSION = 258;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -4248,6 +4248,12 @@ function enterGameScreen() {
   // the fresh game (the old Play Again path cleared it; the new
   // flow has no Play Again, so the shared game entry clears it).
   reviewMode = false;
+  // v258 (Jeff, Dec 6, 2026): the replay index is review state too —
+  // a stale index leaked into a fresh game through Play Again (this
+  // entry never cleared it), and when that game ended 0-0 by
+  // forfeit, renderGame ran renderReplay on an EMPTY moveLog and
+  // threw at log[n - 1].placements. Clear it here with reviewMode.
+  clearReplay();
   // A challenge accepted while the stat window was open must start
   // clean: the stat window is
   // a top-level overlay, not part of any screen, so show('gameScreen')
@@ -5131,7 +5137,13 @@ function renderReplay() {
   const st = replayStateAt(n);
   // Rebuild the board from the replay state (no pending tiles, no
   // drag — the game is over). The last move applied is highlighted.
-  const lastCells = new Set(n > 0 ? (log[n - 1].placements || []).map((p) => p.row + ',' + p.col) : []);
+  // v258 (Jeff, Dec 6, 2026): a 0-0 forfeit has an EMPTY moveLog, so
+  // log[n - 1] is undefined at the clamped n = 1 — the old code read
+  // .placements off undefined and threw ("undefined is not an object
+  // (evaluating 'log[n - 1].placements')", the yellow banner on a
+  // 0-0 forfeit vs Harry). Guard it: no last move, no highlight.
+  const lastMove = n > 0 ? log[n - 1] : null;
+  const lastCells = new Set(((lastMove && lastMove.placements) || []).map((p) => p.row + ',' + p.col));
   const boardEl = $('board'); boardEl.innerHTML = '';
   for (let r = 0; r < 10; r++) for (let c = 0; c < 10; c++) {
     const cell = document.createElement('div');
@@ -5800,10 +5812,18 @@ function updateByoyomiDisplay() {
       // Clamped to a minimum of 1 while the countdown is live, so
       // it never shows "0" — "1" is the last value, then the game
       // ends and the element hides.
-      el.textContent = String(Math.max(1, Math.ceil((byoyomiEndsAt - Date.now()) / 1000)));
+      // v258 (Jeff, Dec 6, 2026): 5 seconds or fewer left — the
+      // badge goes RED (.low, #ff1303) instead of gold, so the
+      // urgency reads at a glance. The class clears whenever the
+      // remaining climbs back above 5 (a move resets it to 12),
+      // so it can never stick red on a fresh window.
+      const remaining = Math.max(1, Math.ceil((byoyomiEndsAt - Date.now()) / 1000));
+      el.textContent = String(remaining);
+      el.classList.toggle('low', remaining <= 5);
       el.classList.remove('hidden');
     } else {
       el.classList.add('hidden');
+      el.classList.remove('low');
     }
   }
   // v159: no layout class is needed while the countdown shows — the
@@ -6075,6 +6095,25 @@ function tickClocks() {
   // player's regular clock hitting 0 is the both-0 branch below
   // (both clocks at 0 then), so it needs no separate check here.
   if (byoyomiSide) {
+    // v258 (Jeff, Dec 6, 2026): the countdown was armed on the
+    // CLIENT-EXTRAPOLATED clock (h/b above), which can transiently
+    // read 0 before the authoritative server clock reaches 0 — a
+    // later poll then shows the opponent still at 0:01, but the
+    // badge stayed because nothing ever disarmed it (Jeff's game
+    // vs Barbara, Dec 6: badge at 5 with her clock at 0:01). The
+    // at-0 side is the opposite of the countdown side; if its
+    // extrapolated clock is back above 0, the arming was premature
+    // and the countdown comes off. Clocks only decrease for real,
+    // so a rise means the earlier 0 was an extrapolation artifact
+    // (the server value refreshed upward — setClockText's own v211
+    // comment documents the same case: a bot clock stored at
+    // 1400ms renders 0:01 even after the element showed 0:00). A
+    // genuine 0 never reads above 0 — the extrapolation only
+    // subtracts elapsed — so a real countdown is never disarmed,
+    // and if the clock drains back to 0 the next tick re-arms it.
+    const atZeroMs = byoyomiSide === 'human' ? b : h;
+    if (atZeroMs > 0) { clearByoyomi(); }
+    else {
     // The opponent's move resets their countdown too. In an online
     // game the opponent moves on the server / the other phone, so
     // this phone only learns of it when the game state arrives —
@@ -6106,6 +6145,7 @@ function tickClocks() {
     }
     updateByoyomiDisplay();
     if (game.status === 'active' && Date.now() >= byoyomiEndsAt) endByoyomiGame();
+    }
   }
   // Human clock hit 0: do not leave the game sitting on a dead turn.
   // Recall any placed-but-unplayed tiles and flip the turn locally
@@ -8782,6 +8822,16 @@ $('playBtn').addEventListener('pointerdown', e => { playPointerAt = Date.now(); 
 $('playBtn').addEventListener('click', e => { if (Date.now() - playPointerAt < 1000) return; onPlayBtnTap(); });
 let statDelayTimer = null, statShownGameId = null;
 function clearStatDelay() { if (statDelayTimer) { clearTimeout(statDelayTimer); statDelayTimer = null; } }
+// v258 (Jeff, Dec 6, 2026): Play Again after an online/friends
+// match (persona/human) lives only 10 seconds from the end of the
+// match, then disappears. The deadline is keyed by game id — not
+// the game object, which a poll can replace — so closing and
+// reopening the stat window (Stats in the review) after the 10s
+// still hides it. Bots (Doppelgänger/Fishstick) never get a
+// deadline: Play Again stays always available for them.
+const PLAY_AGAIN_WINDOW_MS = 10000;
+let playAgainDeadline = 0, playAgainDeadlineGameId = null, playAgainHideTimer = null;
+function clearPlayAgainHideTimer() { if (playAgainHideTimer) { clearTimeout(playAgainHideTimer); playAgainHideTimer = null; } }
 // The stat window shows instantly on every finish now (Nov 5,
 // 2026): when both clocks hit 0 the window comes up at once
 // instead of showing the final board for 3s first. The old 3s
@@ -8808,8 +8858,33 @@ function showStatWindow(stats) {
   // renderGame flips reviewMode to true the moment it finishes, so
   // !reviewMode is always false by the time this runs.
   cancelRematch();
-  const showPlayAgain = reviewOrigin === 'game' && game && game.status === 'finished';
+  // v258 (Jeff, Dec 6, 2026): Play Again is always available after
+  // a bot game (Doppelgänger/Fishstick), but after an online/friends
+  // match (persona/human) it lives only 10 seconds from the end of
+  // the match, then disappears. The deadline is stamped the first
+  // time this window shows for the game — the window opens just
+  // after the game ends, so that IS the end of the match — and it
+  // is keyed by game id, so closing and reopening the window
+  // (Stats in the review) after the 10s still hides it. A
+  // history/profile review never shows it (reviewOrigin !== 'game').
+  const isBotGame = game && (game.botType === 'fishstick' || game.botType === 'competitive');
+  let showPlayAgain = reviewOrigin === 'game' && game && game.status === 'finished';
+  if (showPlayAgain && !isBotGame) {
+    if (playAgainDeadlineGameId !== game.id) { playAgainDeadlineGameId = game.id; playAgainDeadline = Date.now() + PLAY_AGAIN_WINDOW_MS; }
+    showPlayAgain = Date.now() < playAgainDeadline;
+  }
   $('statPlayAgainBtn').classList.toggle('hidden', !showPlayAgain);
+  // While the window sits open, hide the button the moment the 10s
+  // runs out (bots never arm this). The game-id guard keeps a stale
+  // timer from hiding a later game's button.
+  clearPlayAgainHideTimer();
+  if (showPlayAgain && !isBotGame) {
+    const gid = game.id, deadline = playAgainDeadline;
+    playAgainHideTimer = setTimeout(() => {
+      playAgainHideTimer = null;
+      if (game && game.id === gid && !$('statWindow').classList.contains('hidden')) $('statPlayAgainBtn').classList.add('hidden');
+    }, Math.max(0, deadline - Date.now()));
+  }
   setRematchStatus('');
   $('gameDim').classList.add('dimmed');
   const isPersonaGame = game && game.botType === 'persona';
@@ -8912,7 +8987,7 @@ function showStatWindow(stats) {
 }
 // v182: the Back button in a review does exactly what tapping the
 // backdrop does — close the stats window back to the board view.
-function closeStatWindow() { clearStatDelay(); cancelRematch(); $('statWindow').classList.add('hidden'); $('gameDim').classList.remove('dimmed'); }
+function closeStatWindow() { clearStatDelay(); clearPlayAgainHideTimer(); cancelRematch(); $('statWindow').classList.add('hidden'); $('gameDim').classList.remove('dimmed'); }
 $('statWindow').addEventListener('click', e => { if (e.target === $('statWindow')) closeStatWindow(); });
 $('statBackBtn').onclick = closeStatWindow;
 // v234: Play Again (blue, full width, above Back). Bots start again
@@ -9057,7 +9132,7 @@ async function refreshLeaderboards() {
   try { await renderProfileUI(d); } catch {}
   await loadServerFriends(true);
 }
-function goHome() { clearStatDelay(); clearReplay(); reviewMode = false; $('statWindow').classList.add('hidden'); show('homeScreen'); refreshLeaderboards(); }
+function goHome() { clearStatDelay(); clearPlayAgainHideTimer(); clearReplay(); reviewMode = false; $('statWindow').classList.add('hidden'); show('homeScreen'); refreshLeaderboards(); }
 // v218 (Jeff, Nov 30, 2026): the old end screen is gone — its
 // Main Menu / Play Again / Game Stats buttons are deleted with it,
 // and the stat window's Main Menu / Play Again row with them.

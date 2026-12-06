@@ -234,6 +234,8 @@ name or a big score never reflows the board. Names never wrap. */
    by the render check). The old left/right text-align is gone —
    the number centres via flex. */
 .byoyomi{display:flex;align-items:center;justify-content:center;width:50px;height:35px;background:#ffd166;color:#1a1d24;border-radius:9px;font-size:32px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums;flex:0 0 auto;white-space:nowrap}
+/* v258 (Jeff, Dec 6, 2026): 5 seconds or fewer left on the shot clock — the badge goes red (DL red #ff1303) with white text, so the urgency reads at a glance. */
+.byoyomi.low{background:#ff1303;color:#fff}
 .lastplay{display:block;color:#b3b2b1;font-size:11px;font-weight:400;line-height:14px;white-space:nowrap;overflow:hidden;padding:2px 6px;height:18px;box-sizing:border-box;margin:0;text-align:left}
 .lastplay.from-human{text-align:left}
 .lastplay.from-bot{text-align:right}

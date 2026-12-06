@@ -1919,7 +1919,7 @@ function scheduleBotMove(game) {
             : first;
         } else if (g2.clocks.human <= 0 && Number.isFinite(g2.personaShotClockThinkMs)) {
           // v160 shot clock: the think rolled once in startBotTurn —
-          // easy moves, ~6s average; 1 in 8 it runs past the 12s
+          // easy moves, ~6s average; 1 in 6 it runs past the 12s
           // window so the countdown expires first. Capped by the
           // persona's own clock, like every other think.
           g2.botThinkMs = Math.max(3000, Math.min(g2.personaShotClockThinkMs, g2.clocks.bot - 1000));
@@ -1945,7 +1945,7 @@ function scheduleBotMove(game) {
 function botThinkMsFor(game) {
   if (game.botType === 'persona') {
     // v160 byoyomi: when the human clock is at 0, the persona is the
-    // countdown player — easy moves, averaging 6s, and 1 in 8 times
+    // countdown player — easy moves, averaging 6s, and 1 in 6 times
     // it lets the 12s countdown expire. The think was rolled once
     // in startBotTurn (personaShotClockThinkMs), so this placeholder
     // and the scheduleBotMove revision agree on one value; two
@@ -1974,13 +1974,13 @@ function startBotTurn(game) {
   // v160 shot clock: when the human clock is at 0 the persona plays
   // on the 12s countdown — roll the turn's think ONCE here, so the
   // placeholder (botThinkMsFor) and the revision (scheduleBotMove)
-  // agree. Easy moves, 4-8s (averaging 6s); 1 in 8 the think runs
+  // agree. Easy moves, 4-8s (averaging 6s); 1 in 6 the think runs
   // past the window (15s), so the countdown expires first and the
   // game ends by score. The final move is exempt: it keeps its
   // clock-based timing (1-8s left). Cleared on every other turn so
   // a stale value never leaks into a normal think.
   if (game.botType === 'persona' && game.clocks.human <= 0 && !game.personaFinalMovePending) {
-    game.personaShotClockThinkMs = Math.random() < 1 / 8 ? 15000 : 4000 + Math.floor(Math.random() * 4000);
+    game.personaShotClockThinkMs = Math.random() < 1 / 6 ? 15000 : 4000 + Math.floor(Math.random() * 4000);
   } else {
     game.personaShotClockThinkMs = null;
   }

@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 254;
+const APP_VERSION = 256;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -3110,7 +3110,7 @@ async function renderFriendsUI() {
     // At most two requests at a time: deciding one reveals the next.
     for (const u of (serverFriends.incoming || []).slice(0, 2)) {
       const name = shortName({ firstName: u.firstName, lastName: u.lastName, name: '', username: u.username });
-      const row = document.createElement('div'); row.className = 'request-row';
+      const row = document.createElement('div'); row.className = 'request-row friend-request';
       row.innerHTML = `<span class="lb-pfp${usablePhoto(u) ? '' : ' no-photo'}">${pfpHTML(u)}</span><span class="lb-identity"><div class="lb-name">${name}</div><div class="lb-user">@${u.username}</div></span><span class="request-actions"><button class="mini-btn" data-act="accept">Accept</button><button class="mini-btn grey" data-act="decline">Decline</button></span>`;
       row.querySelector('[data-act="accept"]').onclick = async () => { try { await api('/api/friends/respond', { method: 'POST', body: JSON.stringify({ username: u.username, accept: true }) }); } catch {} await loadServerFriends(true); renderFriendsUI(); };
       row.querySelector('[data-act="decline"]').onclick = async () => { try { await api('/api/friends/respond', { method: 'POST', body: JSON.stringify({ username: u.username, accept: false }) }); } catch {} await loadServerFriends(true); renderFriendsUI(); };
@@ -5471,7 +5471,7 @@ function renderGame() {
       cell.appendChild(t);
       }
     } else {
-      cell.onclick = () => { if (suppressNextClick) { suppressNextClick = false; return; } if (selectedRack !== null) placeTile(r, c); };
+      cell.onclick = () => { if (suppressNextClick) { suppressNextClick = false; return; } if (selectedRack !== null && placeTile(r, c)) hapticLight(); }; // v256: tap-to-place vibrates (same light haptic as the rack-tile select tap); drag placement is untouched — its release buzz already fired in onUp
     }
     boardEl.appendChild(cell);
   }
@@ -8347,12 +8347,15 @@ function placeTile(r, c) {
   // v233: placement works on the opponent's turn too (pre-placement) —
   // canPlaceOrPrePlace covers both turns. A tile placed on the
   // opponent's turn is local-only and greyed until the turn flips.
-  if (!canPlaceOrPrePlace()) return;
-  if (game.board[r][c]) return;
-  if (pending.some(p => p.row === r && p.col === c)) return;
+  // v256: returns true when a tile was actually placed, false on an
+  // early bail — the tap-to-place handler vibrates only on success.
+  if (!canPlaceOrPrePlace()) return false;
+  if (game.board[r][c]) return false;
+  if (pending.some(p => p.row === r && p.col === c)) return false;
   const letter = game.humanRack[selectedRack];
   pending.push({ row: r, col: c, letter, rackIndex: selectedRack });
   selectedRack = null; renderGame();
+  return true;
 }
 function recallTile(pend) {
   // No recall while a play is in flight: after tapping Play, pending

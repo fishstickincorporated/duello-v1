@@ -552,6 +552,13 @@ same 52px column, right-aligned, on every row including your own
 .lb-pfp{flex:0 0 36px}.lb-pfp svg{display:block}
 .lb-row .lb-name{color:#03eaff;font-weight:800;font-size:18px}
 .lb-row .lb-user{color:#b3b2b1;font-size:14px}
+/* v255 (Jeff, Dec 6, 2026): the incoming friend-request row uses
+   the same name/handle styling as a leaderboard row — larger blue
+   name, smaller grey handle — instead of inheriting plain white.
+   Scoped to .friend-request so the challenge rows (which share
+   .request-row) are untouched. */
+.friend-request .lb-name{color:#03eaff;font-weight:800;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.friend-request .lb-user{color:#b3b2b1;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lb-row .lb-elo{color:#03eaff;font-weight:800;font-size:18px;text-align:right;font-variant-numeric:tabular-nums;grid-column:5}
 .lb-play{background:none;border:2px solid #03eaff;border-radius:50%;color:#03eaff;cursor:pointer;width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center;justify-self:center}
 .lb-play svg{display:block}

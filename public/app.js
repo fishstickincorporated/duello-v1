@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 256;
+const APP_VERSION = 257;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -263,9 +263,24 @@ function refreshOnlineButtons() {
 // placements for the day (what reopens on the board), `times` the
 // first-play time, `best` the best score per date (the week's % is
 // best / that day's optimal).
-const PUZZLE_STORE_KEY = 'duello-daily-puzzle-v1';
+// v257 (Jeff, Dec 6, 2026): the puzzle store is per ACCOUNT, not per
+// device. The old single key held one user's solves on a shared
+// device, so signing into a second account showed the first
+// account's log — and the sync uploaded the first account's plays
+// to the second account's server record. The key now carries the
+// signed-in user's id (the username as a fallback if the id is
+// ever missing — both are unique per account); with no user the
+// 'anon' key is used so nothing throws before loadMe. Every
+// accessor below reads the key through this function, so the store
+// follows the signed-in account on every call.
+function puzzleAccountTag() {
+  if (me && me.id != null) return 'u' + String(me.id);
+  if (me && typeof me.username === 'string' && me.username) return 'n' + me.username;
+  return 'anon';
+}
+function puzzleStoreKey() { return 'duello-daily-puzzle-v1:' + puzzleAccountTag(); }
 function puzzleSolvedDates() {
-  try { const raw = JSON.parse(localStorage.getItem(PUZZLE_STORE_KEY) || 'null'); if (raw && Array.isArray(raw.solved)) return new Set(raw.solved); } catch {}
+  try { const raw = JSON.parse(localStorage.getItem(puzzleStoreKey()) || 'null'); if (raw && Array.isArray(raw.solved)) return new Set(raw.solved); } catch {}
   return new Set();
 }
 // v156: solved is FOREVER — there is no unsolve any more (a Replay
@@ -276,7 +291,7 @@ function puzzleSolvedDates() {
 // never overwritten: a better word later in the day keeps the
 // original time.
 function puzzleSolvedTimes() {
-  try { const raw = JSON.parse(localStorage.getItem(PUZZLE_STORE_KEY) || 'null'); if (raw && raw.times && typeof raw.times === 'object') return raw.times; } catch {}
+  try { const raw = JSON.parse(localStorage.getItem(puzzleStoreKey()) || 'null'); if (raw && raw.times && typeof raw.times === 'object') return raw.times; } catch {}
   return {};
 }
 // v153: the best move for a date ([{row, col, letter}]) — what the
@@ -285,7 +300,7 @@ function puzzleSolvedTimes() {
 // synced the same way (the server's daily_puzzle_solves.placements
 // column).
 function puzzleSolvedMoves() {
-  try { const raw = JSON.parse(localStorage.getItem(PUZZLE_STORE_KEY) || 'null'); if (raw && raw.moves && typeof raw.moves === 'object') return raw.moves; } catch {}
+  try { const raw = JSON.parse(localStorage.getItem(puzzleStoreKey()) || 'null'); if (raw && raw.moves && typeof raw.moves === 'object') return raw.moves; } catch {}
   return {};
 }
 // v191: the best score per date ({dateKey: score}) — the week's %
@@ -293,11 +308,11 @@ function puzzleSolvedMoves() {
 // was never played, or was solved before v191 (no best was ever
 // recorded for it — it reads 100%, see puzzleBestPct).
 function puzzleBestScores() {
-  try { const raw = JSON.parse(localStorage.getItem(PUZZLE_STORE_KEY) || 'null'); if (raw && raw.best && typeof raw.best === 'object') return raw.best; } catch {}
+  try { const raw = JSON.parse(localStorage.getItem(puzzleStoreKey()) || 'null'); if (raw && raw.best && typeof raw.best === 'object') return raw.best; } catch {}
   return {};
 }
 function puzzleWriteStore(solved, moves, times, best) {
-  try { localStorage.setItem(PUZZLE_STORE_KEY, JSON.stringify({ solved: [...solved].sort(), moves: moves || puzzleSolvedMoves(), times: times || puzzleSolvedTimes(), best: best || puzzleBestScores() })); } catch {}
+  try { localStorage.setItem(puzzleStoreKey(), JSON.stringify({ solved: [...solved].sort(), moves: moves || puzzleSolvedMoves(), times: times || puzzleSolvedTimes(), best: best || puzzleBestScores() })); } catch {}
 }
 // v191: record a valid word. The date enters the played set on the
 // first valid word (that is the streak now), the best score and the
@@ -346,16 +361,19 @@ function puzzleBestPct(dateKey, optimalScore) {
 // every tick/render. After the window the score locks (the best %
 // within the window is final) and Share appears.
 const PUZZLE_TIMER_MS = 120000;
-const PUZZLE_TIMER_KEY = 'duello-daily-puzzle-timer-v1';
+// v257: the 2-minute window start is per-account state too — a
+// timer Jeff started must not leak into Natalie's puzzle. Same
+// per-account tag as the store.
+function puzzleTimerKey() { return 'duello-daily-puzzle-timer-v1:' + puzzleAccountTag(); }
 function puzzleTimerStarts() {
-  try { const raw = JSON.parse(localStorage.getItem(PUZZLE_TIMER_KEY) || 'null'); if (raw && typeof raw === 'object') return raw; } catch {}
+  try { const raw = JSON.parse(localStorage.getItem(puzzleTimerKey()) || 'null'); if (raw && typeof raw === 'object') return raw; } catch {}
   return {};
 }
 function puzzleTimerStartMs(dateKey) {
   const starts = puzzleTimerStarts();
   if (starts[dateKey] == null) {
     starts[dateKey] = Date.now();
-    try { localStorage.setItem(PUZZLE_TIMER_KEY, JSON.stringify(starts)); } catch {}
+    try { localStorage.setItem(puzzleTimerKey(), JSON.stringify(starts)); } catch {}
   }
   return starts[dateKey];
 }
@@ -524,6 +542,31 @@ async function puzzleSyncFromServer() {
   const mergedTimes = {};
   for (const d of merged) { if (serverTimes[d]) mergedTimes[d] = serverTimes[d]; else if (localTimes[d]) mergedTimes[d] = localTimes[d]; }
   puzzleWriteStore(merged, mergedMoves, mergedTimes, mergedBest);
+  // v257: the sync is per-account by construction — the accessors
+  // above read the signed-in user's key, and /api/daily-puzzle is
+  // token-scoped, so this account's local plays can only ever
+  // upload to this account's server record, never another's.
+  // Retire the old shared keys — but ONLY when every date they
+  // hold is already in this account's merged store, so no unsynced
+  // play is ever lost. The legacy data belongs to whoever used
+  // this device before the per-account store existed; if it holds
+  // dates the server has never seen, it stays put (inert — nothing
+  // reads it after v257) rather than being deleted or carried into
+  // this account.
+  try {
+    const legacyRaw = localStorage.getItem('duello-daily-puzzle-v1');
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw);
+      const legacyDates = Array.isArray(legacy && legacy.solved) ? legacy.solved : [];
+      const legacyTimerRaw = localStorage.getItem('duello-daily-puzzle-timer-v1');
+      let legacyTimerDates = [];
+      try { const lt = JSON.parse(legacyTimerRaw || 'null'); if (lt && typeof lt === 'object') legacyTimerDates = Object.keys(lt); } catch {}
+      if (legacyDates.every(d => merged.has(d)) && legacyTimerDates.every(d => merged.has(d))) {
+        localStorage.removeItem('duello-daily-puzzle-v1');
+        localStorage.removeItem('duello-daily-puzzle-timer-v1');
+      }
+    }
+  } catch {}
   return true;
 }
 function localDateKey(d) {
@@ -11362,6 +11405,9 @@ $('signOutConfirmBtn').onclick = async () => {
   $('signOutModal').classList.add('hidden');
   try { await api('/api/signout', { method: 'POST' }); } catch {}
   token = ''; storeDel('duello_token'); me = null; profileData = null;
+  // v257: the next sign-in must re-run the once-per-session puzzle
+  // sync for its own account (see the sign-in handlers above).
+  puzzleServerSynced = false;
   wipeAccountScreens();
   // v199 (ADD-ON 4): sign-out returns to the growth-phase default
   // (sign-up); the full-size "Sign in" button below it is one tap.
@@ -11457,6 +11503,10 @@ $('authForm').onsubmit = async e => {
   try {
     const d = await api('/api/signin', { method: 'POST', body: JSON.stringify({ email, password }) });
     token = d.token; storeSet('duello_token', token); me = d.user; persistMe(); profileData = null;
+    // v257: a new account just signed in — the once-per-session
+    // puzzle sync must run again for THIS account, so its own
+    // server solves populate its own per-account store.
+    puzzleServerSynced = false;
     show('homeScreen');
     try { initPushNotifications(); initAppUrlOpenListener(); maybeRequestPushAtSetup(); maybeOpenPuzzleDeepLink(); maybeOpenFriendDeepLink(); maybeOpenChallengeDeepLink(); maybeOpenInviteDeepLink(); maybeOpenPushChallenge(); } catch {}
   } catch (err) { $('authError').textContent = err.message || 'Something went wrong.'; }
@@ -11496,6 +11546,10 @@ $('suCreateBtn').onclick = async () => {
     if (!pwPolicyOk(password)) throw new Error('Password needs 8+ characters, a capital letter, a lowercase letter, and a number.');
     const d = await api('/api/signup', { method: 'POST', body: JSON.stringify({ firstName, lastName, username, email: suEmail, password, verifiedToken: suVerifiedToken }) });
     token = d.token; storeSet('duello_token', token); me = d.user; persistMe(); profileData = null;
+    // v257: a new account just signed in — the once-per-session
+    // puzzle sync must run again for THIS account, so its own
+    // server solves populate its own per-account store.
+    puzzleServerSynced = false;
     show('homeScreen');
     try { initPushNotifications(); initAppUrlOpenListener(); maybeRequestPushAtSetup(); maybeOpenPuzzleDeepLink(); maybeOpenFriendDeepLink(); maybeOpenChallengeDeepLink(); maybeOpenInviteDeepLink(); maybeOpenPushChallenge(); } catch {}
   } catch (err) { $('suError3').textContent = err.message || 'Something went wrong.'; }

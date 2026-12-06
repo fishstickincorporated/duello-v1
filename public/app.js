@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 253;
+const APP_VERSION = 254;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2530,9 +2530,23 @@ let serverFriends = null, serverFriendsLoadedFor = null, friendMigrationDone = f
 // reload (after a mutation) must see post-mutation data, so it chains
 // AFTER the in-flight fetch instead of joining it.
 let serverFriendsPromise = null;
+// v254 (Jeff, Dec 6, 2026): pending incoming friend requests — a red
+// badge with the count (white digits) over the Friends dock icon. It
+// renders from serverFriends.incoming, so it updates whenever the
+// friend state is fetched (boot, tab switches, accept/decline, the
+// 5s refresh poll) and hides at 0. It is not tied to the active tab —
+// the badge is a child of the tab button, so it shows on Home and
+// Profile too, with or without the blue border.
+function renderFriendsBadge() {
+  const badge = $('friendsBadge');
+  if (!badge) return;
+  const n = (serverFriends && serverFriends.incoming || []).length;
+  badge.textContent = String(n);
+  badge.classList.toggle('hidden', n === 0);
+}
 async function loadServerFriends(force) {
   if (force) friendsStale = true;
-  if (serverFriends && !force && serverFriendsLoadedFor === (me && me.username)) return serverFriends;
+  if (serverFriends && !force && serverFriendsLoadedFor === (me && me.username)) { renderFriendsBadge(); return serverFriends; }
   // A fetch already running: join it, unless this call is forced —
   // then queue a fresh fetch behind it so the mutation is visible.
   if (serverFriendsPromise) {
@@ -2581,6 +2595,7 @@ async function fetchServerFriends() {
     serverFriends = cached || { friends: [], incoming: [], outgoing: [] };
     serverFriendsFromCache = !!cached;
   }
+  renderFriendsBadge();
   return serverFriends;
 }
 // v190: live Friends list. The 5s challenge poll (and a
@@ -2592,10 +2607,15 @@ async function fetchServerFriends() {
 async function maybeRefreshFriendsList() {
   if (!token) return;
   if (deleteMode) return;
-  if (lbScope !== 'friends') return;
-  const el = $('friendsScreen');
-  if (!el || el.classList.contains('hidden')) return;
+  // v254: the dock badge must stay fresh on every tab, not just
+  // Friends — so the friend-state refresh runs even when the
+  // Friends screen is not showing. Only the list re-render stays
+  // scoped to the Friends tab (a rebuild there would clobber the
+  // scroll position and a pending remove elsewhere).
+  const onFriends = lbScope === 'friends' && $('friendsScreen') && !$('friendsScreen').classList.contains('hidden');
   try { await loadServerFriends(true); } catch { return; }
+  renderFriendsBadge();
+  if (!onFriends) return;
   if (friendsListSignature() === friendsSignature) { friendsStale = false; return; }
   friendsStale = true;
   renderFriendsUI();

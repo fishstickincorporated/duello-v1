@@ -504,8 +504,14 @@ button,input{font-family:"Comfortaa",sans-serif}
    so the top pixel of all three tabs sits at the same height; the active
    ring is an inset shadow, not an outline — the 2px outline used to poke
    above the active tab's top and make it look taller than the rest. */
-.tab-btn{background:none;border:0;cursor:pointer;padding:6px 18px;border-radius:12px;height:40px;display:flex;align-items:center;justify-content:center}
+.tab-btn{background:none;border:0;cursor:pointer;padding:6px 18px;border-radius:12px;height:40px;display:flex;align-items:center;justify-content:center;position:relative}
 .tab-btn.active{background:#262a33;box-shadow:inset 0 0 0 2px #03eaff}
+/* v254 (Jeff, Dec 6, 2026): pending incoming friend requests — a red
+badge with the count (white digits) over the top-right corner of the
+Friends dock icon. It is a child of the tab button (not the active
+state), so it shows on every tab, with or without the blue border.
+Hidden when the count is 0. */
+.tab-badge{position:absolute;top:-3px;right:9px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#ff1303;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;display:flex;align-items:center;justify-content:center;z-index:1;pointer-events:none}
 .tab-btn svg,.tab-btn img{display:block;width:28px;height:28px}
 .tab-btn img{border-radius:50%;object-fit:cover}
 .screen{padding-bottom:calc(90px + env(safe-area-inset-bottom))}

@@ -984,7 +984,7 @@ function newGame(user, botType, persona, opponent) {
     // leaver is recorded here and the game stays active for the
     // opponent to play out. Null until someone leaves.
     leftBy: null,
-    lastCells: [], lastWord: null, lastScore: null, lastBy: null,
+    lastCells: [], lastPlacedCells: [], lastWord: null, lastScore: null, lastBy: null,
     lastHuman: null, lastBot: null,
     eloDeltaHuman: null, eloDeltaBot: null, eloAfterHuman: null, eloAfterBot: null,
     // v207 (Jeff, Nov 27, 2026): the Elo each side carried INTO this
@@ -1053,7 +1053,7 @@ function serializeGame(game, user) {
     moveSeq: game.moveSeq || 0,
     lastMoveSide: game.lastMoveSide ? flipSide(game.lastMoveSide) : null,
     reason: game.reason,
-    lastCells: game.lastCells, lastWord: game.lastWord, lastScore: game.lastScore, lastBy: game.lastBy ? flipSide(game.lastBy) : null,
+    lastCells: game.lastCells, lastPlacedCells: game.lastPlacedCells, lastWord: game.lastWord, lastScore: game.lastScore, lastBy: game.lastBy ? flipSide(game.lastBy) : null,
     lastHuman: isOpponent ? game.lastBot : game.lastHuman,
     lastBot: isOpponent ? game.lastHuman : game.lastBot,
     eloDeltaHuman: isOpponent ? game.eloDeltaBot : game.eloDeltaHuman,
@@ -1659,6 +1659,12 @@ function applyMove(game, side, move, bestScoreBefore) {
   }
   game.scores[side] += move.score;
   game.lastCells = move.highlightCells;
+  // v254 (Jeff, Dec 6, 2026): the live white border marks ONLY the tiles
+  // this move placed — highlightCells is the whole word span, including
+  // tiles reused from earlier plays (WAW on an existing A lit the A too).
+  // The client renders lastPlacedCells when present and falls back to
+  // lastCells for rows saved before this field existed.
+  game.lastPlacedCells = (move.placements || []).map((p) => [p.row, p.col]);
   game.lastWord = move.mainWord;
   game.lastScore = move.score;
   game.lastBy = side;

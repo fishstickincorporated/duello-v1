@@ -1611,7 +1611,7 @@ async function applyLeave(game, leaverSide, leaverName) {
   broadcastGame(game);
   return game;
 }
-function applyMove(game, side, move, bestScoreBefore) {
+function applyMove(game, side, move, bestScoreBefore, byoyomiRemaining) {
   const isHuman = side === 'human';
   // v215: the rack BEFORE this move — the review deck for this
   // step. Captured here, before the refill below mutates it. For
@@ -1674,7 +1674,18 @@ function applyMove(game, side, move, bestScoreBefore) {
   // move, so the replay can tick the clocks back to when the move was
   // played. settleClock already ran before applyMove in every path
   // (human play, bot turn), so these are the settled post-move values.
-  (game.moveLog = game.moveLog || []).push({ side, placements: (move.placements || []).map((p) => ({ row: p.row, col: p.col, letter: p.letter })), words: (move.words || []).map((w) => ({ word: w.word, score: w.score })), score: move.score, mainWord: move.mainWord, clocks: { human: game.clocks.human, bot: game.clocks.bot } });
+  // v259 (item 1): byoyomi — the shot clock's remaining seconds
+  // (1-12) at the moment the countdown player played this move,
+  // pre-reset. The server does not track the client's byoyomi state,
+  // so the client sends it in the /play body (byoyomiRemaining) and
+  // the /play handler passes it here; bot moves (server-side turns)
+  // carry none, and the review falls back to the clocks (12) for
+  // those steps. serializeGame spreads the entry verbatim, so the
+  // field reaches finished-game payloads and game-log reviews.
+  const _byo = (typeof byoyomiRemaining === 'number' && Number.isFinite(byoyomiRemaining)) ? Math.max(1, Math.min(12, Math.ceil(byoyomiRemaining))) : null;
+  const _entry = { side, placements: (move.placements || []).map((p) => ({ row: p.row, col: p.col, letter: p.letter })), words: (move.words || []).map((w) => ({ word: w.word, score: w.score })), score: move.score, mainWord: move.mainWord, clocks: { human: game.clocks.human, bot: game.clocks.bot } };
+  if (_byo != null) _entry.byoyomi = _byo;
+  (game.moveLog = game.moveLog || []).push(_entry);
   // v215: the rack log, in the same order as moveLog — plays[i] is
   // the rack moveLog[i]'s move was played from. Only a complete
   // log is ever started: a pre-v215 row (no plays field) whose
@@ -4165,7 +4176,7 @@ const server = http.createServer(async (req, res) => {
             await saveGameRow(g2);
           } catch (e) { try { console.error('[deferred-optimal] game', deferredGameId, 'side', deferredSide, e && e.message ? e.message : e); } catch {} }
         });
-        applyMove(game, mySide, v, null);
+        applyMove(game, mySide, v, null, b0.byoyomiRemaining);
         if (game.clocks[oppSide] <= 0) {
           // Opponent out of time: no turn for them at all. The turn
           // stays with the mover, their clock keeps running, and they

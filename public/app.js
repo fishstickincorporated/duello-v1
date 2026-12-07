@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 258;
+const APP_VERSION = 259;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -4414,7 +4414,7 @@ async function startGame(bot, personaId) {
   enterGameScreen();
 }
 async function endCountdown() {
-  clearByoyomi(); // v157: a new game starts with no countdown.
+  clearByoyomi(); byoyomiEnding = false; byoyomiLastSide = null; // v157: a new game starts with no countdown (v259: the ending guard and last side reset too).
   // Keep the clocks pinned until the new state actually arrives. The old
   // code cleared countdownActive BEFORE awaiting /start, so the 100ms
   // tick ran during that network round-trip with the stale creation-time
@@ -5180,6 +5180,10 @@ function renderReplay() {
   const rc = replayClocksAt(n);
   $('clockHuman').textContent = fmtClock(rc.human);
   $('clockBot').textContent = fmtClock(rc.bot);
+  // v259 (item 1): the shot clock's time at this step, when it was
+  // present (recorded value for v259+ games, clocks-derived 12 for
+  // older ones — see renderReviewByoyomi).
+  renderReviewByoyomi(n);
   // The point bubble rides with the move just applied (v124): the
   // same +score bubble the live board shows on the last play, so
   // scrolling through the replay shows what each play was worth. A
@@ -5748,9 +5752,24 @@ let runoffUntil = 0, humanRunoffUntil = 0, timeoutFetching = false, timeoutLastA
 // move by the countdown player; the game ends when it hits 0.
 const BYOYOMI_MS = 12000;
 let byoyomiSide = null, byoyomiEndsAt = 0, byoyomiLastLogLen = 0, byoyomiLastMoveSeq = 0;
+// v259 (Jeff, Dec 7, 2026): two guards for the countdown's side.
+// byoyomiEnding — set in endByoyomiGame while the game is ending on
+// the shot clock: the tick must NOT re-arm a fresh 12s in the gap
+// between clearByoyomi() and the server reply flipping the status
+// to finished (item 2: the badge briefly showed 12 again).
+// byoyomiLastSide — the side that last held the countdown, kept
+// across a disarm (clearByoyomi does NOT touch it): the tick must
+// NOT flip the side on extrapolated clocks alone (item 3: after the
+// countdown player moves, a stale clock reading cleared the side
+// and re-armed it on the opponent for a split second). A flip is
+// only armed when the raw server clocks confirm it. Both are
+// cleared when a new game starts (and byoyomiLastSide when the
+// game finishes); byoyomiEnding is also cleared if endByoyomiGame
+// fails and the game continues.
+let byoyomiEnding = false, byoyomiLastSide = null;
 function armByoyomi(side) {
   if (byoyomiSide) return;
-  byoyomiSide = side; byoyomiEndsAt = Date.now() + BYOYOMI_MS;
+  byoyomiSide = side; byoyomiEndsAt = Date.now() + BYOYOMI_MS; byoyomiLastSide = side;
   // v239: a fresh shot-clock period (the human just ran out of time)
   // resets the bot-move count — the first bot move thinks 3s, the
   // ones after think 1s (see botThinkMsForLocal).
@@ -5836,6 +5855,54 @@ function updateByoyomiDisplay() {
   // clearByoyomi flows through here too, so the countdown hides
   // when it goes away.
 }
+// v259 (Jeff, Dec 7, 2026, item 1): the shot clock in a game review.
+// The live countdown is client-only state (byoyomiEndsAt) — the
+// moveLog never recorded it, so the per-step remaining cannot be
+// reconstructed for past games. Going forward each moveLog entry
+// carries it: `byoyomi` is the remaining seconds (1-12) at the
+// moment the countdown player played that move, pre-reset —
+// recorded by applyLocalMove for local games and by the server's
+// applyMove from the client's /play body for online games. At
+// review step n the badge shows that recorded value on the mover's
+// side. An entry with no recorded value (a pre-v259 game) falls
+// back to the step's clocks (replayClocksAt): exactly one side at
+// 0 means the shot clock was present, and the value shown is 12 —
+// the post-move reset value, the only value the data supports
+// there (the countdown had just reset on the mover's play). No
+// value is ever invented: a step whose clocks show no side at 0
+// shows no badge. Called from renderReplay only (review mode);
+// the live game keeps using updateByoyomiDisplay, and the tick
+// never clobbers this — byoyomiSide is null on a finished game,
+// so the tick's updateByoyomiDisplay path never runs in review.
+function renderReviewByoyomi(n) {
+  const log = (game && game.moveLog) || [];
+  let entry = null;
+  for (let i = Math.min(n, log.length) - 1; i >= 0; i--) { if (log[i]) { entry = log[i]; break; } }
+  const rc = replayClocksAt(n);
+  let side = null, secs = null;
+  if (entry && typeof entry.byoyomi === 'number' && entry.byoyomi >= 1 && entry.byoyomi <= 12) {
+    side = entry.side; secs = entry.byoyomi;
+  } else if (rc.human <= 0 && rc.bot > 0) {
+    // The countdown sits on the side that HAS time: the human is at
+    // 0, so the bot holds it.
+    side = 'bot'; secs = 12;
+  } else if (rc.bot <= 0 && rc.human > 0) {
+    // The bot is at 0, so the human holds the countdown.
+    side = 'human'; secs = 12;
+  }
+  for (const s of ['human', 'bot']) {
+    const el = $(s === 'human' ? 'byoyomiHuman' : 'byoyomiBot');
+    if (!el) continue;
+    if (side === s && secs != null) {
+      el.textContent = String(secs);
+      el.classList.toggle('low', secs <= 5);
+      el.classList.remove('hidden');
+    } else {
+      el.classList.add('hidden');
+      el.classList.remove('low');
+    }
+  }
+}
 // End the game because the byoyomi countdown expired: the countdown
 // player took more than 12s to move. Winner by score (the clocks
 // are end conditions, not a win/loss decider — same as the both-0
@@ -5843,6 +5910,12 @@ function updateByoyomiDisplay() {
 // through the server so both phones and the ratings agree.
 async function endByoyomiGame() {
   if (!game || game.status !== 'active' || !byoyomiSide) return;
+  // v259 (item 2): the game is ending on the shot clock — the tick
+  // must not re-arm a fresh 12s in the gap between clearByoyomi()
+  // below and the server reply flipping the status to finished.
+  // Cleared on a new game start, and in the catch below if the
+  // game is NOT ending after all (server rejection / dropped).
+  byoyomiEnding = true;
   clearByoyomi();
   const winner = winnerByScore();
   if (game.offline) { endLocalGame('Shot clock expired', winner); return; }
@@ -5857,6 +5930,10 @@ async function endByoyomiGame() {
     // moved on, or the game already ended there) is the old path:
     // re-render from the fresh state and let the tick re-arm if a
     // clock is still at 0, so the game continues instead of hanging.
+    // v259: in either case the game is NOT ending on this call, so
+    // the ending guard comes off (the dropped guard still blocks
+    // re-arming while the connection is gone).
+    byoyomiEnding = false;
     if (isNetworkError(e) || isOffline()) { enterDroppedOnlineGame(); return; }
     renderGame();
   }
@@ -6009,8 +6086,9 @@ function tickClocks() {
   }
   if (!game) return;
   // v157: a finished game carries no countdown — clear the state so
-  // it cannot leak into the next game.
-  if (game.status !== 'active' && byoyomiSide) clearByoyomi();
+  // it cannot leak into the next game. v259: the last side resets
+  // too (it belongs to the finished game, not the next one).
+  if (game.status !== 'active') { if (byoyomiSide) clearByoyomi(); byoyomiLastSide = null; }
   // v204: a finished game is never dropped — the flag belongs to the
   // live game only (the id scope already prevents leaks into a new
   // game; this covers a game the server ended while it was dropped).
@@ -6086,9 +6164,46 @@ function tickClocks() {
   // Armed once (guarded by byoyomiSide), so the window is not
   // re-armed every tick. Both clocks at 0 is the both-0 end below,
   // not a countdown. The at-0 player's skip behaviour is unchanged.
-  if (game.status === 'active' && byoyomiSide === null && !isOnlineGameDropped()) {
-    if (h <= 0 && b > 0) armByoyomi('bot');
-    else if (b <= 0 && h > 0) armByoyomi('human');
+  // v259 (item 2): byoyomiEnding blocks re-arming while
+  // endByoyomiGame is awaiting the server — otherwise the badge
+  // shows 12 again until the finished status lands.
+  // v259 (item 3): a FLIP — arming the opposite side from the one
+  // that last held the countdown — is never taken on the
+  // extrapolated h/b alone. A flip would need the at-0 side to gain
+  // time while the other loses all of theirs in the same instant,
+  // which cannot happen for real; it is always a stale-clock
+  // transient (the v258 disarm cleared the side, then the arming
+  // check re-fired on the wrong side for a split second after the
+  // countdown player's move). A flip is armed only when the raw
+  // server clocks (game.clocks, as last received — no elapsed
+  // extrapolation) confirm it: the flip side's opponent at 0 and
+  // the flip side above 0. A first arm (no last side) and a re-arm
+  // on the same side arm as before, promptly.
+  if (game.status === 'active' && byoyomiSide === null && !isOnlineGameDropped() && !byoyomiEnding) {
+    let candidate = null;
+    if (h <= 0 && b > 0) candidate = 'bot';
+    else if (b <= 0 && h > 0) candidate = 'human';
+    if (candidate && byoyomiLastSide && candidate !== byoyomiLastSide) {
+      const rawAtZero = candidate === 'human' ? game.clocks.bot : game.clocks.human;
+      const rawCandidate = candidate === 'human' ? game.clocks.human : game.clocks.bot;
+      // v259 (item 3, follow-up): the raw clocks are NOT server truth
+      // while the human clock was zeroed client-side and unconfirmed.
+      // The human-clock-0 branch zeroes game.clocks.human from the
+      // EXTRAPOLATED reading (h <= 0) — and its renderGame re-enters
+      // tickClocks at once — so the very next arming check would see
+      // raw human = 0 and "confirm" a flip that was never real. That
+      // zeroing happens in two unconfirmed windows: the branch flipped
+      // the turn locally (timeoutFlipUnconfirmed, server fetch pending)
+      // and a Play POST is in flight (playInFlight, server reply
+      // pending — the exact post-move window Jeff reported). Hold the
+      // flip until a server state lands and clears the window; a
+      // genuine at-0 then arms on the next tick, and a stale zero is
+      // corrected by the server clocks. (A re-arm on the SAME side is
+      // not a flip, so it is unaffected — the countdown player's own
+      // reset still lands promptly after their move.)
+      if (timeoutFlipUnconfirmed || playInFlight || !(rawAtZero <= 0 && rawCandidate > 0)) candidate = null;
+    }
+    if (candidate) armByoyomi(candidate);
   }
   // v157 byoyomi: the countdown ticks in real time (display updated
   // every tick) and ends the game when it hits 0. The countdown
@@ -7165,7 +7280,7 @@ async function startOfflineGame(botType) {
     }
     if (!me) throw new Error('nouser');
     buildOfflineGame(botType);
-    clearByoyomi(); // v157: a new game starts with no countdown.
+    clearByoyomi(); byoyomiEnding = false; byoyomiLastSide = null; // v157: a new game starts with no countdown (v259: the ending guard and last side reset too).
     persistOfflineGame();
     enterGameScreen();
     return true;
@@ -7289,7 +7404,17 @@ function applyLocalMove(side, move, bestScore) {
   // back to when the move was played. For a human move settleLocalClock
   // already ran, so these are settled; for a bot move the caller
   // re-stamps them after stepLocalBotClock (the 20s step-down).
-  (game.moveLog = game.moveLog || []).push({ side, placements: (move.placements || []).map((p) => ({ row: p.row, col: p.col, letter: p.letter })), words: (move.words || []).map((w) => ({ word: w.word, score: w.score })), score: move.score, mainWord: move.mainWord, clocks: { human: game.clocks.human, bot: game.clocks.bot } });
+  // v259 (item 1): the shot clock's remaining seconds at the moment
+  // this move was played, pre-reset — recorded when the mover IS the
+  // countdown player (byoyomiSide === side). This runs BEFORE the
+  // caller's resetByoyomi (doLocalPlay / runLocalBotTurn), so
+  // byoyomiEndsAt is still the live deadline. The review shows this
+  // value on the mover's side at this step; moves made with no shot
+  // clock carry no field.
+  const _byo = (byoyomiSide === side) ? Math.max(1, Math.ceil((byoyomiEndsAt - Date.now()) / 1000)) : null;
+  const _entry = { side, placements: (move.placements || []).map((p) => ({ row: p.row, col: p.col, letter: p.letter })), words: (move.words || []).map((w) => ({ word: w.word, score: w.score })), score: move.score, mainWord: move.mainWord, clocks: { human: game.clocks.human, bot: game.clocks.bot } };
+  if (_byo != null) _entry.byoyomi = _byo;
+  (game.moveLog = game.moveLog || []).push(_entry);
   game.consecutivePasses = 0; game.consecutiveNoMoves = 0;
   game.isFirst = localEngine.boardIsEmpty(game.board);
 }
@@ -8025,7 +8150,7 @@ function buildSyncPayload(rec) {
       // clocks here left every synced offline game with a clock-less
       // log, so the review fell back to the final clocks for both
       // sides and neither clock moved while stepping.
-      moveLog: (st.moveLog || []).map((m) => ({ side: m.side, passed: !!m.passed, auto: !!m.auto, noMoves: !!m.noMoves, placements: (m.placements || []).map((p) => ({ row: p.row, col: p.col, letter: p.letter })), words: (m.words || []).map((w) => ({ ...w })), score: m.score, mainWord: m.mainWord, clocks: m.clocks ? { human: m.clocks.human, bot: m.clocks.bot } : undefined })),
+      moveLog: (st.moveLog || []).map((m) => ({ side: m.side, passed: !!m.passed, auto: !!m.auto, noMoves: !!m.noMoves, placements: (m.placements || []).map((p) => ({ row: p.row, col: p.col, letter: p.letter })), words: (m.words || []).map((w) => ({ ...w })), score: m.score, mainWord: m.mainWord, byoyomi: m.byoyomi, clocks: m.clocks ? { human: m.clocks.human, bot: m.clocks.bot } : undefined })),
       eloDeltaHuman: st.eloDeltaHuman, eloDeltaBot: st.eloDeltaBot,
       eloAfterHuman: st.eloAfterHuman, eloAfterBot: st.eloAfterBot,
       isFirst: !!st.isFirst,
@@ -8685,6 +8810,12 @@ async function doPlay() {
   // countdown the player had already beaten. A failed Play restores
   // the pre-tap state below, and the fresh window stands for the
   // re-attempt.
+  // v259 (item 1): capture the shot clock's remaining seconds at
+  // the tap, BEFORE the reset below — the server records it on the
+  // moveLog entry so the review can show it at this step. Only
+  // when the human is the countdown player; otherwise null and the
+  // server stores no field.
+  const tapByoyomi = (byoyomiSide === 'human') ? Math.max(1, Math.ceil((byoyomiEndsAt - Date.now()) / 1000)) : null;
   resetByoyomi('human');
   game.clocks.human = Math.max(0, game.clocks.human - clientElapsedMs);
   // The turn only flips to the opponent at the tap when they still
@@ -8743,7 +8874,7 @@ async function doPlay() {
     // the value the client will display against the server's settled
     // reply below.
     const diagTapHuman = game.clocks.human;
-    game = await api(`/api/games/${game.id}/play`, { method: 'POST', body: JSON.stringify({ placements: pending.map(p => ({ row: p.row, col: p.col, letter: p.letter, rackIndex: p.rackIndex })), rack: prevRack, clientElapsedMs }) });
+    game = await api(`/api/games/${game.id}/play`, { method: 'POST', body: JSON.stringify({ placements: pending.map(p => ({ row: p.row, col: p.col, letter: p.letter, rackIndex: p.rackIndex })), rack: prevRack, clientElapsedMs, byoyomiRemaining: tapByoyomi }) });
     // v253 diag (background only): the tap-time human clock vs the
     // server's settled value after the play. A gap >10s is a real
     // divergence and is logged to the server, silently (same 10s bar

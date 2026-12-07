@@ -2646,13 +2646,20 @@ const server = http.createServer(async (req, res) => {
     // token (no cookies), so a wildcard origin is safe here. The
     // preflight (OPTIONS) answers with the same headers.
     if (req.method === 'OPTIONS') { res.writeHead(204, CORS_HEADERS); return res.end(); }
-    // Static files
-    // v142: /daily-puzzles.json is served here too — the client fetches the
-    // daily puzzle data from it, and the service worker caches it for
-    // offline play. Without this the whitelist 404s it and the puzzle
-    // never loads.
-    if (req.method === 'GET' && (pathname === '/' || pathname === '/privacy.html' || pathname === '/rules.html' || pathname === '/.well-known/apple-app-site-association' || pathname.startsWith('/app.js') || pathname.startsWith('/engine.js') || pathname.startsWith('/sw.js') || pathname.startsWith('/words.txt') || pathname.startsWith('/style.css') || pathname.startsWith('/favicon') || pathname.startsWith('/definitions/') || pathname.startsWith('/assets/') || pathname.startsWith('/daily-puzzles.json'))) {
-      const file = pathname === '/' ? 'index.html' : pathname.slice(1);
+    // Static files — app-only (Jeff, Dec 7, 2026): the playable web
+    // app is gone. / serves the landing page (landing.html); the
+    // web-app files (/app.js, /engine.js, /sw.js, /style.css,
+    // /words.txt, /definitions/, /daily-puzzles.json, /rules.html,
+    // /favicon) are not in this list, so they 404. Kept: /privacy.html
+    // (the App Store listing needs the URL), the universal-links file
+    // (/.well-known/apple-app-site-association — friend/puzzle/invite/
+    // challenge deep links must keep opening the app), and the three
+    // images the landing page and share previews need
+    // (/assets/app-icon.png, /assets/logo.png, /assets/app-store-badge.png).
+    // Everything under /api/* is below and unchanged — the iOS app
+    // runs off the bundled UI and only talks to the API.
+    if (req.method === 'GET' && (pathname === '/' || pathname === '/privacy.html' || pathname === '/.well-known/apple-app-site-association' || pathname === '/assets/app-icon.png' || pathname === '/assets/logo.png' || pathname === '/assets/app-store-badge.png')) {
+      const file = pathname === '/' ? 'landing.html' : pathname.slice(1);
       const safe = path.join(ROOT, 'public', file);
       if (!safe.startsWith(path.join(ROOT, 'public'))) { res.writeHead(403); return res.end(); }
       if (!fs.existsSync(safe)) { res.writeHead(404); return res.end('Not found'); }

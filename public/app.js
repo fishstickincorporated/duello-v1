@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 259;
+const APP_VERSION = 260;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -4242,6 +4242,19 @@ function enterGameScreen() {
   // A resumed offline game keeps its persisted clocks instead (v106).
   if (!(game.offline && resumeSkipCountdown)) { game.clocks.human = 240000; game.clocks.bot = 240000; }
   gameFetchAt = Date.now(); pending = []; selectedRack = null; armed = {};
+  // v260 (Jeff, Dec 7, 2026): a new game starts with NO countdown and
+  // NO stale badge. The byoyomi state (side, deadline, last side,
+  // ending guard) is cleared here — the single shared game entry —
+  // not only in endCountdown at the END of the 5s countdown. Without
+  // this, a badge armed in the previous game stayed visible through
+  // the new game's countdown (the tick returns early while
+  // countdownActive, so nothing hid it) — Jeff's 11s badge on the
+  // opponent at game start. clearByoyomi hides both badge elements.
+  // The clock elements are reset to this game's clocks too, so the
+  // v260 monotonic display (setClockText) starts from the right
+  // floor instead of the old game's low value.
+  clearByoyomi(); byoyomiEnding = false; byoyomiLastSide = null;
+  { const ch = $('clockHuman'), cb = $('clockBot'); if (ch) ch.textContent = fmtClock(game.clocks.human); if (cb) cb.textContent = fmtClock(game.clocks.bot); }
   clearStatDelay(); statShownGameId = null;
   // v218: a new game never starts in review mode — a challenge
   // accepted while a review was open used to leak reviewMode into
@@ -5180,6 +5193,20 @@ function renderReplay() {
   const rc = replayClocksAt(n);
   $('clockHuman').textContent = fmtClock(rc.human);
   $('clockBot').textContent = fmtClock(rc.bot);
+  // v260 (Jeff, Dec 7, 2026): the review matches the live game — the
+  // scoreboard of the player who made the move at this step carries
+  // the blue border. The live game toggles the SAME `active` class
+  // on the same panels (.player-panel / .bot-panel, .panel.active
+  // { border-color:#03eaff }) for the player whose turn it is; the
+  // review has no live turn, so the border follows the mover at
+  // step n (log[n-1].side) — word plays AND passes, both players,
+  // forward/back arrows and the initial review alike. This runs
+  // after renderGame's toggle (which clears both panels for a
+  // finished game), so the review border is the one that stands.
+  // No new class, no new style: pixel-identical to the live border.
+  { const mover = (log[n - 1] && log[n - 1].side) || null;
+    document.querySelector('.player-panel').classList.toggle('active', mover === 'human');
+    document.querySelector('.bot-panel').classList.toggle('active', mover === 'bot'); }
   // v259 (item 1): the shot clock's time at this step, when it was
   // present (recorded value for v259+ games, clocks-derived 12 for
   // older ones — see renderReviewByoyomi).
@@ -5882,12 +5909,21 @@ function renderReviewByoyomi(n) {
   let side = null, secs = null;
   if (entry && typeof entry.byoyomi === 'number' && entry.byoyomi >= 1 && entry.byoyomi <= 12) {
     side = entry.side; secs = entry.byoyomi;
-  } else if (rc.human <= 0 && rc.bot > 0) {
-    // The countdown sits on the side that HAS time: the human is at
-    // 0, so the bot holds it.
+  } else if (rc.human <= 0 && rc.bot > 0 && entry && !entry.passed && entry.side === 'bot') {
+    // v260 (Jeff, Dec 7, 2026): the clocks-derived 12 is only for a
+    // step where the COUNTDOWN player actually moved. The old
+    // fallback showed 12 on ANY step with one side at 0 — including
+    // a PASS by the at-0 player, where the countdown player has not
+    // moved yet (Jeff's review: his pass at 0:00, Fishstick 1:40,
+    // gold 12 on Fishstick although it was not the bot's move yet).
+    // A pass records no byoyomi and is not the countdown player's
+    // move, so it shows no badge. The countdown sits on the side
+    // that HAS time: the human is at 0, so the bot holds it — but
+    // only on the bot's own move step.
     side = 'bot'; secs = 12;
-  } else if (rc.bot <= 0 && rc.human > 0) {
-    // The bot is at 0, so the human holds the countdown.
+  } else if (rc.bot <= 0 && rc.human > 0 && entry && !entry.passed && entry.side === 'human') {
+    // The bot is at 0, so the human holds the countdown — again only
+    // on the human's own move step, never on a pass.
     side = 'human'; secs = 12;
   }
   for (const s of ['human', 'bot']) {
@@ -6055,6 +6091,10 @@ async function handleTimeoutFetch() {
     if (game.status === 'active' && game.clocks.turn === 'bot') { botTurnTapTime = 0; beginBotTurn(); }
   } catch {} finally { timeoutFetching = false; }
 }
+// v260: the bot think's client-side start anchor (see tickClocks).
+// Stored once per think so it never moves and never mixes the server
+// clock with the phone clock.
+let botThinkKey = null, botThinkStartClient = null;
 function tickClocks() {
   // v212 (item 9): unstick a stranded drag (see registerDragCleanup).
   // A render frozen by a lost pointerup must not outlive a few
@@ -6145,7 +6185,29 @@ function tickClocks() {
       // (botThinkUntil - botThinkMs), which never moves, so the
       // countdown is monotonic and the guard never blocks it. Falls
       // back to gameFetchAt when no think is armed (online games).
-      const thinkStart = (game.botThinkUntil && game.botThinkMs) ? game.botThinkUntil - game.botThinkMs : null;
+      // v260 (Jeff, Dec 7, 2026): botThinkUntil is an absolute SERVER
+      // timestamp, and the old code subtracted it from Date.now()
+      // (the PHONE clock) — phone/server skew over-drained the bot
+      // clock by the skew, so the display ran ahead of the server
+      // and snapped back UP when the move landed (2:49 -> 2:54).
+      // The server also sends botThinkRemainingMs (relative,
+      // skew-free). The think start is anchored ONCE, in client
+      // time, from the relative values — (botThinkMs minus the
+      // remaining) ago — and stored, so it never moves and never
+      // mixes the two clocks. Falls back to the absolute timestamp
+      // only when no relative value was sent.
+      let thinkStart = null;
+      if (game.botThinkUntil && game.botThinkMs) {
+        const thinkKey = game.botThinkUntil + ':' + game.botThinkMs;
+        if (thinkKey !== botThinkKey) {
+          botThinkKey = thinkKey;
+          const rel = (typeof game.botThinkRemainingMs === 'number')
+            ? Math.max(0, game.botThinkMs - game.botThinkRemainingMs)
+            : null;
+          botThinkStartClient = (rel !== null) ? Date.now() - rel : game.botThinkUntil - game.botThinkMs;
+        }
+        thinkStart = botThinkStartClient;
+      } else { botThinkKey = null; botThinkStartClient = null; }
       const botElapsed = thinkStart != null ? Math.max(0, Date.now() - thinkStart) : elapsed;
       b = Math.max(0, b - botElapsed);
     }
@@ -6167,42 +6229,32 @@ function tickClocks() {
   // v259 (item 2): byoyomiEnding blocks re-arming while
   // endByoyomiGame is awaiting the server — otherwise the badge
   // shows 12 again until the finished status lands.
-  // v259 (item 3): a FLIP — arming the opposite side from the one
-  // that last held the countdown — is never taken on the
-  // extrapolated h/b alone. A flip would need the at-0 side to gain
-  // time while the other loses all of theirs in the same instant,
-  // which cannot happen for real; it is always a stale-clock
-  // transient (the v258 disarm cleared the side, then the arming
-  // check re-fired on the wrong side for a split second after the
-  // countdown player's move). A flip is armed only when the raw
-  // server clocks (game.clocks, as last received — no elapsed
-  // extrapolation) confirm it: the flip side's opponent at 0 and
-  // the flip side above 0. A first arm (no last side) and a re-arm
-  // on the same side arm as before, promptly.
-  if (game.status === 'active' && byoyomiSide === null && !isOnlineGameDropped() && !byoyomiEnding) {
+  // v260 (Jeff, Dec 7, 2026): the countdown arms ONLY from the raw
+  // SERVER clocks (game.clocks, as last received) — never from the
+  // extrapolated h/b. The extrapolated clock can transiently read 0
+  // before the server clock reaches 0 (the v258 Barbara case, and
+  // the 11s badge at game start), and an arm taken on it is wrong.
+  // The server is the only timekeeper (chess.com model): it stamps
+  // every move and computes the live clocks on serialize, so a 0 in
+  // game.clocks is server-confirmed. The arm may land up to one
+  // poll/SSE delay after the clock truly hits 0 — that is fine, the
+  // 12s window is generous and a correct late arm beats a wrong
+  // early one. Never arms during the 5s start countdown
+  // (countdownActive), and never while the raw clocks may be
+  // client-corrupted: the human-clock-0 branch zeroes
+  // game.clocks.human locally (timeoutFlipUnconfirmed) and a Play
+  // POST is in flight (playInFlight) — in both windows the "raw"
+  // clocks are not server truth, so a first arm is held until a
+  // server state lands and clears the window.
+  if (game.status === 'active' && byoyomiSide === null && !isOnlineGameDropped() && !byoyomiEnding && !countdownActive && !timeoutFlipUnconfirmed && !playInFlight) {
     let candidate = null;
-    if (h <= 0 && b > 0) candidate = 'bot';
-    else if (b <= 0 && h > 0) candidate = 'human';
-    if (candidate && byoyomiLastSide && candidate !== byoyomiLastSide) {
-      const rawAtZero = candidate === 'human' ? game.clocks.bot : game.clocks.human;
-      const rawCandidate = candidate === 'human' ? game.clocks.human : game.clocks.bot;
-      // v259 (item 3, follow-up): the raw clocks are NOT server truth
-      // while the human clock was zeroed client-side and unconfirmed.
-      // The human-clock-0 branch zeroes game.clocks.human from the
-      // EXTRAPOLATED reading (h <= 0) — and its renderGame re-enters
-      // tickClocks at once — so the very next arming check would see
-      // raw human = 0 and "confirm" a flip that was never real. That
-      // zeroing happens in two unconfirmed windows: the branch flipped
-      // the turn locally (timeoutFlipUnconfirmed, server fetch pending)
-      // and a Play POST is in flight (playInFlight, server reply
-      // pending — the exact post-move window Jeff reported). Hold the
-      // flip until a server state lands and clears the window; a
-      // genuine at-0 then arms on the next tick, and a stale zero is
-      // corrected by the server clocks. (A re-arm on the SAME side is
-      // not a flip, so it is unaffected — the countdown player's own
-      // reset still lands promptly after their move.)
-      if (timeoutFlipUnconfirmed || playInFlight || !(rawAtZero <= 0 && rawCandidate > 0)) candidate = null;
-    }
+    if (game.clocks.human <= 0 && game.clocks.bot > 0) candidate = 'bot';
+    else if (game.clocks.bot <= 0 && game.clocks.human > 0) candidate = 'human';
+    // v259 (item 3): a FLIP is server-confirmed here by construction
+    // (the candidate is from the raw server clocks, and the
+    // unconfirmed windows are blocked above), so no extra flip gate
+    // is needed. A re-arm on the SAME side is not a flip — the
+    // countdown player's own reset still lands promptly.
     if (candidate) armByoyomi(candidate);
   }
   // v157 byoyomi: the countdown ticks in real time (display updated
@@ -6396,29 +6448,61 @@ function parseClockText(txt) { const m = /^([0-9]+):([0-9]{2})$/.exec((txt || ''
 // are not live clocks and bypass this (they only ever step down).
 function setClockText(el, ms) {
   if (!el) return;
-  // v211: a displayed second never increases WHILE THAT CLOCK IS
-  // RUNNING (its side's turn, game active) — a slow server response
-  // re-baselines the display up by the latency, so the running clock
-  // holds the old second instead of counting up. A clock that is NOT
-  // running (the other side's, or a fresh state render) may be set to
-  // any value: a stored clock legitimately renders higher than the
-  // stale display (T1: a bot clock stored at 1400ms renders 0:01
-  // even after the element showed 0:00 — the tick is the only writer
-  // of the live clocks, so clamping a static clock would freeze it
-  // at the stale value forever).
-  const side = el.id === 'clockHuman' ? 'human' : el.id === 'clockBot' ? 'bot' : null;
-  const running = side && game && game.status === 'active' && game.clocks && game.clocks.turn === side;
-  if (running) {
-    const cur = parseClockText(el.textContent);
-    if (cur !== null && parseClockText(fmtClock(ms)) > cur) return;
+  // v260 (Jeff, Dec 7, 2026): a displayed second NEVER increases,
+  // for EITHER clock, in ANY state — the clock is integral to the
+  // game and an upward jump (2:49 -> 2:54 after the opponent moved)
+  // must be impossible by construction, not patched case-by-case.
+  // The old v211 guard only applied while a clock was RUNNING (its
+  // side's turn): the moment the turn flipped, the guard went away
+  // and a server value higher than the over-drained display was
+  // written straight through — the 2:49 -> 2:54 jump. And
+  // animateClockRunoff snapped UP to the server value whenever the
+  // client had over-drained (fromMs <= toMs). Both holes are closed
+  // here: the single write choke point refuses any second above the
+  // second already on screen, for both sides, running or not.
+  // The display can therefore only ever step DOWN. It may sit up to
+  // ~1s below the server value (the client over-drains by the
+  // turn-flip latency and the server's settle credits up to 2s of
+  // lag) — that is the safe direction (it shows less time, never
+  // more), and the true clock catches down to it within a second,
+  // so the display never freezes. The one legitimate upward step is
+  // a NEW game (clocks reset to 4:00): enterGameScreen resets the
+  // elements directly, and a game change (new id) allows the first
+  // write through so the new game's clocks are never stuck at the
+  // old game's low value. The countdown pins ('4:00') and the
+  // replay clocks write textContent directly and bypass this.
+  if (game && game.id !== clockTextGameId) {
+    // A new game: reset BOTH elements to this game's clocks first,
+    // or the second element written would still show the old game's
+    // low value and the monotonic check below would block its
+    // legitimate 4:00. enterGameScreen does the same reset; this is
+    // the backstop for any path that swaps the game object.
+    clockTextGameId = game.id;
+    if (game.clocks) {
+      const ch = $('clockHuman'), cb = $('clockBot');
+      if (ch) ch.textContent = fmtClock(game.clocks.human);
+      if (cb) cb.textContent = fmtClock(game.clocks.bot);
+    }
   }
+  const cur = parseClockText(el.textContent);
+  if (cur !== null && parseClockText(fmtClock(ms)) > cur) return;
   el.textContent = fmtClock(ms);
 }
+// v260: the game id the clock elements currently belong to. A new
+// game resets the monotonic floor (see setClockText).
+let clockTextGameId = null;
 let runoffIv = null, humanRunoffIv = null;
 function animateClockRunoff(fromMs, toMs, onDone) {
   if (runoffIv) { clearInterval(runoffIv); runoffIv = null; }
   if (fromMs !== null && toMs !== null) fromMs = Math.min(fromMs, toMs + 20000);
-  if (fromMs === null || toMs === null || fromMs <= toMs) { if (toMs !== null) setClockText($('clockBot'), toMs); if (onDone) onDone(); return; }
+  // v260: fromMs <= toMs means the client over-drained below the
+  // server's frozen post-move value — the display is ALREADY below
+  // the target, so there is nothing to animate down. The old code
+  // wrote toMs here, snapping the display UP by the over-drain
+  // (Jeff's 2:49 -> 2:54). Write nothing: the display stays at the
+  // low value and the tick resumes from the new server state,
+  // monotonically (setClockText refuses any rise).
+  if (fromMs === null || toMs === null || fromMs <= toMs) { if (onDone) onDone(); return; }
   const steps = Math.max(1, Math.round((fromMs - toMs) / 1000));
   // 50ms per displayed second = ~750ms for the 15s runoff to the 20s mark.
   runoffUntil = Date.now() + steps * 50 + 100;
@@ -6432,7 +6516,10 @@ function animateClockRunoff(fromMs, toMs, onDone) {
 }
 function animateHumanRunoff(fromMs, toMs) {
   if (humanRunoffIv) { clearInterval(humanRunoffIv); humanRunoffIv = null; }
-  if (fromMs === null || toMs === null || fromMs <= toMs) { if (toMs !== null) setClockText($('clockHuman'), toMs); return; }
+  // v260: same as animateClockRunoff — fromMs <= toMs means the
+  // display is already below the server value; writing toMs would
+  // snap it UP. Write nothing and let the tick resume monotonically.
+  if (fromMs === null || toMs === null || fromMs <= toMs) { return; }
   const steps = Math.max(1, Math.round((fromMs - toMs) / 1000));
   humanRunoffUntil = Date.now() + steps * 20 + 100;
   setClockText($('clockHuman'), fromMs);

@@ -2684,7 +2684,7 @@ const server = http.createServer(async (req, res) => {
           const fu = await getUserByUsername(String(url.searchParams.get('friend') || '').trim().toLowerCase());
           if (fu) {
             html = fs.readFileSync(safe, 'utf8')
-              .replace('<meta property="og:title" content="Duello">', '<meta property="og:title" content="Add friend - @' + fu.username + '">')
+              .replace('<meta property="og:title" content="Duello Crossword Game">', '<meta property="og:title" content="Add friend - @' + fu.username + '">')
               // v251: og:image must be absolute — iOS's link-preview
               // fetcher fails on relative og:image and falls back to
               // the Safari icon. Share card is 1200x630 (v187).
@@ -2693,14 +2693,14 @@ const server = http.createServer(async (req, res) => {
               .replace('<meta property="og:image:height" content="1024">', '<meta property="og:image:height" content="630">');
           }
         } else if (url.searchParams.has('challenge')) {
-          html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello">', '<meta property="og:title" content="Play Duello">');
+          html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello Crossword Game">', '<meta property="og:title" content="Play Duello">');
         } else if (url.searchParams.has('invite')) {
           // v190: an invite link previews as "Sign Up" (the card
           // title Jeff chose) with the app icon — the message text
           // above the card still says "Join Duello!".
-          html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello">', '<meta property="og:title" content="Sign Up">');
+          html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello Crossword Game">', '<meta property="og:title" content="Sign Up">');
         } else if (url.searchParams.has('puzzle')) {
-          html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello">', '<meta property="og:title" content="Daily Puzzle">');
+          html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello Crossword Game">', '<meta property="og:title" content="Daily Puzzle">');
         }
         if (html) { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(html); }
       }

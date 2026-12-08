@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 265;
+const APP_VERSION = 266;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2923,10 +2923,13 @@ function renderPersonAddBtn() {
   // visibility) so the card shrinks with no empty space where the
   // button was.
   if (isModalFriend() && isLiveGameWith(modalPerson)) { btn.style.display = 'none'; return; }
-  // v217 item 12: personas are stats-only — no Add Friend, no Play.
-  // (Personas never accept a request, so the old Add Friend toggle
-  // was a dead end; bots never reach this modal at all.)
-  if (modalPerson.isPersona) { btn.style.display = 'none'; return; }
+  // v266 (Jeff, Dec 8, 2026): personas DO get the Add Friend button —
+  // the v217 "stats-only" hide left their card with no button at all
+  // (Howard Grant's card, Dec 8). A persona never accepts, so the
+  // request stays local-only (getFriendRequests) and the button
+  // stays Sent forever instead of flipping to Play — see
+  // isModalFriend and the Friends-list comment in renderFriendsUI.
+  // Bots never reach this modal at all.
   if (modalPerson.isYou) { btn.style.display = 'none'; return; }
   btn.style.display = '';
   // A friend's profile shows Play, not Add Friend / Friends:
@@ -2940,7 +2943,11 @@ function renderPersonAddBtn() {
     btn.innerHTML = '<span>Play</span>';
     btn.setAttribute('aria-label', `Play ${modalPerson.name}`);
   } else {
-    const requested = isRealRequested(modalPerson.username);
+    // v266: a persona's request lives only in localStorage
+    // (getFriendRequests) — the server rejects persona requests, so
+    // isRealRequested (server outgoing) can never see one. Reading
+    // the server list here meant a persona tap never stuck on Sent.
+    const requested = modalPerson.isPersona ? getFriendRequests().includes(modalPerson.username) : isRealRequested(modalPerson.username);
     btn.classList.toggle('sent', requested);
     btn.innerHTML = requested ? friendSentHTML() : `${friendAddSVG()}<span>Add Friend</span>`;
     btn.setAttribute('aria-label', requested ? `Cancel friend request to ${modalPerson.name}` : `Add ${modalPerson.name} as a friend`);

@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 261;
+const APP_VERSION = 262;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -10440,12 +10440,28 @@ function drawEloChart() {
   ctx.clearRect(0, 0, w, h);
   let hist = (profileData.stats && profileData.stats.eloHistory) || [];
   const now = Date.now();
-  if (chartRange === '1m') hist = hist.filter(h => now - new Date(h.created_at).getTime() < 30 * 24 * 3600 * 1000);
+  // v262 (Jeff, Dec 8, 2026): the 1-month view always started at 1000,
+  // which drew a false steep climb at the start of the line for any
+  // established account — Jeff's 1m line jumped from 1000 to ~1300
+  // even though his Elo never went near 1000 in the window. The 1-year
+  // and All-time views don't show this: they include the account's
+  // first games, which start near 1000, so the 1000 start is correct
+  // there and those paths are left untouched. Anchor the 1-month line
+  // at the Elo at the start of the window: the last recorded Elo
+  // before the window. For an account newer than the window there is
+  // no pre-window Elo, so 1000 is still the correct anchor.
+  let anchor = 1000;
+  if (chartRange === '1m') {
+    const windowMs = 30 * 24 * 3600 * 1000;
+    const before = hist.filter(h => now - new Date(h.created_at).getTime() >= windowMs);
+    if (before.length) anchor = before[before.length - 1].elo_after;
+    hist = hist.filter(h => now - new Date(h.created_at).getTime() < windowMs);
+  }
   if (chartRange === '1y') hist = hist.filter(h => now - new Date(h.created_at).getTime() < 365 * 24 * 3600 * 1000);
-  const pts = [1000, ...hist.map(h => h.elo_after)];
+  const pts = [anchor, ...hist.map(h => h.elo_after)];
   // A brand-new account has no history yet: draw a flat line at the
   // starting 1000 instead of a "no history" message.
-  if (pts.length < 2) pts.push(1000);
+  if (pts.length < 2) pts.push(anchor);
   const min = Math.min(...pts) - 20, max = Math.max(...pts) + 20;
   ctx.strokeStyle = '#03eaff'; ctx.lineWidth = 2; ctx.beginPath();
   pts.forEach((v, i) => { const x = 10 + i * (w - 20) / (pts.length - 1); const y = h - 10 - ((v - min) / (max - min)) * (h - 20); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });

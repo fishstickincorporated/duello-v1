@@ -1096,7 +1096,7 @@ squares are the premium colours, spread out across the whole screen. */
    padding stays 186px + safe-area (65 tab + 24 gap + 69 button +
    12 gap + 16) so the last row can scroll clear of the mask's top edge. */
 .challenge-text-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(65px + env(safe-area-inset-bottom) + 24px);width:calc(100% - 20px);max-width:358px;height:62.1px;font-size:19.8px;z-index:41;background:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(180deg,rgba(50,227,30,.8) 0%,rgba(40,168,28,.8) 100%);background-size:22px 22px,22px 22px,100% 100%}
-.challenge-text-btn .sym svg{width:2.18em;height:2.18em;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35));transform:translateY(0.136em)}
+.challenge-text-btn .sym svg{width:2.18em;height:2.18em;filter:none;transform:translateY(0.136em);fill:#fff;stroke:none}/* v269: .sym svg (line 902) sets fill:none + a 1.8 white stroke for stroke-based icons; the L1 swords are FILL shapes, so without fill:#fff;stroke:none here the stroke outlines every shape ~1.8 units thick, doubling the ink and merging the hilts into a blob */
 /* v231 item 1+4 (fix): .sym is font-size:34px (line 60), so the svg's
    em above resolved against 34px and the icon rendered 74.1px on
    every screen — bigger than the v230 48px. Inheriting the button's

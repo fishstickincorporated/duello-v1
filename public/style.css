@@ -519,6 +519,14 @@ button,input{font-family:"Comfortaa",sans-serif}
    above the active tab's top and make it look taller than the rest. */
 .tab-btn{background:none;border:0;cursor:pointer;padding:6px 18px;border-radius:12px;height:40px;display:flex;align-items:center;justify-content:center;position:relative}
 .tab-btn.active{background:#262a33;box-shadow:inset 0 0 0 2px #03eaff}
+/* v265 (Jeff, Dec 8, 2026): dock icons are the refined C set — the icon
+   color follows the tab state: cyan when active, grey when inactive.
+   --ic1 is the primary (front) figure, --ic2 the back friend figure. */
+.tab-btn{--ic1:#b3b2b1;--ic2:#6b6f78}
+.tab-btn.active{--ic1:#03eaff;--ic2:#b3b2b1}
+.tab-btn .ic1{fill:var(--ic1)}
+.tab-btn .ic2{fill:var(--ic2)}
+.tab-btn .ic1s{fill:none;stroke:var(--ic1)}
 /* v254 (Jeff, Dec 6, 2026): pending incoming friend requests — a red
 badge with the count (white digits) over the top-right corner of the
 Friends dock icon. It is a child of the tab button (not the active

@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 264;
+const APP_VERSION = 265;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2045,14 +2045,19 @@ function puzzleBoardShare() {
 // server falls back to the app icon for the preview image. The
 // card matches the person modal (dark #262a33 card, 2px #e8ecf1
 // border, cyan Arial numbers) at ~2.8x scale.
+// v265 (Jeff, Dec 8, 2026): same centering fix as silhouetteSVG —
+// the whole bust moves up by r/24 (the SVG's 0.5/24 of its
+// diameter), so the head sits at the same height as the corrected
+// DOM icon. Size, colour and circle unchanged.
 function drawShareCardSilhouette(ctx, cx, cy, r) {
+  const dy = r / 24;
   ctx.save();
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath();
   ctx.fillStyle = '#3a3f4b'; ctx.fill();
   ctx.clip();
   ctx.fillStyle = '#b3b2b1';
-  ctx.beginPath(); ctx.arc(cx, cy - r * 0.25, r * 0.42, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(cx - r * 0.85, cy + r); ctx.quadraticCurveTo(cx - r * 0.85, cy + r * 0.15, cx, cy + r * 0.15); ctx.quadraticCurveTo(cx + r * 0.85, cy + r * 0.15, cx + r * 0.85, cy + r); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx, cy - r * 0.25 - dy, r * 0.42, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(cx - r * 0.85, cy + r - dy); ctx.quadraticCurveTo(cx - r * 0.85, cy + r * 0.15 - dy, cx, cy + r * 0.15 - dy); ctx.quadraticCurveTo(cx + r * 0.85, cy + r * 0.15 - dy, cx + r * 0.85, cy + r - dy); ctx.closePath(); ctx.fill();
   ctx.restore();
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.lineWidth = 5; ctx.strokeStyle = '#03eaff'; ctx.stroke();
 }
@@ -2260,7 +2265,13 @@ function show(id) {
   // thumbnail an empty dark circle even with the photo in hand.
   if (id === 'profileEditScreen') { try { paintSettingsPhoto(); } catch {} }
 }
-function silhouetteSVG(size) { return `<svg viewBox="0 0 24 24" width="${size}" height="${size}"><circle cx="12" cy="8" r="4" fill="#b3b2b1"/><path d="M4 21 C4 16 7 13 12 13 C17 13 20 16 20 21 Z" fill="#b3b2b1"/></svg>`; }
+// v265 (Jeff, Dec 8, 2026): the silhouette sat low in its circle —
+// the glyph spans y=4..21 in the 24-unit viewBox, so the top gap
+// (4) was bigger than the bottom gap (3) and the icon read as
+// sitting low. Shifting the viewBox down 0.5 units moves the glyph
+// up 0.5, equalising both gaps at 3.5. Every pfp-less avatar goes
+// through this one helper, so the fix lands everywhere at once.
+function silhouetteSVG(size) { return `<svg viewBox="0 0.5 24 24" width="${size}" height="${size}"><circle cx="12" cy="8" r="4" fill="#b3b2b1"/><path d="M4 21 C4 16 7 13 12 13 C17 13 20 16 20 21 Z" fill="#b3b2b1"/></svg>`; }
 function pfpHTML(userLike) {
   if (usablePhoto(userLike)) return `<img src="${userLike.photoData}" alt="">`;
   return silhouetteSVG(36);
@@ -2864,10 +2875,10 @@ let globalRowsFromCache = false, serverFriendsFromCache = false;
 // One row shape for every leaderboard-style list (Global, Friends,
 // search results): rank | pfp | name over username | Elo | action.
 // The action depends on the list: Global shows nothing there except
-// the YOU badge on your own row. Search shows the Add Friend button
-// (v264) for non-friends with no pending request, the "sent" state
-// once requested, and nothing for friends / your own row. Friends
-// shows nothing either (challenging happens from the profile
+// the YOU badge on your own row. Search shows no action at all —
+// just pfp | name | Elo (Jeff, Dec 8, 2026: the row Add Friend
+// buttons should not exist; adding happens from the profile card).
+// Friends shows nothing either (challenging happens from the profile
 // window's Play button), except a red × in delete mode.
 function lbRowHTML(r, actionHTML, opts) {
   // Search results show no rank at all (hideRank): the rank span
@@ -2882,47 +2893,13 @@ function youBadgeHTML(r) {
 function playActionHTML(r) {
   return `<button class="lb-play" aria-label="Challenge ${r.name} to a game">${playSVG()}</button>`;
 }
-// v264 (Jeff, Dec 8, 2026): the Add Friend button is back on search
-// rows. Same conditions the row buttons originally had: your own row
-// keeps the YOU badge, existing friends get no button, a pending
-// request shows the "sent" state, everyone else gets the add icon.
-// Real players use the server friends list; personas use the
-// local-only request list (they never accept).
-function searchRowActionHTML(r) {
-  if (r.isYou) return youBadgeHTML(r);
-  if (!r.isPersona && isRealFriend(r.username)) return '<span class="lb-action"></span>';
-  const requested = r.isPersona ? getFriendRequests().includes(r.username) : isRealRequested(r.username);
-  if (requested) return `<span class="lb-action">${friendSentHTML()}</span>`;
-  return `<span class="lb-action"><button class="lb-play lb-add" aria-label="Add ${r.name} as a friend">${friendAddSVG()}</button></span>`;
-}
-function bindSearchRowButton(row, r) {
-  const btn = row.querySelector('.lb-add');
-  if (btn) btn.onclick = (e) => { e.stopPropagation(); toggleSearchFriendRequest(r, row); };
-}
-// Tapping the row's Add button sends the request exactly the way
-// the profile window does, then refreshes just this row's action
-// slot (add icon -> "sent") without re-running the search.
-async function toggleSearchFriendRequest(r, row) {
-  if (r.isPersona) {
-    if (getFriendRequests().includes(r.username)) unrequestFriend(r.username);
-    else markFriendRequested(r.username);
-  } else if (isRealRequested(r.username)) {
-    try { await api('/api/friends/remove', { method: 'POST', body: JSON.stringify({ username: r.username }) }); } catch {}
-    await loadServerFriends(true);
-  } else {
-    try { await api('/api/friends/request', { method: 'POST', body: JSON.stringify({ username: r.username }) }); } catch {}
-    await loadServerFriends(true);
-  }
-  const slot = row.querySelector('.lb-action');
-  if (slot) slot.outerHTML = searchRowActionHTML(r);
-  bindSearchRowButton(row, r);
-}
 // Person profile window: tapping a name (Global, search, stat
 // window) opens their profile — photo, name, username, Elo — with
-// an add-friend button that toggles the same localStorage request
-// as the row buttons. Your own profile has no button. Closing
-// re-renders the lists behind it so a toggled request shows up
-// everywhere at once.
+// the single main button in the Play slot: blue Play for friends,
+// grey Add Friend (flipping to Sent once requested) for
+// non-friends. Your own profile has no button. Closing re-renders
+// the lists behind it so a toggled request shows up everywhere at
+// once.
 let modalPerson = null;
 function isModalFriend() {
   if (!modalPerson) return false;
@@ -3914,11 +3891,6 @@ async function runFriendSearch() {
     users = rows.filter(u => (`${u.firstName || ''} ${u.lastName || ''}`.toLowerCase().includes(q) || u.username.toLowerCase().includes(q)));
   }
   if (mySearch !== friendSearchSeq) return;
-  // v264: the Add Friend button is back on search rows — the friend
-  // state comes from the same server friends list the profile
-  // window uses (cached, so this is cheap when already loaded).
-  await loadServerFriends();
-  if (mySearch !== friendSearchSeq) return;
   // Build the new results off-DOM, then swap them in one go, so
   // the old results stay visible until the new ones are ready.
   const frag = document.createDocumentFragment();
@@ -3939,14 +3911,14 @@ async function runFriendSearch() {
     // rank, so those still fetch on first open.
     if (u.rank != null) r.globalRank = u.rank;
     const row = document.createElement('div'); row.className = 'lb-row no-rank' + (r.isYou ? ' you' : '');
-    row.innerHTML = lbRowHTML(r, searchRowActionHTML(r), { hideRank: true });
+    // Search rows show no action at all (Jeff, Dec 8, 2026): just
+    // pfp | name over username | Elo. Adding a friend happens from
+    // the profile card, not the row.
+    row.innerHTML = lbRowHTML(r, '', { hideRank: true });
     frag.appendChild(row);
-    bindSearchRowButton(row, r);
     // v205: the whole row is tappable — tapping anywhere (Elo, pfp,
-    // the rest of the row) opens their add/play card, the same as
-    // the name did. A tap on the Add button still runs the button,
-    // not the modal.
-    row.onclick = (e) => { if (e && e.target && e.target.closest && e.target.closest('button')) return; openPersonModal(r); };
+    // the rest of the row) opens their profile card.
+    row.onclick = () => openPersonModal(r);
     row.style.cursor = 'pointer';
   });
   el.innerHTML = '';

@@ -1705,6 +1705,23 @@ function applyMove(game, side, move, bestScoreBefore, byoyomiRemaining) {
   game.consecutivePasses = 0;
   game.consecutiveNoMoves = 0;
 }
+// v261 (Issue 2): the ACTUAL byoyomi remaining for a server-generated
+// (bot/persona) move. The review was showing 12 (the post-move reset
+// value) for these moves because runBotTurn passed no byoyomiRemaining
+// and the entry fell back to the clocks-derived 12 — but the move was
+// played mid-countdown (Jeff: Shawn's TO +2 showed 12, was really ~7).
+// The countdown started when this turn (and the bot's think) started:
+// botThinkUntil - botThinkMs is a stable anchor (settleClock mutates
+// turnStartedAt, but never touches botThinkUntil/botThinkMs). The move
+// is applied now, so the remaining is 12 minus the think elapsed.
+// Only when the bot is the countdown player (human clock at 0);
+// otherwise null (no countdown, no field).
+function botByoyomiRemaining(game) {
+  if (!game || game.clocks.human > 0) return null;
+  if (!game.botThinkUntil || !game.botThinkMs) return null;
+  const elapsed = (Date.now() - (game.botThinkUntil - game.botThinkMs)) / 1000;
+  return Math.max(1, Math.min(12, Math.ceil(12 - elapsed)));
+}
 function runBotTurn(game) {
   // Called after settleClock, when turn === 'bot' and status is active.
   // Returns true if the bot moved, false if it passed / was skipped.
@@ -1713,7 +1730,7 @@ function runBotTurn(game) {
   if (game.pendingBotMove) {
     const { move, bestScore } = game.pendingBotMove;
     game.pendingBotMove = null;
-    applyMove(game, 'bot', move, bestScore);
+    applyMove(game, 'bot', move, bestScore, botByoyomiRemaining(game));
     markPersonaMovePlayed(game);
     game.turn = 'human'; game.turnStartedAt = Date.now();
     return true;
@@ -1756,7 +1773,7 @@ function runBotTurn(game) {
   // countdown player — it plays an easy move, not its Elo pick (the
   // precomputed path in scheduleBotMove branches the same way).
   const move = game.botType === 'fishstick' ? moves[0] : game.botType === 'persona' ? (game.clocks.human <= 0 ? pickPersonaEasyMove(moves) : pickPersonaMove(moves, game.botElo, game.board)) : pickCompetitiveMove(moves, game.botElo, game.board); // v224: board feeds the branching tie-break (Fishstick still takes moves[0])
-  applyMove(game, 'bot', move, bestScore);
+  applyMove(game, 'bot', move, bestScore, botByoyomiRemaining(game));
   markPersonaMovePlayed(game);
   game.turn = 'human'; game.turnStartedAt = Date.now();
   return true;

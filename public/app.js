@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 260;
+const APP_VERSION = 261;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -6094,7 +6094,76 @@ async function handleTimeoutFetch() {
 // v260: the bot think's client-side start anchor (see tickClocks).
 // Stored once per think so it never moves and never mixes the server
 // clock with the phone clock.
-let botThinkKey = null, botThinkStartClient = null;
+let botThinkKey = null;
+// v261 (Issue 1 — Jeff, Dec 7, 2026): the bot clock as the client
+// should display it. The display drains in real time from the
+// LATEST server value: every new server state re-baselines
+// (botBaseMs, botBaseAt) to the state's clock and the receipt time,
+// so the elapsed is always measured from the latest base — never
+// double-counted. The v260 code measured the elapsed from a fixed
+// think start while the base was re-baselined by each new state;
+// when the server revised the persona think mid-think (5s -> 15s)
+// the new base already included the first 5s of drain, and
+// subtracting the full think-start elapsed again over-drained by
+// 5s — the display sat 5s below the server value and froze there
+// on the human turn (the bot clock is frozen then, so it could
+// never "catch down"). The drain is capped at the think duration:
+// the display never goes below (clock at think start -
+// botThinkMs), the true clock at the think end, so the post-move
+// server value is never above the display and the display never
+// freezes. The think-start clock is captured once per think and
+// survives a revision (the new state's clock already includes the
+// drain so far); the cap uses the CURRENT botThinkMs (the revised
+// duration). Shared by tickClocks (the live display) and
+// pollBotTurn (the runoff start), so both use the same value.
+let botBaseMs = null, botBaseAt = 0, botBaseGameId = null;
+let botThinkStartClock = null;
+function botClockNowMs() {
+  if (!game) return 0;
+  if (game.clocks.turn !== 'bot') return game.clocks.bot;
+  // A new game resets the baseline (a stale base from the old game
+  // must never leak into the new one).
+  if (game.id !== botBaseGameId) {
+    botBaseGameId = game.id;
+    botBaseMs = null;
+    botThinkKey = null;
+    botThinkStartClock = null;
+  }
+  // A new think captures the clock at the think start (for the cap)
+  // and starts a fresh drain from the current server clock. A
+  // revision (a think was already armed and the thinkKey changed)
+  // keeps the ORIGINAL think-start clock — the new state's clock
+  // already includes the drain so far, so re-capturing it would
+  // move the cap and re-introduce the over-drain.
+  let newThink = false;
+  if (game.botThinkUntil && game.botThinkMs) {
+    const thinkKey = game.botThinkUntil + ':' + game.botThinkMs;
+    if (thinkKey !== botThinkKey) {
+      if (botThinkKey === null) { newThink = true; botThinkStartClock = game.clocks.bot; }
+      botThinkKey = thinkKey;
+    }
+  } else {
+    botThinkKey = null;
+    botThinkStartClock = null;
+  }
+  // A new think, or a new server state mid-think (a different bot
+  // clock), re-baselines the drain: the base is the state's clock,
+  // the elapsed starts at receipt. The same value across states (a
+  // frozen clock) needs no re-baseline — the drain is already zero
+  // there. Without the newThink arm, a turn flip to bot with an
+  // unchanged clock value would keep draining from the previous
+  // think's old receipt time.
+  if (newThink || botBaseMs === null || game.clocks.bot !== botBaseMs) {
+    botBaseMs = game.clocks.bot;
+    botBaseAt = Date.now();
+  }
+  let b = Math.max(0, botBaseMs - (Date.now() - botBaseAt));
+  // Cap: never below the true clock at the think end.
+  if (botThinkStartClock !== null && game.botThinkMs) {
+    b = Math.max(b, Math.max(0, botThinkStartClock - game.botThinkMs));
+  }
+  return b;
+}
 function tickClocks() {
   // v212 (item 9): unstick a stranded drag (see registerDragCleanup).
   // A render frozen by a lost pointerup must not outlive a few
@@ -6172,44 +6241,16 @@ function tickClocks() {
   if (game.status === 'active') {
     if (game.clocks.turn === 'human') h = Math.max(0, h - elapsed);
     else {
-      // v248 (Jeff, Dec 4, 2026): Fishstick's clock froze during the
-      // 5s think, then the runoff animated a full 20s. Root cause: the
-      // display is driven off gameFetchAt, and gameFetchAt can be
-      // re-baselined mid-think (hidden-tab branch, clock-0 branch) —
-      // the tick then computes a HIGHER value than the display, and
-      // setClockText's no-count-up guard blocks it, freezing the
-      // display until the clock drains back below the shown second;
-      // the settle sees only the post-reset elapsed, so the stored
-      // clock barely drops and the runoff is a full 20s. Drive the
-      // bot clock during a think from the think start instead
-      // (botThinkUntil - botThinkMs), which never moves, so the
-      // countdown is monotonic and the guard never blocks it. Falls
-      // back to gameFetchAt when no think is armed (online games).
-      // v260 (Jeff, Dec 7, 2026): botThinkUntil is an absolute SERVER
-      // timestamp, and the old code subtracted it from Date.now()
-      // (the PHONE clock) — phone/server skew over-drained the bot
-      // clock by the skew, so the display ran ahead of the server
-      // and snapped back UP when the move landed (2:49 -> 2:54).
-      // The server also sends botThinkRemainingMs (relative,
-      // skew-free). The think start is anchored ONCE, in client
-      // time, from the relative values — (botThinkMs minus the
-      // remaining) ago — and stored, so it never moves and never
-      // mixes the two clocks. Falls back to the absolute timestamp
-      // only when no relative value was sent.
-      let thinkStart = null;
-      if (game.botThinkUntil && game.botThinkMs) {
-        const thinkKey = game.botThinkUntil + ':' + game.botThinkMs;
-        if (thinkKey !== botThinkKey) {
-          botThinkKey = thinkKey;
-          const rel = (typeof game.botThinkRemainingMs === 'number')
-            ? Math.max(0, game.botThinkMs - game.botThinkRemainingMs)
-            : null;
-          botThinkStartClient = (rel !== null) ? Date.now() - rel : game.botThinkUntil - game.botThinkMs;
-        }
-        thinkStart = botThinkStartClient;
-      } else { botThinkKey = null; botThinkStartClient = null; }
-      const botElapsed = thinkStart != null ? Math.max(0, Date.now() - thinkStart) : elapsed;
-      b = Math.max(0, b - botElapsed);
+      // v248/v260: the bot clock during a think is driven from the
+      // think start (botThinkUntil - botThinkMs), which never moves,
+      // anchored once in client time from the relative
+      // botThinkRemainingMs (no phone/server skew). v261: the
+      // elapsed is CAPPED at the think duration — see
+      // botClockNowMs. An uncapped elapsed over-drained past the
+      // move time whenever the landing poll was late, and the
+      // display then froze below the server's stepped value for
+      // the whole human turn (the bot clock is frozen then).
+      b = botClockNowMs();
     }
   }
   // In a replay the clocks belong to renderReplay (v126): the 100ms
@@ -6464,8 +6505,15 @@ function setClockText(el, ms) {
   // ~1s below the server value (the client over-drains by the
   // turn-flip latency and the server's settle credits up to 2s of
   // lag) — that is the safe direction (it shows less time, never
-  // more), and the true clock catches down to it within a second,
-  // so the display never freezes. The one legitimate upward step is
+  // more). v261 (Issue 1): that "up to ~1s below" is only harmless
+  // for a RUNNING clock, which drains down to the display within a
+  // second. For a FROZEN clock (the bot's, on the human's turn) a
+  // below-server display could never catch down — it froze for the
+  // whole human turn. The v261 fix is in botClockNowMs: the bot
+  // elapsed is capped at the think duration, so the display never
+  // goes below the true clock at move time and the stepped server
+  // value is never above it. This choke point is the backstop, not
+  // the mechanism, for that case. The one legitimate upward step is
   // a NEW game (clocks reset to 4:00): enterGameScreen resets the
   // elements directly, and a game change (new id) allows the first
   // write through so the new game's clocks are never stuck at the
@@ -6509,9 +6557,13 @@ function animateClockRunoff(fromMs, toMs, onDone) {
   let i = 0;
   runoffIv = setInterval(() => {
     i++;
+    // v261: if this interval was throttled (iOS), finish by the
+    // deadline instead of leaving the display frozen on a stale
+    // intermediate value — the tick is gated on runoffUntil, so a
+    // slow animation would freeze the bot clock past its deadline.
+    if (Date.now() >= runoffUntil || i >= steps) { clearInterval(runoffIv); runoffIv = null; setClockText($('clockBot'), toMs); runoffUntil = 0; if (onDone) onDone(); return; }
     const v = fromMs - Math.round((fromMs - toMs) * i / steps);
     setClockText($('clockBot'), Math.max(toMs, v));
-    if (i >= steps) { clearInterval(runoffIv); runoffIv = null; setClockText($('clockBot'), toMs); runoffUntil = 0; if (onDone) onDone(); }
   }, 50);
 }
 function animateHumanRunoff(fromMs, toMs) {
@@ -6526,9 +6578,11 @@ function animateHumanRunoff(fromMs, toMs) {
   let i = 0;
   humanRunoffIv = setInterval(() => {
     i++;
+    // v261: same deadline finish as the bot runoff — a throttled
+    // interval must not leave the human clock frozen past its end.
+    if (Date.now() >= humanRunoffUntil || i >= steps) { clearInterval(humanRunoffIv); humanRunoffIv = null; setClockText($('clockHuman'), toMs); humanRunoffUntil = 0; return; }
     const v = fromMs - Math.round((fromMs - toMs) * i / steps);
     setClockText($('clockHuman'), Math.max(toMs, v));
-    if (i >= steps) { clearInterval(humanRunoffIv); humanRunoffIv = null; setClockText($('clockHuman'), toMs); humanRunoffUntil = 0; }
   }, 20);
 }
 let lastBotPollAt = 0;
@@ -6643,7 +6697,12 @@ async function pollBotTurn() {
     // Runoff start from the game state, not from the displayed text:
     // the displayed text is second-truncated, so parsing it back gave
     // a start up to a second off (the jump-up before the runoff).
-    const fromMs = game.clocks.turn === 'bot' ? Math.max(0, game.clocks.bot - (Date.now() - gameFetchAt)) : game.clocks.bot;
+    // v261: use the capped bot clock (botClockNowMs) — the old
+    // gameFetchAt elapsed over-drained when this poll fired late
+    // (after the bot already moved), so the runoff start was below
+    // the server's stepped value and the v260 early-return left the
+    // display stuck low for the whole human turn.
+    const fromMs = game.clocks.turn === 'bot' ? botClockNowMs() : game.clocks.bot;
     const prevBot = game.lastBot ? JSON.stringify(game.lastBot) : '';
     const prevBotScore = game.scores ? game.scores.bot : 0;
     const mySeq = ++gameFetchSeq;

@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 263;
+const APP_VERSION = 264;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2103,7 +2103,37 @@ async function drawShareCardCanvas() {
     ctx.lineTo(card.x, card.y + card.r);
     ctx.arcTo(card.x, card.y, card.x + card.r, card.y, card.r);
     ctx.closePath();
+    // v264 (Jeff, Dec 8, 2026): same treatment as the picked profile
+    // modal rendering — vertical grey gradient (lighter top, darker
+    // bottom) + soft cyan radial glow behind the avatar, plus the
+    // matching outer glow. Layout, text and dimensions unchanged.
+    ctx.save();
+    ctx.shadowColor = 'rgba(3,234,255,0.18)'; ctx.shadowBlur = 60;
     ctx.fillStyle = '#262a33'; ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.clip();
+    const bgGrad = ctx.createLinearGradient(0, card.y, 0, card.y + card.h);
+    bgGrad.addColorStop(0, '#2e3340');
+    bgGrad.addColorStop(0.55, '#262a33');
+    bgGrad.addColorStop(1, '#20242d');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(card.x, card.y, card.w, card.h);
+    // Radial glow, elliptical: 39% of card width / 23% of card height
+    // around the avatar centre (600,195), matching the modal's
+    // 78%x46% ellipse at 50% 20%. Canvas gradients are circular, so
+    // scale the context to stretch it into the ellipse.
+    ctx.save();
+    ctx.translate(600, 195);
+    ctx.scale(351 / 131, 1);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 131);
+    glow.addColorStop(0, 'rgba(3,234,255,0.22)');
+    glow.addColorStop(0.46, 'rgba(3,234,255,0.06)');
+    glow.addColorStop(0.72, 'rgba(3,234,255,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(-131, -131, 262, 262);
+    ctx.restore();
+    ctx.restore();
     ctx.lineWidth = 4; ctx.strokeStyle = '#e8ecf1'; ctx.stroke();
     const photo = usablePhoto(me) ? me.photoData : null;
     if (photo) {
@@ -2833,10 +2863,12 @@ function loadCachedProfileData() {
 let globalRowsFromCache = false, serverFriendsFromCache = false;
 // One row shape for every leaderboard-style list (Global, Friends,
 // search results): rank | pfp | name over username | Elo | action.
-// The action depends on the list: Global and search show nothing
-// there except the YOU badge on your own row — friends are added
-// only from the profile window now. Friends shows a play icon that
-// challenges that friend.
+// The action depends on the list: Global shows nothing there except
+// the YOU badge on your own row. Search shows the Add Friend button
+// (v264) for non-friends with no pending request, the "sent" state
+// once requested, and nothing for friends / your own row. Friends
+// shows nothing either (challenging happens from the profile
+// window's Play button), except a red × in delete mode.
 function lbRowHTML(r, actionHTML, opts) {
   // Search results show no rank at all (hideRank): the rank span
   // is left out and the row uses the no-rank grid, so nothing
@@ -2849,6 +2881,41 @@ function youBadgeHTML(r) {
 }
 function playActionHTML(r) {
   return `<button class="lb-play" aria-label="Challenge ${r.name} to a game">${playSVG()}</button>`;
+}
+// v264 (Jeff, Dec 8, 2026): the Add Friend button is back on search
+// rows. Same conditions the row buttons originally had: your own row
+// keeps the YOU badge, existing friends get no button, a pending
+// request shows the "sent" state, everyone else gets the add icon.
+// Real players use the server friends list; personas use the
+// local-only request list (they never accept).
+function searchRowActionHTML(r) {
+  if (r.isYou) return youBadgeHTML(r);
+  if (!r.isPersona && isRealFriend(r.username)) return '<span class="lb-action"></span>';
+  const requested = r.isPersona ? getFriendRequests().includes(r.username) : isRealRequested(r.username);
+  if (requested) return `<span class="lb-action">${friendSentHTML()}</span>`;
+  return `<span class="lb-action"><button class="lb-play lb-add" aria-label="Add ${r.name} as a friend">${friendAddSVG()}</button></span>`;
+}
+function bindSearchRowButton(row, r) {
+  const btn = row.querySelector('.lb-add');
+  if (btn) btn.onclick = (e) => { e.stopPropagation(); toggleSearchFriendRequest(r, row); };
+}
+// Tapping the row's Add button sends the request exactly the way
+// the profile window does, then refreshes just this row's action
+// slot (add icon -> "sent") without re-running the search.
+async function toggleSearchFriendRequest(r, row) {
+  if (r.isPersona) {
+    if (getFriendRequests().includes(r.username)) unrequestFriend(r.username);
+    else markFriendRequested(r.username);
+  } else if (isRealRequested(r.username)) {
+    try { await api('/api/friends/remove', { method: 'POST', body: JSON.stringify({ username: r.username }) }); } catch {}
+    await loadServerFriends(true);
+  } else {
+    try { await api('/api/friends/request', { method: 'POST', body: JSON.stringify({ username: r.username }) }); } catch {}
+    await loadServerFriends(true);
+  }
+  const slot = row.querySelector('.lb-action');
+  if (slot) slot.outerHTML = searchRowActionHTML(r);
+  bindSearchRowButton(row, r);
 }
 // Person profile window: tapping a name (Global, search, stat
 // window) opens their profile — photo, name, username, Elo — with
@@ -2869,6 +2936,10 @@ function renderPersonAddBtn() {
   const btn = $('personAddBtn');
   if (!modalPerson) return;
   btn.disabled = false;
+  // v264 (Jeff, Dec 8, 2026): the Play button on player cards is
+  // solid Duello Blue with black text — the 'play' class carries
+  // it, cleared here so it never lingers onto the next card.
+  btn.classList.remove('play');
   // v217 item 12 refinement (Jeff, Nov 30, 2026) variant (3): already
   // a friend AND in a live game with them — both actions are moot,
   // so the card carries no button at all. display:none (not
@@ -2888,6 +2959,7 @@ function renderPersonAddBtn() {
   // Add Friend.)
   if (isModalFriend()) {
     btn.classList.remove('sent');
+    btn.classList.add('play');
     btn.innerHTML = '<span>Play</span>';
     btn.setAttribute('aria-label', `Play ${modalPerson.name}`);
   } else {
@@ -3842,6 +3914,11 @@ async function runFriendSearch() {
     users = rows.filter(u => (`${u.firstName || ''} ${u.lastName || ''}`.toLowerCase().includes(q) || u.username.toLowerCase().includes(q)));
   }
   if (mySearch !== friendSearchSeq) return;
+  // v264: the Add Friend button is back on search rows — the friend
+  // state comes from the same server friends list the profile
+  // window uses (cached, so this is cheap when already loaded).
+  await loadServerFriends();
+  if (mySearch !== friendSearchSeq) return;
   // Build the new results off-DOM, then swap them in one go, so
   // the old results stay visible until the new ones are ready.
   const frag = document.createDocumentFragment();
@@ -3855,8 +3932,6 @@ async function runFriendSearch() {
   users.slice(0, 5).forEach(u => {
     // Search rows are leaderboard rows, not a compact variant:
     // pfp | name over username | Elo — no rank column at all.
-    // No friend button here either — adding happens only from
-    // the profile window.
     const r = toLbRow(u);
     // The search fallback (top-25 rows) carries the leaderboard
     // rank, which is the true Global one — tag it so the profile
@@ -3864,13 +3939,14 @@ async function runFriendSearch() {
     // rank, so those still fetch on first open.
     if (u.rank != null) r.globalRank = u.rank;
     const row = document.createElement('div'); row.className = 'lb-row no-rank' + (r.isYou ? ' you' : '');
-    row.innerHTML = lbRowHTML(r, youBadgeHTML(r), { hideRank: true });
+    row.innerHTML = lbRowHTML(r, searchRowActionHTML(r), { hideRank: true });
     frag.appendChild(row);
+    bindSearchRowButton(row, r);
     // v205: the whole row is tappable — tapping anywhere (Elo, pfp,
     // the rest of the row) opens their add/play card, the same as
-    // the name did. (No buttons live on search rows, so no guard
-    // is needed here — the leaderboard rows above have one.)
-    row.onclick = () => openPersonModal(r);
+    // the name did. A tap on the Add button still runs the button,
+    // not the modal.
+    row.onclick = (e) => { if (e && e.target && e.target.closest && e.target.closest('button')) return; openPersonModal(r); };
     row.style.cursor = 'pointer';
   });
   el.innerHTML = '';

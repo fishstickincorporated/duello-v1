@@ -463,6 +463,13 @@ button,input{font-family:"Comfortaa",sans-serif}
 .challenge-actions .mini-btn{padding:10px 18px;font-size:15px}
 .challenge-actions .mini-btn.grey{border:1px solid #03eaff;background:transparent;color:#fff}
 .person-card{position:relative;background:#262a33;border:2px solid #e8ecf1;border-radius:16px;padding:24px 20px 20px;width:100%;max-width:320px;text-align:center}
+/* v264 (Jeff, Dec 8, 2026): the picked profile rendering — soft cyan
+   radial glow behind the avatar + lighter top fading darker toward
+   the bottom. Scoped to the person + challenge windows only; the
+   other .person-card uses (crop, sign-out, delete, 10-letter) keep
+   the flat #262a33. Box-shadow blur 24px = the rendering's 70px at
+   the screenshot's 3x scale. */
+#personModal .person-card,#challengeModal .person-card{background:radial-gradient(ellipse 78% 46% at 50% 20%,rgba(3,234,255,.22) 0%,rgba(3,234,255,.06) 46%,rgba(3,234,255,0) 72%),linear-gradient(180deg,#2e3340 0%,#262a33 55%,#20242d 100%);box-shadow:0 0 24px rgba(3,234,255,.18)}
 .person-close{position:absolute;top:6px;right:10px;background:none;border:0;color:#e8ecf1;font-size:24px;line-height:1;cursor:pointer;padding:4px}
 .person-pfp{display:inline-flex;width:64px;height:64px;border-radius:50%;overflow:hidden;background:#3a3f4b;align-items:center;justify-content:center}
 .person-pfp img{width:64px;height:64px;border-radius:50%;object-fit:cover}
@@ -486,6 +493,10 @@ button,input{font-family:"Comfortaa",sans-serif}
 .person-rank{color:#b3b2b1;font-size:14px;margin:0 0 12px}
 .person-rank span{font-family:Arial,Helvetica,sans-serif;font-weight:800;color:#03eaff}
 .person-add{background:#3a3f4b;color:#e8ecf1;border:2px solid #03eaff;border-radius:12px;padding:10px 16px;font-family:Comfortaa,sans-serif;font-size:14px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;width:180px;height:56px}
+/* v264 (Jeff, Dec 8, 2026): the Play button on player cards is solid
+   Duello Blue with black text. Add Friend / Sent keep the grey
+   fill + cyan border above. */
+.person-add.play{background:#03eaff;border-color:#03eaff;color:#000}
 .sent-text{line-height:1}
 .person-add.sent{border-color:#b3b2b1;color:#b3b2b1}
 .person-add:disabled{opacity:.6;cursor:default;border-color:#b3b2b1;color:#b3b2b1}

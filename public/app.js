@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 262;
+const APP_VERSION = 263;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -6092,9 +6092,12 @@ async function handleTimeoutFetch() {
   } catch {} finally { timeoutFetching = false; }
 }
 // v260: the bot think's client-side start anchor (see tickClocks).
-// Stored once per think so it never moves and never mixes the server
-// clock with the phone clock.
-let botThinkKey = null;
+// v263 (Jeff, Dec 8, 2026): the think-START timestamp of the
+// tracked think (botThinkUntil - botThinkMs). Keying the think on
+// its start — not on (until, ms) — is what separates a genuinely
+// new think from a mid-think revision: a revision keeps the same
+// start, a new think starts later. See botClockNowMs.
+let botThinkStartKey = null;
 // v261 (Issue 1 — Jeff, Dec 7, 2026): the bot clock as the client
 // should display it. The display drains in real time from the
 // LATEST server value: every new server state re-baselines
@@ -6126,24 +6129,42 @@ function botClockNowMs() {
   if (game.id !== botBaseGameId) {
     botBaseGameId = game.id;
     botBaseMs = null;
-    botThinkKey = null;
+    botThinkStartKey = null;
     botThinkStartClock = null;
   }
   // A new think captures the clock at the think start (for the cap)
-  // and starts a fresh drain from the current server clock. A
-  // revision (a think was already armed and the thinkKey changed)
-  // keeps the ORIGINAL think-start clock — the new state's clock
-  // already includes the drain so far, so re-capturing it would
-  // move the cap and re-introduce the over-drain.
+  // and starts a fresh drain from the current clock. A revision (a
+  // think was already armed and the duration changed) keeps the
+  // ORIGINAL think-start clock — the new state's clock already
+  // includes the drain so far, so re-capturing it would move the
+  // cap and re-introduce the over-drain (v261).
+  // v263 (Jeff, Dec 8, 2026): the old key (botThinkUntil + ':' +
+  // botThinkMs) changed on EVERY new think, but the capture was
+  // gated on botThinkKey === null — and the key is only reset when
+  // the turn is NOT 'bot', while botClockNowMs is never called on
+  // the human turn. So from think 2 on, botThinkStartClock stayed
+  // STALE (think 1's start clock, higher than the current clock
+  // after the 20s step-down), the cap sat above the true clock,
+  // and the v260 monotonic guard froze the display there for the
+  // whole 5s think (the bot clock "holds steady, then runs off
+  // 20s"). The think is now keyed on its START (botThinkUntil -
+  // botThinkMs): a revision keeps the same start (the server moves
+  // botThinkUntil later by exactly the duration change, so the
+  // start is unchanged within <1ms — same synchronous arm), while
+  // a new think starts later by at least the previous think's
+  // duration (>= 1s, the shortest think, in shot-clock mode). The
+  // 50ms tolerance is 50x the revision shift and 20x smaller than
+  // the minimum new-think gap.
   let newThink = false;
   if (game.botThinkUntil && game.botThinkMs) {
-    const thinkKey = game.botThinkUntil + ':' + game.botThinkMs;
-    if (thinkKey !== botThinkKey) {
-      if (botThinkKey === null) { newThink = true; botThinkStartClock = game.clocks.bot; }
-      botThinkKey = thinkKey;
+    const thinkStart = game.botThinkUntil - game.botThinkMs;
+    if (botThinkStartKey === null || Math.abs(thinkStart - botThinkStartKey) > 50) {
+      newThink = true;
+      botThinkStartClock = game.clocks.bot;
+      botThinkStartKey = thinkStart;
     }
   } else {
-    botThinkKey = null;
+    botThinkStartKey = null;
     botThinkStartClock = null;
   }
   // A new think, or a new server state mid-think (a different bot

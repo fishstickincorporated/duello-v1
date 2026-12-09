@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 272;
+const APP_VERSION = 273;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -4944,11 +4944,15 @@ function renderReviewRack(rack) {
 }
 // v215: the move line, in the live game's .lastplay slot (11px,
 // left for a human move, right for a bot move) — the words formed
-// plus the score, exactly as during a game. Optimal appends
-// "• Optimal Move!" and the whole line is Duello blue —
-// v217 item 6 (Jeff, Nov 30, 2026): optimal ALWAYS wins, even when
-// the move was also a bingo (all 6 tiles). A bingo colours the line
-// gold only when it was NOT optimal.
+// plus the score, exactly as during a game.
+// v273 (Jeff, Dec 9, 2026): live and review render identically —
+// grey words, blue +score, gold tags after the score in order
+// bingo, duello, optimal. The line NEVER recolors (the old v217
+// whole-line blue for optimal / gold for bingo is gone); a bingo
+// that was also optimal shows all three tags, not just the optimal
+// one. DUELLO is derived from the stored words (w.word ===
+// 'DUELLO', same as the scoring logic) so it works for already-
+// played games too, whose moveLog entries carry no isDuello field.
 function renderReviewMoveLine(n) {
   const moveEl = $('lastPlay');
   const log = (game && game.moveLog) || [];
@@ -4959,8 +4963,6 @@ function renderReviewMoveLine(n) {
   // board does not jump when stepping to move 1.
   if (n === 0) {
     moveEl.textContent = '';
-    moveEl.classList.remove('optimal');
-    moveEl.classList.remove('bingo');
     moveEl.classList.remove('auto-pass');
     moveEl.classList.remove('from-bot');
     moveEl.classList.add('from-human');
@@ -4969,8 +4971,6 @@ function renderReviewMoveLine(n) {
   const m = log[n - 1];
   if (!m) {
     moveEl.textContent = 'Final board';
-    moveEl.classList.remove('optimal');
-    moveEl.classList.remove('bingo');
     moveEl.classList.remove('auto-pass');
     moveEl.classList.remove('from-bot');
     moveEl.classList.add('from-human');
@@ -5002,8 +5002,6 @@ function renderReviewMoveLine(n) {
     const manual = !!m.passed && !m.noMoves;
     moveEl.textContent = manual ? 'passed -30s' : 'no possible moves, -30s';
     moveEl.innerHTML = manual ? 'passed <span class="pts">-30s</span>' : 'no possible moves, <span class="pts">-30s</span>';
-    moveEl.classList.remove('optimal');
-    moveEl.classList.remove('bingo');
     moveEl.classList.add('auto-pass');
     moveEl.classList.toggle('from-human', m.side === 'human');
     moveEl.classList.toggle('from-bot', m.side !== 'human');
@@ -5014,20 +5012,19 @@ function renderReviewMoveLine(n) {
   const wordStr = words.length ? words.join(', ') : (m.mainWord || '');
   const opt = replayMoveIsOptimal(n);
   const bingo = (m.placements || []).length === 6;
+  const isDuello = (m.words || []).some((w) => w.word === 'DUELLO');
   // v220 (Jeff, Dec 1, 2026): the +## rides in a .pts span (blue),
   // exactly as in a live game — the words stay grey, the score is
-  // blue. An optimal move is all blue via .optimal; a bingo stays
-  // wholly gold via .bingo (style.css overrides .pts gold there).
+  // blue, and each tag rides in a gold .tag span after the score,
+  // in order bingo, duello, optimal.
   // The textContent assignment first: the test harness's DOM stub
   // keeps textContent/innerHTML as independent strings (it never
   // derives textContent from parsed HTML), so both are set — in a
   // real browser the innerHTML below replaces the text node and the
   // derived textContent is byte-identical to the old textContent form.
-  const lineText = wordStr + ' +' + (m.score || 0) + (opt ? ' • Optimal Move!' : '');
+  const lineText = wordStr + ' +' + (m.score || 0) + (bingo ? ' bingo! +30' : '') + (isDuello ? ' duello! +30' : '') + (opt ? ' optimal move!' : '');
   moveEl.textContent = lineText;
-  moveEl.innerHTML = wordStr + ' <span class="pts">+' + (m.score || 0) + '</span>' + (opt ? ' • Optimal Move!' : '');
-  moveEl.classList.toggle('optimal', opt);
-  moveEl.classList.toggle('bingo', bingo && !opt);
+  moveEl.innerHTML = wordStr + ' <span class="pts">+' + (m.score || 0) + '</span>' + (bingo ? ' <span class="tag">bingo! +30</span>' : '') + (isDuello ? ' <span class="tag">duello! +30</span>' : '') + (opt ? ' <span class="tag">optimal move!</span>' : '');
   moveEl.classList.toggle('from-human', m.side === 'human');
   moveEl.classList.toggle('from-bot', m.side !== 'human');
 }
@@ -5509,6 +5506,10 @@ function renderGame() {
   document.querySelector('.player-panel').classList.toggle('active', game.status === 'active' && game.clocks.turn === 'human');
   document.querySelector('.bot-panel').classList.toggle('active', game.status === 'active' && game.clocks.turn === 'bot');
   $('scoreHuman').textContent = String(game.scores.human); $('scoreBot').textContent = String(game.scores.bot);
+  // v273 (Jeff, Dec 9, 2026): live and review render the last-play
+  // line identically — grey words, blue +score, gold tags after the
+  // score in order bingo, duello, optimal. Pass lines are unchanged
+  // (whole line red via .auto-pass).
   const lastHtml = (l) => {
     if (!l) return '';
     if (l.passed) {
@@ -5519,7 +5520,7 @@ function renderGame() {
       return '<span class="lp-words">passed</span> <span class="pts">-30s</span>';
     }
     const words = (l.words && l.words.length) ? l.words : [l.word];
-    return `<span class="lp-words">${words.join(', ')}</span> <span class="pts">+${l.points}${l.bingo ? ' <span class="bingo">bingo! +30</span>' : ''}${l.isDuello ? ' Duello +30' : ''}</span>`;
+    return `<span class="lp-words">${words.join(', ')}</span> <span class="pts">+${l.points}</span>${l.bingo ? ' <span class="tag">bingo! +30</span>' : ''}${l.isDuello ? ' <span class="tag">duello! +30</span>' : ''}${l.isOptimal ? ' <span class="tag">optimal move!</span>' : ''}`;
   };
   // The last move always shows, even in a one-sided stretch: when a
   // clock is at 0, that side can never have moved last, so the other
@@ -5545,10 +5546,12 @@ function renderGame() {
   else if (game.clocks.human <= 0) shownLast = game.lastBot || game.lastHuman;
   else if (game.clocks.bot <= 0) shownLast = game.lastHuman || game.lastBot;
   else shownLast = game.clocks.turn === 'human' ? (game.lastBot || game.lastHuman) : (game.lastHuman || game.lastBot);
-  // v215: a live game never wears the review move-line classes —
-  // a review that ended on an optimal/bingo step leaves them
-  // behind, and the next live last-play line would stay blue/gold.
-  if (!reviewMode) { $('lastPlay').classList.remove('review-move'); $('lastPlay').classList.remove('optimal'); $('lastPlay').classList.remove('bingo'); }
+  // v215: a live game never wears the review move-line class —
+  // a review that ended on a step leaves it behind, and the next
+  // live last-play line would keep it. (v273: the old .optimal /
+  // .bingo whole-line recolors are gone — the line never recolors
+  // now, so there is nothing to strip here but review-move itself.)
+  if (!reviewMode) { $('lastPlay').classList.remove('review-move'); }
   $('lastPlay').innerHTML = lastHtml(shownLast);
   // v222: the auto-pass line is red, whole line (words and -30s).
   // v245 (Jeff, Dec 4, 2026): ANY pass is red — a manual pass
@@ -7662,9 +7665,13 @@ function applyLocalMove(side, move, bestScore) {
   game.lastPlacedCells = (move.placements || []).map((p) => [p.row, p.col]);
   game.lastWord = move.mainWord; game.lastScore = move.score; game.lastBy = side;
   const allWords = (move.words || []).map((w) => w.word);
-  if (isHuman) game.lastHuman = { word: move.mainWord, points: move.score, bonus: move.bonus, isDuello: move.isDuello, bingo: move.bingo, words: allWords };
-  else game.lastBot = { word: move.mainWord, points: move.score, bonus: move.bonus, isDuello: move.isDuello, bingo: move.bingo, words: allWords };
+  // v273 (Jeff, Dec 9, 2026): the live last-play line shows the
+  // optimal tag too, so isOptimal rides on the last-move object —
+  // same flag the moves list carries (bestScore is in scope here
+  // for both human and bot local moves).
   const isOptimal = bestScore !== null && bestScore !== undefined && move.score === bestScore;
+  if (isHuman) game.lastHuman = { word: move.mainWord, points: move.score, bonus: move.bonus, isDuello: move.isDuello, bingo: move.bingo, isOptimal, words: allWords };
+  else game.lastBot = { word: move.mainWord, points: move.score, bonus: move.bonus, isDuello: move.isDuello, bingo: move.bingo, isOptimal, words: allWords };
   game.moves[side].push({ words: (move.words || []).map((w) => ({ word: w.word, score: w.score })), score: move.score, isOptimal, mainWord: move.mainWord, bingo: !!move.bingo });
   // Chronological replay log (v123): the placements rebuild the
   // board at any step. clocks (v126): the remaining time on each

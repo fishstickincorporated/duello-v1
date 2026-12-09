@@ -1707,8 +1707,15 @@ function applyMove(game, side, move, bestScoreBefore, byoyomiRemaining) {
   game.moveSeq = (game.moveSeq || 0) + 1;
   game.lastMoveSide = side;
   const allWords = (move.words || []).map(w => w.word);
-  if (isHuman) game.lastHuman = { word: move.mainWord, points: move.score, bonus: move.bonus, isDuello: move.isDuello, bingo: move.bingo, words: allWords };
-  else game.lastBot = { word: move.mainWord, points: move.score, bonus: move.bonus, isDuello: move.isDuello, bingo: move.bingo, words: allWords };
+  // v273 (Jeff, Dec 9, 2026): the live last-play line shows the
+  // optimal tag too, so isOptimal rides on the last-move object —
+  // same flag updateStatsForMove computes. For bot moves
+  // bestScoreBefore is the position's best score; for human moves
+  // it is null here (the optimal is computed deferred after the
+  // reply — see runDeferredOptimal, which patches this field too).
+  const isOptimal = bestScoreBefore !== null && bestScoreBefore !== undefined && move.score === bestScoreBefore;
+  if (isHuman) game.lastHuman = { word: move.mainWord, points: move.score, bonus: move.bonus, isDuello: move.isDuello, bingo: move.bingo, isOptimal, words: allWords };
+  else game.lastBot = { word: move.mainWord, points: move.score, bonus: move.bonus, isDuello: move.isDuello, bingo: move.bingo, isOptimal, words: allWords };
   updateStatsForMove(game, side, move, bestScoreBefore);
   game.consecutivePasses = 0;
   game.consecutiveNoMoves = 0;
@@ -4197,7 +4204,7 @@ const server = http.createServer(async (req, res) => {
         const preBoard = game.board.map(row => row.slice());
         preBoard.__premiums = game.premiums; // map/slice drops custom props — without this the scan scores with no premiums at all (BAPS 79 vs FAB 19, Dec 4 2026)
         const preRack = myRack().slice();
-        const deferredGameId = game.id, deferredUserId = game.userId, deferredScore = v.score, deferredSide = mySide;
+        const deferredGameId = game.id, deferredUserId = game.userId, deferredScore = v.score, deferredSide = mySide, deferredWord = v.mainWord;
         const runDeferredOptimal = () => setImmediate(async () => {
           try {
             const bestMoves = findMoves(preBoard, preRack, isFirst, false);
@@ -4206,6 +4213,15 @@ const server = http.createServer(async (req, res) => {
             if (!g2 || !g2.moves || !g2.moves[deferredSide] || !g2.moves[deferredSide].length) return;
             const last = g2.moves[deferredSide][g2.moves[deferredSide].length - 1];
             last.isOptimal = (bestScore !== null && deferredScore === bestScore);
+            // v273 (Jeff, Dec 9, 2026): the live last-play line shows
+            // the optimal tag too — patch the last-move object as
+            // well, but ONLY if it still refers to this same move
+            // (word + score match): a later move by the same side
+            // (out-of-time stretches play move after move) must not
+            // inherit this move's flag. The tag then appears on the
+            // client's next poll after the scan saves.
+            const lastObj = g2[deferredSide === 'human' ? 'lastHuman' : 'lastBot'];
+            if (lastObj && lastObj.word === deferredWord && lastObj.points === deferredScore) lastObj.isOptimal = last.isOptimal;
             await saveGameRow(g2);
           } catch (e) { try { console.error('[deferred-optimal] game', deferredGameId, 'side', deferredSide, e && e.message ? e.message : e); } catch {} }
         });

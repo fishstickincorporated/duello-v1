@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 271;
+const APP_VERSION = 272;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -7165,8 +7165,12 @@ function localScopeStats(records) {
     st.uniqueWords = uniq.size;
     // v271 (Jeff, Dec 9, 2026): unique 2- and 3-letter words, derived
     // from the same uniq set — no second word scan.
+    // v272 (Jeff, Dec 9, 2026): only count words still in the current
+    // dictionary (localWords, the lazily-fetched dictionary Set). If it
+    // hasn't loaded yet, fall back to counting all — the server value,
+    // which is filtered, wins the merge whenever server history exists.
     let two = 0, three = 0;
-    for (const w of uniq) { if (w.length === 2) two++; else if (w.length === 3) three++; }
+    for (const w of uniq) { if (localWords && !localWords.has(w)) continue; if (w.length === 2) two++; else if (w.length === 3) three++; }
     st.uniqueTwoLetter = two; st.uniqueThreeLetter = three;
     st.tenLetterWords = [...tenLetter.values()].sort((a, b) => a.word.localeCompare(b.word));
     st.tenLetterWordCount = tenLetter.size;
@@ -10397,7 +10401,7 @@ function renderStatsList() {
     ['Lifetime bingos', st.bingos],
     ['Optimal word %', fmt1(st.optimalPct) + '%'],
     ['Games played', st.gamesPlayed], ['Lifetime record', st.record || '0W-0L'],
-    ['Unique words played', st.uniqueWords],
+    ['Unique words', st.uniqueWords],
     ['2-letter words', (st.uniqueTwoLetter || 0) + '/109'],
     ['3-letter words', (st.uniqueThreeLetter || 0) + '/1095'],
     ['Average puzzle score', fmt1(st.avgPuzzleScore) + '%'],

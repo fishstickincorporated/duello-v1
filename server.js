@@ -887,8 +887,11 @@ async function profileStatsFor(userId) {
     st.uniqueWords = uniq.size;
     // v271 (Jeff, Dec 9, 2026): unique 2- and 3-letter words, derived
     // from the same uniq set — no second word scan.
+    // v272 (Jeff, Dec 9, 2026): only count words still in the current
+    // dictionary — past accepted words since removed (e.g. EE, JA, OO)
+    // no longer count toward these two rows. uniqueWords is untouched.
     let two = 0, three = 0;
-    for (const w of uniq) { if (w.length === 2) two++; else if (w.length === 3) three++; }
+    for (const w of uniq) { if (!WORDS.has(w)) continue; if (w.length === 2) two++; else if (w.length === 3) three++; }
     st.uniqueTwoLetter = two; st.uniqueThreeLetter = three;
     st.tenLetterWords = [...tenLetter.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([word, prov]) => ({ word, gameId: prov.gameId, moveIndex: prov.moveIndex }));
     st.tenLetterWordCount = tenLetter.size;

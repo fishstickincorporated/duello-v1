@@ -2688,8 +2688,9 @@ const server = http.createServer(async (req, res) => {
     // app is gone. / serves the landing page (landing.html); the
     // web-app files (/app.js, /engine.js, /sw.js, /style.css,
     // /words.txt, /definitions/, /daily-puzzles.json, /rules.html)
-    // are not in this list, so they 404. Kept: /privacy.html
-    // (the App Store listing needs the URL), the universal-links file
+    // are not in this list, so they 404. Kept: /privacy.html and
+    // /support.html and its clean alias /support (the App Store listing
+    // needs the privacy and support URLs), the universal-links file
     // (/.well-known/apple-app-site-association — friend/puzzle/invite/
     // challenge deep links must keep opening the app), /favicon.ico
     // (served from the app icon), and the three
@@ -2697,8 +2698,8 @@ const server = http.createServer(async (req, res) => {
     // (/assets/app-icon.png, /assets/logo.png, /assets/app-store-badge.png).
     // Everything under /api/* is below and unchanged — the iOS app
     // runs off the bundled UI and only talks to the API.
-    if (req.method === 'GET' && (pathname === '/' || pathname === '/privacy.html' || pathname === '/favicon.ico' || pathname === '/.well-known/apple-app-site-association' || pathname === '/assets/app-icon.png' || pathname === '/assets/logo.png' || pathname === '/assets/app-store-badge.png')) {
-      const file = pathname === '/' ? 'landing.html' : pathname === '/favicon.ico' ? 'assets/app-icon.png' : pathname.slice(1);
+    if (req.method === 'GET' && (pathname === '/' || pathname === '/privacy.html' || pathname === '/support.html' || pathname === '/support' || pathname === '/favicon.ico' || pathname === '/.well-known/apple-app-site-association' || pathname === '/assets/app-icon.png' || pathname === '/assets/logo.png' || pathname === '/assets/app-store-badge.png')) {
+      const file = pathname === '/' ? 'landing.html' : pathname === '/favicon.ico' ? 'assets/app-icon.png' : pathname === '/support' ? 'support.html' : pathname.slice(1);
       const safe = path.join(ROOT, 'public', file);
       if (!safe.startsWith(path.join(ROOT, 'public'))) { res.writeHead(403); return res.end(); }
       if (!fs.existsSync(safe)) { res.writeHead(404); return res.end('Not found'); }

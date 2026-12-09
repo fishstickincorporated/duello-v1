@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 273;
+const APP_VERSION = 274;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -5016,15 +5016,17 @@ function renderReviewMoveLine(n) {
   // v220 (Jeff, Dec 1, 2026): the +## rides in a .pts span (blue),
   // exactly as in a live game — the words stay grey, the score is
   // blue, and each tag rides in a gold .tag span after the score,
-  // in order bingo, duello, optimal.
+  // in order bingo, duello, optimal. v274 (Jeff, Dec 9, 2026): each
+  // tag is prefixed with a bullet inside the gold span, so the line
+  // reads "WORD +XX • bingo! +30 • duello! +30 • optimal move!".
   // The textContent assignment first: the test harness's DOM stub
   // keeps textContent/innerHTML as independent strings (it never
   // derives textContent from parsed HTML), so both are set — in a
   // real browser the innerHTML below replaces the text node and the
   // derived textContent is byte-identical to the old textContent form.
-  const lineText = wordStr + ' +' + (m.score || 0) + (bingo ? ' bingo! +30' : '') + (isDuello ? ' duello! +30' : '') + (opt ? ' optimal move!' : '');
+  const lineText = wordStr + ' +' + (m.score || 0) + (bingo ? ' • bingo! +30' : '') + (isDuello ? ' • duello! +30' : '') + (opt ? ' • optimal move!' : '');
   moveEl.textContent = lineText;
-  moveEl.innerHTML = wordStr + ' <span class="pts">+' + (m.score || 0) + '</span>' + (bingo ? ' <span class="tag">bingo! +30</span>' : '') + (isDuello ? ' <span class="tag">duello! +30</span>' : '') + (opt ? ' <span class="tag">optimal move!</span>' : '');
+  moveEl.innerHTML = wordStr + ' <span class="pts">+' + (m.score || 0) + '</span>' + (bingo ? ' • <span class="tag">bingo! +30</span>' : '') + (isDuello ? ' • <span class="tag">duello! +30</span>' : '') + (opt ? ' • <span class="tag">optimal move!</span>' : '');
   moveEl.classList.toggle('from-human', m.side === 'human');
   moveEl.classList.toggle('from-bot', m.side !== 'human');
 }
@@ -5520,7 +5522,7 @@ function renderGame() {
       return '<span class="lp-words">passed</span> <span class="pts">-30s</span>';
     }
     const words = (l.words && l.words.length) ? l.words : [l.word];
-    return `<span class="lp-words">${words.join(', ')}</span> <span class="pts">+${l.points}</span>${l.bingo ? ' <span class="tag">bingo! +30</span>' : ''}${l.isDuello ? ' <span class="tag">duello! +30</span>' : ''}${l.isOptimal ? ' <span class="tag">optimal move!</span>' : ''}`;
+    return `<span class="lp-words">${words.join(', ')}</span> <span class="pts">+${l.points}</span>${l.bingo ? ' • <span class="tag">bingo! +30</span>' : ''}${l.isDuello ? ' • <span class="tag">duello! +30</span>' : ''}${l.isOptimal ? ' • <span class="tag">optimal move!</span>' : ''}`;
   };
   // The last move always shows, even in a one-sided stretch: when a
   // clock is at 0, that side can never have moved last, so the other

@@ -604,7 +604,7 @@
     // A persona never moves in under 3 seconds, even on the final
     // move: the think is at least 3000ms, and the turn is skipped
     // outright if the clock cannot hold it (see advanceBotTurnIfReady).
-    if (game.personaFinalMovePending) return Math.max(3000, game.clocks.bot - (1000 + Math.floor(Math.random() * 7000)));
+    if (game.personaFinalMovePending) return Math.max(3000, game.clocks.bot - ((1 + Math.floor(Math.random() * 8)) * 1000));
     // Short placeholder only: the real think is set from the move
     // itself once scheduleBotMove picks it (see
     // personaThinkMsForMove), so a weak filler is spotted in seconds

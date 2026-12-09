@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 269;
+const APP_VERSION = 270;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2163,7 +2163,7 @@ async function drawShareCardCanvas() {
     ctx.fillText('@' + me.username, 600, 388);
     const elo = (typeof localElo === 'function' ? localElo() : me.elo);
     const rank = await myGlobalRank();
-    drawShareCardStat(ctx, 'elo', String(elo), 600, 462);
+    drawShareCardStat(ctx, 'Elo', String(elo), 600, 462);
     drawShareCardStat(ctx, 'Global Rank', rank == null ? '—' : String(rank), 600, 520);
     return cv;
   } catch { return null; }
@@ -4429,6 +4429,11 @@ $('searchCancelBtn').onclick = () => {
   // joinChallengeGame) — tap it to try the same game again
   // instead of leaving for Friends.
   if (joinRetryGameId) { const gid = joinRetryGameId; joinRetryGameId = null; $('searchCancelBtn').textContent = 'Cancel'; $('searchingText').textContent = 'Opening the game…'; startSearchingDots(); joinChallengeGame(gid); return; }
+  // v270: Cancel during a Play Again rematch withdraws the rematch
+  // and returns to the stat window it came from — it must not
+  // leave for Home/Friends, and the challenge/timer must not
+  // sit stale.
+  if (rematchWaiting) { cancelRematch(); returnToStatWindow(); return; }
   const wasChallenge = searchMode === 'challenge';
   cancelSearch();
   if (wasChallenge) { lbScope = 'friends'; $('lbFriendsTab').classList.add('active'); $('lbGlobalTab').classList.remove('active'); show('friendsScreen'); renderFriendsUI(); }
@@ -4792,9 +4797,27 @@ function replayMainWordLastCell(board, m) {
 // show the human's initial rack (the first human plays entry's
 // rack, which is pre-first-move). The old behaviour returned the
 // MOVER's rack, so bot steps showed Dopp's deck.
+// v270: the human's stored rack, validated (1-6 slots, letters or
+// nulls only, at least one letter) — the deck for a 0-0 forfeit
+// review and the final-step fallback below. A forfeit before the
+// game-start countdown deals no rack, so an empty/null rack stays
+// empty tiles and Optimal stays hidden.
+function validatedHumanRack() {
+  const r = game && game.humanRack;
+  if (Array.isArray(r) && r.length >= 1 && r.length <= 6
+      && r.some((t) => typeof t === 'string' && /^[A-Z]$/.test(t))
+      && r.every((t) => t === null || (typeof t === 'string' && /^[A-Z]$/.test(t)))) return r.slice();
+  return null;
+}
 function replayRackAt(n) {
-  if (!game || n < 1) return null;
+  if (!game) return null;
   const log = game.moveLog || [];
+  // v270 (Jeff, Dec 8, 2026): a 0-0 forfeit has an empty moveLog,
+  // so there is no log entry to read a rack from — but the opening
+  // rack was dealt (game.humanRack) unless the forfeit came before
+  // the game-start countdown. Show the dealt rack as the deck.
+  if (!log.length) return validatedHumanRack();
+  if (n < 1) return null;
   const m = log[n - 1];
   if (!m) return null;
   const plays = game._reviewPlays || null;
@@ -4835,10 +4858,8 @@ function replayRackAt(n) {
       if (p && p.side === 'human' && Array.isArray(p.rack) && p.rack.length === 6) return p.rack.slice();
     }
     // No later real move by the human — the final stored rack.
-    const finalRack = game.humanRack;
-    if (Array.isArray(finalRack) && finalRack.length >= 1 && finalRack.length <= 6
-        && finalRack.some((t) => typeof t === 'string' && /^[A-Z]$/.test(t))
-        && finalRack.every((t) => t === null || (typeof t === 'string' && /^[A-Z]$/.test(t)))) return finalRack.slice();
+    const finalRack = validatedHumanRack();
+    if (finalRack) return finalRack;
     return null;
   }
   if (!Array.isArray(rackLog) || !rackLog.length) return null;
@@ -4888,10 +4909,8 @@ function replayRackAt(n) {
   // carries humanRack via offlineRecord, and the server game view
   // returns it too). Validated: 1-6 slots, letters or nulls only,
   // at least one letter.
-  const finalRack = game.humanRack;
-  if (Array.isArray(finalRack) && finalRack.length >= 1 && finalRack.length <= 6
-      && finalRack.some((t) => typeof t === 'string' && /^[A-Z]$/.test(t))
-      && finalRack.every((t) => t === null || (typeof t === 'string' && /^[A-Z]$/.test(t)))) return finalRack.slice();
+  const finalRack = validatedHumanRack();
+  if (finalRack) return finalRack;
   // Fallback (no final rack on the record): the v227 behaviour —
   // the pre-move rack of the human's most recent move.
   for (let i = idx - 1; i >= 0; i--) {
@@ -5130,6 +5149,13 @@ function reviewApplyGold(mv, n) {
 // for the same step when the server plays arrive after the local
 // log (or a test mutates the rack) — a stale cached move would
 // reveal the wrong optimal and show the wrong bubble score.
+// v270: the Optimal score bubble is a DOM element that outlives the
+// review that set it — reviewSyncOptimalButton only runs from
+// renderReplay, which never runs for a no-moveLog game, so a stale
+// number ("29") could survive into a 0-0 forfeit recap. Every
+// review entry hides it up front, and the no-log disable block
+// hides it on every render, so no stale badge can survive.
+function hideReviewOptimalBubble() { const bub = $('reviewOptimalBubble'); if (bub) bub.classList.add('hidden'); }
 function reviewSyncOptimalButton(n) {
   const btn = $('reviewHintBtn');
   const bub = $('reviewOptimalBubble');
@@ -5391,6 +5417,10 @@ function renderGame() {
     reviewOptCacheGame = null; reviewOptCacheStep = -1; reviewOptCacheMove = null; reviewOptCacheRack = null;
     const reviewHintBtn = $('reviewHintBtn');
     if (reviewHintBtn) reviewHintBtn.textContent = 'Optimal';
+    // v270: the bubble is NOT reset above — it is a DOM element
+    // that outlives the review that set it, so hide it here or a
+    // stale score survives into this review.
+    hideReviewOptimalBubble();
     // A forfeit during the countdown ends the game while the
     // countdown is still up — clear it so it never sits over the
     // review board.
@@ -5801,6 +5831,11 @@ function renderGame() {
     if (rfwd) rfwd.disabled = true;
     const hintBtn = $('reviewHintBtn');
     if (hintBtn) hintBtn.disabled = true;
+    // v270: the button is disabled here but its bubble is NOT —
+    // the bubble is a DOM element that outlives the review that
+    // set it, so hide it on every render or a stale score ("29")
+    // survives into a 0-0 forfeit recap.
+    hideReviewOptimalBubble();
   }
   // v252: turn-flip vibration — one light buzz when the turn flips to
   // the human in the SAME game (lastTurnGameId match), so a new game
@@ -9359,6 +9394,32 @@ function cancelRematch() {
   const b = $('statPlayAgainBtn');
   if (b) { b.disabled = false; b.textContent = 'Play Again'; }
 }
+// v270: hide the stat window WITHOUT cancelling a pending rematch —
+// Play Again waits on the full searching screen while the rematch
+// is in flight, so the window must close but the rematch lives on.
+// closeStatWindow() still cancels (Back / backdrop tap), as before.
+function hideStatWindow() { clearStatDelay(); clearPlayAgainHideTimer(); $('statWindow').classList.add('hidden'); $('gameDim').classList.remove('dimmed'); }
+// v270: the Play Again wait lives on the full searching screen —
+// DUELLO logo, pulsing dots, "Waiting for X to accept…", Cancel —
+// the same screen a Friends challenge shows. The "waiting for…"
+// line under the stat window is no longer used for the wait itself.
+function showRematchWaiting(oppName) {
+  hideStatWindow();
+  $('searchingText').textContent = `Waiting for ${oppName} to accept…`;
+  $('searchCancelBtn').textContent = 'Cancel';
+  startSearchingDots();
+  show('searchingScreen');
+}
+// v270: a rematch that ends without a game (declined, timed out,
+// cancelled, unreachable) lands back on the stat window it came
+// from, with the outcome on its status line — never stranded on
+// the waiting screen. showStatWindow clears the status line, so
+// the message goes on after it.
+function returnToStatWindow(message) {
+  show('gameScreen');
+  if (game && game.status === 'finished' && game.stats) showStatWindow(game.stats);
+  if (message) setRematchStatus(message);
+}
 async function onPlayAgain() {
   if (!game || rematchWaiting || game.status !== 'finished') return;
   const botType = game.botType;
@@ -9370,13 +9431,16 @@ async function onPlayAgain() {
   }
   const oppName = botType === 'persona' ? (game.persona?.firstName || 'Player') : botType === 'human' ? (game.opponent?.firstName || 'Player') : 'Player';
   if (isOffline()) { setRematchStatus(`You're offline — connect to play again.`); return; }
+  // A real human opponent with no username to challenge: stay on
+  // the stat window — there is nothing to wait for.
+  if (botType === 'human' && !(game.opponent && game.opponent.username)) { setRematchStatus(`Couldn't challenge ${oppName} right now.`); return; }
   rematchWaiting = true;
   $('statPlayAgainBtn').disabled = true;
-  setRematchStatus(`Waiting for ${oppName}…`);
+  showRematchWaiting(oppName);
   if (botType === 'persona') {
     // Simulated challenge: the persona answers after 3s, accepting
-    // 2 times out of 3 (Jeff, Dec 3, 2026). A decline leaves the
-    // user on the stat window to try again or go Back.
+    // 2 times out of 3 (Jeff, Dec 3, 2026). A decline lands back on
+    // the stat window to try again or go Back.
     const pid = game.persona && game.persona.id;
     rematchTimer = setTimeout(() => {
       rematchTimer = null;
@@ -9387,8 +9451,7 @@ async function onPlayAgain() {
         startGame('persona', pid);
       } else {
         rematchWaiting = false;
-        $('statPlayAgainBtn').disabled = false;
-        setRematchStatus(`${oppName} declined the rematch.`);
+        returnToStatWindow(`${oppName} declined the rematch.`);
       }
     }, 3000);
     return;
@@ -9397,15 +9460,14 @@ async function onPlayAgain() {
   // and they must accept it. Reuses the challenge backend and the
   // same 60s wait / 1s poll as the Friends-page challenge.
   const username = game.opponent && game.opponent.username;
-  if (!username) { rematchWaiting = false; $('statPlayAgainBtn').disabled = false; setRematchStatus(`Couldn't challenge ${oppName} right now.`); return; }
   let challengeId = null;
   try {
     const d = await api('/api/challenges', { method: 'POST', body: JSON.stringify({ username }) });
     challengeId = d.id;
   } catch (e) {
     if (!rematchWaiting) return;
-    rematchWaiting = false; $('statPlayAgainBtn').disabled = false;
-    setRematchStatus((e && e.message) || `Couldn't reach ${oppName} right now.`);
+    rematchWaiting = false;
+    returnToStatWindow((e && e.message) || `Couldn't reach ${oppName} right now.`);
     return;
   }
   if (!rematchWaiting) { try { await api(`/api/challenges/${challengeId}/cancel`, { method: 'POST' }); } catch {} return; }
@@ -9424,14 +9486,12 @@ async function onPlayAgain() {
       }
       if (ch.status === 'declined') {
         rematchChallengeId = null; rematchWaiting = false;
-        $('statPlayAgainBtn').disabled = false;
-        setRematchStatus(`${oppName} declined the rematch.`);
+        returnToStatWindow(`${oppName} declined the rematch.`);
         return;
       }
       if (ch.status !== 'pending') {
         rematchChallengeId = null; rematchWaiting = false;
-        $('statPlayAgainBtn').disabled = false;
-        setRematchStatus(`That challenge ended.`);
+        returnToStatWindow(`That challenge ended.`);
         return;
       }
     } catch {}
@@ -9448,8 +9508,7 @@ async function onPlayAgain() {
       } catch {}
       rematchChallengeId = null; rematchWaiting = false;
       try { await api(`/api/challenges/${challengeId}/cancel`, { method: 'POST' }); } catch {}
-      $('statPlayAgainBtn').disabled = false;
-      setRematchStatus(`${oppName} didn't answer — they may not be in the app right now.`);
+      returnToStatWindow(`${oppName} didn't answer — they may not be in the app right now.`);
       return;
     }
     if (rematchWaiting) rematchTimer = setTimeout(pollRematch, 1000);
@@ -10319,13 +10378,13 @@ function renderStatsList() {
   const tenCount = st.tenLetterWordCount || 0;
   const longestLine = tenCount > 0
     ? ['10 letter words', tenCount]
-    : ['Longest word', st.longestWord ? `${st.longestWord} (${st.longestWordLen} letters)` : '—'];
+    : ['Longest word', st.longestWord ? `${st.longestWord} (${st.longestWordLen})` : '—'];
   // v242 (Jeff, Dec 4, 2026): profile-stats order — puzzle score last,
   // Optimal renamed to 'Optimal word %'; every other label/value
   // exactly as before.
   const lines = [
     ['Average game score', st.avgGameScore], ['Highest game score', st.highestGameScore],
-    ['Average word score', fmt1(st.avgWordScore)], ['Highest word score', st.highestWord ? `${st.highestWord} (${st.highestWordScore} pts)` : '—'],
+    ['Average word score', fmt1(st.avgWordScore)], ['Highest word score', st.highestWord ? `${st.highestWord} (${st.highestWordScore})` : '—'],
     longestLine,
     ['50+ point words', st.wordsOver50], ['100+ point words', st.wordsOver100],
     ['Lifetime bingos', st.bingos],
@@ -10931,6 +10990,9 @@ function enterReviewScreen() {
   reviewOptCacheGame = null; reviewOptCacheStep = -1; reviewOptCacheMove = null; reviewOptCacheRack = null;
   const reviewHintBtn = $('reviewHintBtn');
   if (reviewHintBtn) reviewHintBtn.textContent = 'Optimal';
+  // v270: the bubble is NOT reset above — hide it here or a stale
+  // score survives into this review (same leak as the finish reset).
+  hideReviewOptimalBubble();
   $('statWindow').classList.add('hidden');
   $('gameDim').classList.remove('dimmed');
   $('countdownOverlay').classList.add('hidden');

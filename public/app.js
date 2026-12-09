@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 270;
+const APP_VERSION = 271;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -7082,7 +7082,7 @@ let localProfileStats = null; // {aggregate, vsBots, vsHumans} | null
 
 function localScopeStats(records) {
   function empty() {
-    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
+    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueTwoLetter: 0, uniqueThreeLetter: 0, wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
   }
   function scope(mode) {
     const st = empty();
@@ -7163,6 +7163,11 @@ function localScopeStats(records) {
     st.avgWordScore = st.totalMoves ? Math.round(st.wordScoreSum / st.totalMoves * 10) / 10 : 0;
     st.optimalPct = st.totalMoves ? Math.round(st.optimalMoves / st.totalMoves * 1000) / 10 : 0;
     st.uniqueWords = uniq.size;
+    // v271 (Jeff, Dec 9, 2026): unique 2- and 3-letter words, derived
+    // from the same uniq set — no second word scan.
+    let two = 0, three = 0;
+    for (const w of uniq) { if (w.length === 2) two++; else if (w.length === 3) three++; }
+    st.uniqueTwoLetter = two; st.uniqueThreeLetter = three;
     st.tenLetterWords = [...tenLetter.values()].sort((a, b) => a.word.localeCompare(b.word));
     st.tenLetterWordCount = tenLetter.size;
     st.record = `${st.wins}W-${st.losses}L` + (st.draws ? `-${st.draws}D` : '');
@@ -7215,6 +7220,8 @@ function mergeProfileStats(server, local) {
   }
   // avgGameScore and uniqueWords keep the server value: their
   // denominators/sets live server-side only (see the header note).
+  // uniqueTwoLetter/uniqueThreeLetter keep the server value too —
+  // the client's local set is a subset, never summed or unioned in.
   st.record = `${st.wins}W-${st.losses}L` + (st.draws ? `-${st.draws}D` : '');
   return st;
 }
@@ -10391,6 +10398,8 @@ function renderStatsList() {
     ['Optimal word %', fmt1(st.optimalPct) + '%'],
     ['Games played', st.gamesPlayed], ['Lifetime record', st.record || '0W-0L'],
     ['Unique words played', st.uniqueWords],
+    ['2-letter words', (st.uniqueTwoLetter || 0) + '/109'],
+    ['3-letter words', (st.uniqueThreeLetter || 0) + '/1095'],
     ['Average puzzle score', fmt1(st.avgPuzzleScore) + '%'],
   ];
   // v209: no sync state in the profile at all — the "Games waiting

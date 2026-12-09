@@ -839,7 +839,13 @@ async function profileStatsFor(userId) {
             if (m.isOptimal) st.optimalMoves++;
             wordScoreSum += ms; wordCount++;
           }
-          if (m.bingo) st.bingos++;
+          // v275 (Jeff, Dec 9, 2026): DUELLO counts double when it
+          // used all 6 tiles (bingo) and single when formed with
+          // fewer (reuse); an ordinary bingo counts 1. mainWord is
+          // the detector — the engine only awards the duello bonus
+          // when the MAIN word is DUELLO.
+          if (m.mainWord === 'DUELLO') st.bingos += m.bingo ? 2 : 1;
+          else if (m.bingo) st.bingos++;
           if (ms >= 50) st.wordsOver50++;
           if (ms >= 100) st.wordsOver100++;
         }

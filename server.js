@@ -69,6 +69,69 @@ const ROOT = __dirname;
 // @doppelganger in Game History. 'competitivebot' stays reserved too,
 // so nobody can squat the old bot name.
 const RESERVED_USERNAMES = new Set(['fishstick', 'competitivebot', 'doppelganger']);
+// Username profanity block (Jeff, Dec 9, 2026): a username must not
+// contain a swear or slur. Silent by design — a blocked name gets
+// the exact same 'That username is taken.' response as a taken name,
+// so it is indistinguishable from one. Source list: the 152-word
+// Category A censored set (~/workspace/duello-censored-words.txt).
+const USERNAME_BLOCK_WORDS = new Set([
+  'arse', 'arsehole', 'arseholes', 'arses', 'ass', 'asses', 'asshat', 'asshats',
+  'asshole', 'assholes', 'asswipe', 'asswipes', 'badass', 'badasses', 'bastard', 'bastardise',
+  'bastardize', 'bastards', 'bastardy', 'bitch', 'bitched', 'bitches', 'bitchier', 'bitchiest',
+  'bitchiness', 'bitching', 'bitchy', 'bollocking', 'bollocks', 'bullshit', 'bullshits', 'chink',
+  'chinks', 'chinky', 'cock', 'cockblock', 'cockblocks', 'cocked', 'cocking', 'cocks',
+  'cocksucker', 'cunt', 'cunts', 'dago', 'dagos', 'dick', 'dicked', 'dickhead',
+  'dickheads', 'dicking', 'dicks', 'dipshit', 'dipshits', 'dumbass', 'dumbasses', 'dyke',
+  'dykes', 'fag', 'faggot', 'faggots', 'fagot', 'fagots', 'fags', 'fuck',
+  'fucked', 'fucker', 'fuckers', 'fuckface', 'fuckfaces', 'fuckhead', 'fuckheads', 'fucking',
+  'fuckoff', 'fucks', 'fuckup', 'fuckups', 'fuckwit', 'fuckwits', 'gook', 'gooks',
+  'horseshit', 'jap', 'japs', 'kaffir', 'kaffirs', 'kike', 'kikes', 'knob',
+  'knobs', 'nigga', 'niggas', 'nigger', 'niggers', 'outbitch', 'outbitched', 'outbitches',
+  'piss', 'pissant', 'pissants', 'pissed', 'pisser', 'pissers', 'pisses', 'pissing',
+  'prick', 'pricked', 'pricking', 'pricks', 'pussies', 'pussy', 'shit', 'shitbag',
+  'shitbags', 'shitfaced', 'shithead', 'shitheads', 'shithole', 'shitholes', 'shitload', 'shitloads',
+  'shits', 'shitstorm', 'shitstorms', 'shitted', 'shittier', 'shittiest', 'shitting', 'shitty',
+  'slut', 'sluts', 'sluttier', 'sluttiest', 'sluttish', 'slutty', 'spic', 'spics',
+  'twat', 'twats', 'wank', 'wanked', 'wanker', 'wankers', 'wanking', 'wanks',
+  'wetback', 'wetbacks', 'whore', 'whored', 'whorehouse', 'whores', 'whoring', 'whorish',
+]);
+// Short roots collide with innocent words (ASS in CLASSIC and
+// TYLERBASS, COCK in COCKTAIL/PEACOCK, DICK in DICKENS, JAP in
+// JAPAN, SPIC in SPICE, KNOB in DOORKNOB, ARSE in ARSENAL, PUSSY
+// in PUSSYCAT), so they only block as a whole token, never as a
+// substring. Longer words are safe to match as substrings.
+const USERNAME_BLOCK_COLLISION_ROOTS = ['ass', 'cock', 'dick', 'jap', 'spic', 'knob', 'arse', 'pussy'];
+const USERNAME_BLOCK_SUBSTRINGS = [...USERNAME_BLOCK_WORDS].filter(w => w.length >= 4 && !USERNAME_BLOCK_COLLISION_ROOTS.some(r => w.includes(r)));
+// Confidently innocent words that happen to contain a blocked
+// substring (SHITAKE, PRICKLY, PACHINKO, PEDAGOGY, SALTWATER,
+// SMARTWATCH, SWANK, MISHIT, ...). Narrow by design: anything
+// ambiguous stays blocked.
+const USERNAME_INNOCENT_WORDS = new Set([
+  'cutwater', 'cutwaters', 'flatwater', 'flatwaters', 'meltwater', 'meltwaters', 'mishit', 'mishits',
+  'mishitting', 'pachinko', 'pachinkos', 'pedagog', 'pedagogic', 'pedagogics', 'pedagogies', 'pedagogs',
+  'pedagogue', 'pedagogues', 'pedagogy', 'pinprick', 'pinpricked', 'pinpricks', 'pricker', 'prickers',
+  'pricket', 'prickets', 'prickier', 'prickiest', 'prickings', 'prickle', 'prickled', 'prickles',
+  'pricklier', 'prickliest', 'prickling', 'prickly', 'pricky', 'saltwater', 'saltwaters', 'shitake',
+  'shitakes', 'smartwatch', 'swank', 'swanked', 'swanker', 'swankest', 'swankier', 'swankiest',
+  'swankily', 'swankiness', 'swanking', 'swanks', 'swanky', 'wristwatch',
+]);
+function usernameHasProfanity(username) {
+  const s = String(username || '').toLowerCase();
+  const tokens = s.split(/[^a-z]+/).filter(Boolean);
+  const check = (t) => {
+    if (USERNAME_BLOCK_WORDS.has(t)) return true;
+    if (USERNAME_INNOCENT_WORDS.has(t)) return false;
+    for (const w of USERNAME_BLOCK_SUBSTRINGS) if (t.includes(w)) return true;
+    return false;
+  };
+  for (const t of tokens) if (check(t)) return true;
+  // Separator evasions (FU_CK, A_S_S): squeeze the whole name and
+  // check that too. TYLERBASS/CLASSIC still pass — ASS is token-only.
+  const squeezed = s.replace(/[^a-z]/g, '');
+  if (squeezed && tokens.indexOf(squeezed) === -1 && check(squeezed)) return true;
+  return false;
+}
+
 const DATA_DIR = path.join(ROOT, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -2891,6 +2954,7 @@ const server = http.createServer(async (req, res) => {
       // a format error instead of taken (it IS the bot's name).
       if (RESERVED_USERNAMES.has(username)) return sendJson(res, 400, { error: 'That username is taken.' });
       if (!/^[a-z0-9_]{3,12}$/.test(username)) return sendJson(res, 400, { error: 'Username: lowercase letters, numbers, and underscores only, 3 to 12 characters.' });
+      if (usernameHasProfanity(username)) return sendJson(res, 400, { error: 'That username is taken.' });
       if (!firstName || !lastName) return sendJson(res, 400, { error: 'First and last name are required.' });
       if (!passwordPolicyOk(password)) return sendJson(res, 400, { error: PASSWORD_POLICY_ERROR });
       // Signup requires a verified email: the verified token from
@@ -3078,6 +3142,7 @@ const server = http.createServer(async (req, res) => {
       // is 13 chars and would otherwise read as a format error.
       if (RESERVED_USERNAMES.has(username)) return sendJson(res, 400, { error: 'That username is taken.' });
       if (!/^[a-z0-9_]{3,12}$/.test(username)) return sendJson(res, 400, { error: 'Username: lowercase letters, numbers, and underscores only, 3 to 12 characters.' });
+      if (usernameHasProfanity(username)) return sendJson(res, 400, { error: 'That username is taken.' });
       const byUsername = await getUserByUsername(username);
       if (byUsername && byUsername.id !== user.id) return sendJson(res, 400, { error: 'That username is taken.' });
       const personaTaken = await q('SELECT 1 FROM personas WHERE username=$1', [username]);

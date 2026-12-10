@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 276;
+const APP_VERSION = 277;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -5383,6 +5383,13 @@ function stepReplay(dir) {
 function clearReplay() { replayIndex = null; }
 function renderGame() {
   if (!game) return;
+  // v277: re-assert the local optimal tag — a poll that landed
+  // before the server's deferred scan saved carries
+  // isOptimal=false for the latest move and would otherwise wipe
+  // the tag the background solve just set. Provisional and
+  // time-boxed (30s) inside applyLocalOptimalToGame; the server's
+  // value stands once the record expires.
+  applyLocalOptimalToGame(game);
   refreshDragGhost(); // v238: a held tile's ghost follows the turn if it flips mid-drag
   // v242: a placed-tile drag whose tile was recalled is void — the
   // opponent's move conflicted with the pre-placement, so the whole
@@ -7034,6 +7041,22 @@ let resumeSkipCountdown = false;
 let solverWorker = null, solverWorkerReady = false, solverSeq = 0;
 const solverPending = new Map();
 
+// v277 (Jeff, Dec 9, 2026): immediate optimal tag — the local
+// determination for the human's latest online move, while the
+// server's own deferred scan is still running. { gameId, word,
+// score, prevLast, bestScore, at }: word/score are the tap-time
+// move (null when the tap had no fresh validation — then prevLast,
+// the pre-tap lastHuman object, identifies the move by the reply
+// replacing it); bestScore is filled in when the background solve
+// resolves. The server stays authoritative for stats — this only
+// drives the tag display, and it is provisional: renderGame
+// re-asserts it while the record is fresh (30s, far past the
+// seconds the server scan needs), then lets the server's value
+// stand. Score-based only — a tie with the best score counts as
+// optimal, exactly like the server's move.score === bestScore
+// comparison.
+let localOptimal = null;
+
 // Persisted user (localStorage 'duello_me'): the signed-in user, kept so
 // offline play knows the id, name, and Elo without a round-trip.
 function persistMe() {
@@ -7494,6 +7517,34 @@ function solveMoves(board, rack, isFirst, wantAll) {
     });
   }
   return Promise.resolve(solveMovesLocal(board, rack, isFirst, wantAll));
+}
+
+// v277: apply the local optimal determination to a game object —
+// the same two places the server's deferred scan patches (the
+// moves[side] last entry + lastHuman/lastBot). Returns true when
+// the tag was (re-)asserted. Score-based only: the move counts as
+// optimal when its points equal the best achievable score, so a
+// different word/placement that ties the best still gets the tag —
+// never an identity check against the solver's chosen move.
+function applyLocalOptimalToGame(g) {
+  if (!localOptimal || !g || g.id !== localOptimal.gameId) return false;
+  if (Date.now() - localOptimal.at > 30000) { localOptimal = null; return false; }
+  if (localOptimal.bestScore == null) return false;
+  const l = g.lastHuman;
+  if (!l || l.passed) return false;
+  // Identify this move: tap-time word+score when known, else the
+  // reply having replaced the pre-tap lastHuman object.
+  if (localOptimal.word != null) {
+    if (l.word !== localOptimal.word || l.points !== localOptimal.score) return false;
+  } else if (l === localOptimal.prevLast) {
+    return false; // reply has not landed yet — lastHuman is still the previous move
+  }
+  if (l.points !== localOptimal.bestScore) { localOptimal = null; return false; } // locally not optimal — nothing to show; the server's value stands
+  let changed = false;
+  if (!l.isOptimal) { l.isOptimal = true; changed = true; }
+  const mv = g.moves && g.moves.human && g.moves.human.length ? g.moves.human[g.moves.human.length - 1] : null;
+  if (mv && mv.score === l.points && (localOptimal.word == null || mv.mainWord === localOptimal.word) && !mv.isOptimal) { mv.isOptimal = true; changed = true; }
+  return changed;
 }
 
 // ---------- Offline game construction ----------
@@ -9152,6 +9203,30 @@ async function doPlay() {
     game.humanRack = game.humanRack.map((l, i) => usedSet.has(i) ? null : l);
     optimisticPlay = true;
   }
+  // v277 (Jeff, Dec 9, 2026): immediate optimal tag — kick off the
+  // best-move scan for the pre-move position in the background (the
+  // solver worker, off the main thread) at the tap, concurrent with
+  // the Play POST. The reply's lastHuman carries isOptimal=false
+  // until the server's deferred scan lands (~5s, next poll); the
+  // local determination sets the tag as soon as the worker answers.
+  // NOT awaited — the POST and the reply apply on their own timing,
+  // and the worker never blocks the UI. Score-based: a tie with the
+  // best score counts as optimal, the same comparison the server
+  // makes (played score === best score, never move identity).
+  const optRec = { gameId: game.id, word: null, score: null, prevLast: prevLastHuman, bestScore: null, at: Date.now() };
+  if (localWords && lastValidate && lastValidate.valid && lastValidatePlacements === pendKey) { optRec.word = lastValidate.mainWord; optRec.score = lastValidate.score; }
+  localOptimal = optRec;
+  {
+    const optPreBoard = game.board.map((row) => row.slice());
+    optPreBoard.__premiums = game.premiums;
+    const optPreRack = prevRack.slice();
+    const optPreFirst = game.isFirst;
+    solveMoves(optPreBoard, optPreRack, optPreFirst, false).then((best) => {
+      if (localOptimal !== optRec) return; // a newer move superseded this one
+      optRec.bestScore = (best && best.length) ? best[0].score : null;
+      if (optRec.bestScore != null && applyLocalOptimalToGame(game)) renderGame();
+    }).catch(() => {});
+  }
   // Highlight the opponent's scoreboard AT THE TAP, not when the Play
   // POST returns: render now so the .active border flips immediately.
   playInFlight = true;
@@ -9215,6 +9290,7 @@ async function doPlay() {
     queuedPlayFired = false; // v252: a failed queued move never buzzes.
     game.clocks.turn = 'human'; game.clocks.human = prevHuman; gameFetchAt = prevFetchAt;
     game.scores.human = prevScore; game.lastHuman = prevLastHuman; game.humanRack = prevRack; optimisticPlay = false; pendingShuffleRack = null; // v212 (item 8): a failed play restores the pre-tap rack, so the in-flight shuffle is lost with it — the record must not merge onto a later play's reply.
+    if (localOptimal === optRec) localOptimal = null; // v277: the failed move never landed — drop its pending determination.
     $('status').textContent = (e.invalidWords && e.invalidWords.length) ? invalidWordsStatus(e.invalidWords) : sentence(String(e.message || '').slice(0, 48));
     // v237: same as doLocalPlay — clear playInFlight BEFORE the
     // failure render, or renderGame derives yourTurn=false and
@@ -11304,6 +11380,38 @@ function displayDefinitionLine(word, d) {
   const body = CENSORED_DEF_WORDS.has(w) ? maskDefinitionText(d.definition) : d.definition;
   return dw + ' ' + (d.pos ? '(' + d.pos + ') ' : '') + '— ' + body;
 }
+// Username profanity block (Jeff, Dec 9, 2026): same rule as the
+// server — a username must not contain a swear or slur. Silent by
+// design: a blocked name shows the exact same 'That username is
+// taken.' message as a taken name. Short roots (ASS, COCK, DICK,
+// JAP, SPIC, KNOB, ARSE, PUSSY) only block as a whole token, so
+// CLASSIC and TYLERBASS pass; a small allowlist covers confidently
+// innocent words that contain a blocked substring.
+const USERNAME_BLOCK_COLLISION_ROOTS = ['ass', 'cock', 'dick', 'jap', 'spic', 'knob', 'arse', 'pussy'];
+const USERNAME_INNOCENT_WORDS = new Set([
+  'cutwater', 'cutwaters', 'flatwater', 'flatwaters', 'meltwater', 'meltwaters', 'mishit', 'mishits',
+  'mishitting', 'pachinko', 'pachinkos', 'pedagog', 'pedagogic', 'pedagogics', 'pedagogies', 'pedagogs',
+  'pedagogue', 'pedagogues', 'pedagogy', 'pinprick', 'pinpricked', 'pinpricks', 'pricker', 'prickers',
+  'pricket', 'prickets', 'prickier', 'prickiest', 'prickings', 'prickle', 'prickled', 'prickles',
+  'pricklier', 'prickliest', 'prickling', 'prickly', 'pricky', 'saltwater', 'saltwaters', 'shitake',
+  'shitakes', 'smartwatch', 'swank', 'swanked', 'swanker', 'swankest', 'swankier', 'swankiest',
+  'swankily', 'swankiness', 'swanking', 'swanks', 'swanky', 'wristwatch',
+]);
+const USERNAME_BLOCK_SUBSTRINGS = [...CENSORED_WORDS].map(w => w.toLowerCase()).filter(w => w.length >= 4 && !USERNAME_BLOCK_COLLISION_ROOTS.some(r => w.includes(r)));
+function usernameHasProfanity(username) {
+  const s = String(username || '').toLowerCase();
+  const tokens = s.split(/[^a-z]+/).filter(Boolean);
+  const check = (t) => {
+    if (CENSORED_WORDS.has(t.toUpperCase())) return true;
+    if (USERNAME_INNOCENT_WORDS.has(t)) return false;
+    for (const w of USERNAME_BLOCK_SUBSTRINGS) if (t.includes(w)) return true;
+    return false;
+  };
+  for (const t of tokens) if (check(t)) return true;
+  const squeezed = s.replace(/[^a-z]/g, '');
+  if (squeezed && tokens.indexOf(squeezed) === -1 && check(squeezed)) return true;
+  return false;
+}
 function dictDefText(word) {
   // The row format, same as the definition popover minus the word:
   // "(pos) — definition". Sync lookup only — callers await
@@ -11608,7 +11716,7 @@ $('fieldSaveBtn').onclick = async () => {
   const body = { firstName: u.firstName, lastName: u.lastName, username: u.username };
   if (editFieldKind === 'firstName') { if (!v) { $('fieldError').textContent = 'Add a first name.'; return; } body.firstName = v; }
   if (editFieldKind === 'lastName') body.lastName = v;
-  if (editFieldKind === 'username') { const un = v.toLowerCase(); if (!/^[a-z0-9_]{3,12}$/.test(un)) { $('fieldError').textContent = 'Usernames are 3-12 lowercase letters, numbers, or underscores.'; return; } body.username = un; }
+  if (editFieldKind === 'username') { const un = v.toLowerCase(); if (!/^[a-z0-9_]{3,12}$/.test(un)) { $('fieldError').textContent = 'Usernames are 3-12 lowercase letters, numbers, or underscores.'; return; } if (usernameHasProfanity(un)) { $('fieldError').textContent = 'That username is taken.'; return; } body.username = un; }
   if (editFieldKind === 'email') {
     if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { $('fieldError').textContent = 'Enter a valid email.'; return; }
     const newEmail = v ? v.toLowerCase() : '';
@@ -12084,6 +12192,7 @@ $('suCreateBtn').onclick = async () => {
   try {
     if (!firstName || !lastName) throw new Error('First and last name are required.');
     if (!/^[a-z0-9_]{3,12}$/.test(username)) throw new Error('Username: lowercase letters, numbers, and underscores only, 3 to 12 characters.');
+    if (usernameHasProfanity(username)) throw new Error('That username is taken.');
     if (!pwPolicyOk(password)) throw new Error('Password needs 8+ characters, a capital letter, a lowercase letter, and a number.');
     const d = await api('/api/signup', { method: 'POST', body: JSON.stringify({ firstName, lastName, username, email: suEmail, password, verifiedToken: suVerifiedToken }) });
     token = d.token; storeSet('duello_token', token); me = d.user; persistMe(); profileData = null;

@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 277;
+const APP_VERSION = 278;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -11384,10 +11384,78 @@ function displayDefinitionLine(word, d) {
 // server — a username must not contain a swear or slur. Silent by
 // design: a blocked name shows the exact same 'That username is
 // taken.' message as a taken name. Short roots (ASS, COCK, DICK,
-// JAP, SPIC, KNOB, ARSE, PUSSY) only block as a whole token, so
-// CLASSIC and TYLERBASS pass; a small allowlist covers confidently
-// innocent words that contain a blocked substring.
-const USERNAME_BLOCK_COLLISION_ROOTS = ['ass', 'cock', 'dick', 'jap', 'spic', 'knob', 'arse', 'pussy'];
+// JAP, SPIC, KNOB, ARSE, PUSSY, CUM, ANAL) only block as a whole
+// token, so CLASSIC and TYLERBASS pass; a small allowlist covers
+// confidently innocent words that contain a blocked substring.
+// Sexual/anatomical terms (Jeff, Dec 10, 2026) live in
+// USERNAME_BLOCK_EXTRA_WORDS, NOT in CENSORED_WORDS — BOOB/TIT are
+// mild in-game by Jeff's Dec 4, 2026 call, so they must never be
+// added to the masking list. This set mirrors the server's
+// USERNAME_BLOCK_WORDS additions exactly; server and client must
+// agree on every case.
+const USERNAME_BLOCK_EXTRA_WORDS = new Set([
+  'anal', 'anally', 'anus', 'areola', 'blowjob', 'blowjobs', 'boob', 'boobies',
+  'boobs', 'boner', 'boners', 'breast', 'breasts', 'bukkake', 'buttocks', 'clit',
+  'clitoris', 'clits', 'cooch', 'coochie', 'cum', 'cumming', 'cums', 'cunnilingus',
+  'dildo', 'dildos', 'ejaculate', 'ejaculated', 'ejaculates', 'ejaculating',
+  'ejaculation', 'ejaculations', 'erection', 'erections', 'fellatio', 'gangbang',
+  'gangbangs', 'genital', 'genitalia', 'genitals', 'groin', 'handjob', 'handjobs',
+  'hardon', 'hentai', 'horny', 'hornier', 'horniest', 'jizz', 'labia',
+  'masturbate', 'masturbated', 'masturbates', 'masturbating', 'masturbation',
+  'milf', 'milfs', 'nipple', 'nipples', 'nude', 'nudes', 'orgasm', 'orgasmic',
+  'orgasms', 'ovary', 'ovaries', 'penis', 'penises', 'porn', 'porno', 'pornography',
+  'porns', 'pubic', 'queef', 'rimjob', 'schlong', 'scrotal', 'scrotum', 'semen',
+  'sex', 'sexier', 'sexiest', 'sexy', 'sperm', 'testicle', 'testicles',
+  'testicular', 'threesome', 'threesomes', 'tit', 'tits', 'titties', 'titty',
+  'uterus', 'vag', 'vagina', 'vaginal', 'vaginas', 'womb',
+  // Hate/extremist, impersonation, and violent/sexual crime words
+  // (Jeff, Dec 10, 2026): same silent block. Impersonation names
+  // (DUELLO, ADMIN, SUPPORT, OFFICIAL) are token-only via the
+  // collision roots so fans pass (DUELLOFAN, SUPPORTER, UNOFFICIAL,
+  // ADMINISTRATOR); MODERATOR stays substring (no innocent use).
+  // '1488' is digits, not a letter token — handled separately in
+  // usernameHasProfanity below.
+  'admin', 'duello', 'hitler', 'kkk', 'moderator', 'molest', 'molested',
+  'molester', 'molesters', 'molesting', 'molestation', 'nazi', 'nazis',
+  'official', 'pedo', 'pedophile', 'pedophiles', 'rape', 'raped', 'rapes',
+  'raping', 'rapist', 'rapists', 'support', 'swastika', 'swastikas',
+  // Drugs (incl. weed — Jeff, Dec 10, 2026), self-harm, OnlyFans,
+  // and porn sites/terms (Jeff, Dec 10, 2026): same silent block.
+  // 'cutting' is in per the tiebreaker (ambiguous — err toward
+  // blocking). 'xxx' is token-only (3 letters, length filter).
+  'bdsm', 'brazzer', 'brazzers', 'cocaine', 'crack', 'cutting', 'fentanyl',
+  'fetish', 'fetishes', 'fetishist', 'heroin', 'killmyself', 'meth', 'naked',
+  'onlyfan', 'onlyfans', 'pornhub', 'selfharm', 'suicide', 'suicides',
+  'suicidal', 'weed', 'xvideo', 'xvideos', 'xxx',
+  // Murder/violence, alcohol, gambling, weapons, and more sexual
+  // slang (Jeff, Dec 10, 2026): same silent block. 'kill' stays
+  // substring (skill family is in the innocent list instead);
+  // 'assault' is substring via the override below ('ass' root
+  // would otherwise make it token-only). 'gunner' is in per the
+  // tiebreaker (Arsenal fans are a real use, but the tiebreaker
+  // says block when unsure). 'daddy'/'facial'/'69' are in per the
+  // tiebreaker too (father/skincare/birth-year readings noted).
+  // '69' is digits — handled separately in usernameHasProfanity.
+  'alcohol', 'alcoholic', 'alcoholics', 'alcoholism', 'alcohols', 'assault',
+  'assaulted', 'assaulting', 'assaults', 'bbc', 'bbw', 'beer', 'beers', 'bet',
+  'bets', 'betting', 'blackjack', 'blackjacks', 'bomb', 'booze', 'boozed',
+  'boozer', 'boozers', 'boozing', 'bourbon', 'bourbons', 'bookie', 'bookies',
+  'brandy', 'brandies', 'casino', 'casinos', 'champagne', 'champagnes',
+  'creampie', 'creampies', 'cuck', 'cuckold', 'cuckolds', 'cucks', 'daddy',
+  'daddies', 'dilf', 'dilfs', 'drunk', 'drunkard', 'drunkards', 'drunks',
+  'facial', 'facials', 'gamble', 'gambled', 'gambler', 'gamblers', 'gambles',
+  'gambling', 'gin', 'grenade', 'grenades', 'gun', 'gunner', 'gunners',
+  'homicide', 'homicides', 'kill', 'killer', 'killers', 'killing', 'knife',
+  'knives', 'liquor', 'liquors', 'lotteries', 'lottery', 'lotto',
+  'manslaughter', 'missile', 'missiles', 'murder', 'murdered', 'murderer',
+  'murderers', 'murdering', 'murders', 'orgies', 'orgy', 'pistol', 'pistols',
+  'poker', 'rifle', 'rifles', 'roulette', 'roulettes', 'rum', 'scotch',
+  'shooter', 'shooters', 'shoot', 'shotgun', 'shotguns', 'slots', 'sniper',
+  'snipers', 'sportsbook', 'sportsbooks', 'swinger', 'swingers', 'tequila',
+  'tequilas', 'vodka', 'vodkas', 'weapon', 'weapons', 'whiskey', 'whiskeys',
+  'whiskies', 'whisky', 'whiskys', 'wine', 'wines',
+]);
+const USERNAME_BLOCK_COLLISION_ROOTS = ['ass', 'cock', 'dick', 'jap', 'spic', 'knob', 'arse', 'pussy', 'cum', 'anal', 'duello', 'admin', 'support', 'official', 'bets'];
 const USERNAME_INNOCENT_WORDS = new Set([
   'cutwater', 'cutwaters', 'flatwater', 'flatwaters', 'meltwater', 'meltwaters', 'mishit', 'mishits',
   'mishitting', 'pachinko', 'pachinkos', 'pedagog', 'pedagogic', 'pedagogics', 'pedagogies', 'pedagogs',
@@ -11396,13 +11464,45 @@ const USERNAME_INNOCENT_WORDS = new Set([
   'pricklier', 'prickliest', 'prickling', 'prickly', 'pricky', 'saltwater', 'saltwaters', 'shitake',
   'shitakes', 'smartwatch', 'swank', 'swanked', 'swanker', 'swankest', 'swankier', 'swankiest',
   'swankily', 'swankiness', 'swanking', 'swanks', 'swanky', 'wristwatch',
+  'breaststroke', 'breaststrokes', 'janus', 'peninsula', 'peninsular', 'uranus',
+  'crape', 'crapes', 'drape', 'draped', 'draper', 'drapers', 'drapery', 'drapes',
+  'grape', 'grapefruit', 'grapefruits', 'grapes', 'grapevine', 'grapevines',
+  'pedology', 'pedometer', 'pedometers', 'scrape', 'scraped', 'scraper',
+  'scrapers', 'scrapes', 'scraping', 'trapeze', 'trapezes',
+  'amethyst', 'amethysts', 'crackdown', 'crackdowns', 'crackerjack',
+  'crackerjacks', 'cracked', 'cracker', 'crackers', 'crackle', 'crackles',
+  'crackling', 'crackpot', 'crackpots', 'denude', 'denuded', 'denudes',
+  'denuding', 'duckweed', 'duckweeds', 'fireweed', 'heroine', 'heroines',
+  'methane', 'methanol', 'method', 'methodologies', 'methodology', 'methods',
+  'methyl', 'milkweed', 'milkweeds', 'pondweed', 'pondweeds', 'ragweed',
+  'seaweed', 'seaweeds', 'tumbleweed', 'tumbleweeds',
+  'bombard', 'bombarded', 'bombardier', 'bombardiers', 'bombardment',
+  'bombards', 'bombastic', 'bombshell', 'bombshells', 'gingerbeer',
+  'gingerbeers', 'killjoy', 'killjoys', 'overshoot', 'overshoots',
+  'photoshoot', 'photoshoots', 'rootbeer', 'rootbeers', 'skill', 'skilled',
+  'skillful', 'skillfully', 'skillset', 'skillsets', 'skillet', 'skillets',
+  'skills', 'swine', 'swines', 'twine', 'twines', 'unskilled',
 ]);
-const USERNAME_BLOCK_SUBSTRINGS = [...CENSORED_WORDS].map(w => w.toLowerCase()).filter(w => w.length >= 4 && !USERNAME_BLOCK_COLLISION_ROOTS.some(r => w.includes(r)));
+// 'assault' contains the 'ass' root, so the filter below would
+// make it token-only — but it is a violence word, not an 'ass'
+// word, so it stays substring-blocked via this override.
+const USERNAME_BLOCK_SUBSTRING_OVERRIDES = ['assault'];
+const USERNAME_BLOCK_SUBSTRINGS = [...CENSORED_WORDS].map(w => w.toLowerCase()).filter(w => w.length >= 4 && !USERNAME_BLOCK_COLLISION_ROOTS.some(r => w.includes(r))).concat([...USERNAME_BLOCK_EXTRA_WORDS].filter(w => w.length >= 4 && !USERNAME_BLOCK_COLLISION_ROOTS.some(r => w.includes(r)))).concat(USERNAME_BLOCK_SUBSTRING_OVERRIDES);
 function usernameHasProfanity(username) {
   const s = String(username || '').toLowerCase();
+  // '1488' is a hate symbol made of digits, so it never appears in
+  // the letter tokens. Check the alphanumeric form (separators
+  // removed) so '1_488' is caught too. Do NOT block '88' alone.
+  const alnum = s.replace(/[^a-z0-9]/g, '');
+  if (alnum.includes('1488')) return true;
+  // '69' is a sexual reference but also a birth year (1969), so it
+  // only blocks as a whole number token, never inside a longer
+  // number. '1969' passes; '69' and 'x69x' are blocked.
+  const numbers = s.split(/[^0-9]+/).filter(Boolean);
+  if (numbers.includes('69')) return true;
   const tokens = s.split(/[^a-z]+/).filter(Boolean);
   const check = (t) => {
-    if (CENSORED_WORDS.has(t.toUpperCase())) return true;
+    if (CENSORED_WORDS.has(t.toUpperCase()) || USERNAME_BLOCK_EXTRA_WORDS.has(t)) return true;
     if (USERNAME_INNOCENT_WORDS.has(t)) return false;
     for (const w of USERNAME_BLOCK_SUBSTRINGS) if (t.includes(w)) return true;
     return false;

@@ -94,18 +94,95 @@ const USERNAME_BLOCK_WORDS = new Set([
   'slut', 'sluts', 'sluttier', 'sluttiest', 'sluttish', 'slutty', 'spic', 'spics',
   'twat', 'twats', 'wank', 'wanked', 'wanker', 'wankers', 'wanking', 'wanks',
   'wetback', 'wetbacks', 'whore', 'whored', 'whorehouse', 'whores', 'whoring', 'whorish',
+  // Sexual/anatomical terms (Jeff, Dec 10, 2026): same silent block
+  // as slurs — generic 'That username is taken.' only. NOT added to
+  // the dictionary masking list (BOOB/TIT are mild in-game by Jeff's
+  // Dec 4, 2026 call); this block is username-only.
+  'anal', 'anally', 'anus', 'areola', 'blowjob', 'blowjobs', 'boob', 'boobies',
+  'boobs', 'boner', 'boners', 'breast', 'breasts', 'bukkake', 'buttocks', 'clit',
+  'clitoris', 'clits', 'cooch', 'coochie', 'cum', 'cumming', 'cums', 'cunnilingus',
+  'dildo', 'dildos', 'ejaculate', 'ejaculated', 'ejaculates', 'ejaculating',
+  'ejaculation', 'ejaculations', 'erection', 'erections', 'fellatio', 'gangbang',
+  'gangbangs', 'genital', 'genitalia', 'genitals', 'groin', 'handjob', 'handjobs',
+  'hardon', 'hentai', 'horny', 'hornier', 'horniest', 'jizz', 'labia',
+  'masturbate', 'masturbated', 'masturbates', 'masturbating', 'masturbation',
+  'milf', 'milfs', 'nipple', 'nipples', 'nude', 'nudes', 'orgasm', 'orgasmic',
+  'orgasms', 'ovary', 'ovaries', 'penis', 'penises', 'porn', 'porno', 'pornography',
+  'porns', 'pubic', 'queef', 'rimjob', 'schlong', 'scrotal', 'scrotum', 'semen',
+  'sex', 'sexier', 'sexiest', 'sexy', 'sperm', 'testicle', 'testicles',
+  'testicular', 'threesome', 'threesomes', 'tit', 'tits', 'titties', 'titty',
+  'uterus', 'vag', 'vagina', 'vaginal', 'vaginas', 'womb',
+  // Hate/extremist, impersonation, and violent/sexual crime words
+  // (Jeff, Dec 10, 2026): same silent block. Impersonation names
+  // (DUELLO, ADMIN, SUPPORT, OFFICIAL) are token-only via the
+  // collision roots so fans pass (DUELLOFAN, SUPPORTER, UNOFFICIAL,
+  // ADMINISTRATOR); MODERATOR stays substring (no innocent use).
+  // '1488' is digits, not a letter token — handled separately in
+  // usernameHasProfanity below.
+  'admin', 'duello', 'hitler', 'kkk', 'moderator', 'molest', 'molested',
+  'molester', 'molesters', 'molesting', 'molestation', 'nazi', 'nazis',
+  'official', 'pedo', 'pedophile', 'pedophiles', 'rape', 'raped', 'rapes',
+  'raping', 'rapist', 'rapists', 'support', 'swastika', 'swastikas',
+  // Drugs (incl. weed — Jeff, Dec 10, 2026), self-harm, OnlyFans,
+  // and porn sites/terms (Jeff, Dec 10, 2026): same silent block.
+  // 'cutting' is in per the tiebreaker (ambiguous — err toward
+  // blocking). 'xxx' is token-only (3 letters, length filter).
+  'bdsm', 'brazzer', 'brazzers', 'cocaine', 'crack', 'cutting', 'fentanyl',
+  'fetish', 'fetishes', 'fetishist', 'heroin', 'killmyself', 'meth', 'naked',
+  'onlyfan', 'onlyfans', 'pornhub', 'selfharm', 'suicide', 'suicides',
+  'suicidal', 'weed', 'xvideo', 'xvideos', 'xxx',
+  // Murder/violence, alcohol, gambling, weapons, and more sexual
+  // slang (Jeff, Dec 10, 2026): same silent block. 'kill' stays
+  // substring (skill family is in the innocent list instead);
+  // 'assault' is substring via the override below ('ass' root
+  // would otherwise make it token-only). 'gunner' is in per the
+  // tiebreaker (Arsenal fans are a real use, but the tiebreaker
+  // says block when unsure). 'daddy'/'facial'/'69' are in per the
+  // tiebreaker too (father/skincare/birth-year readings noted).
+  // '69' is digits — handled separately in usernameHasProfanity.
+  'alcohol', 'alcoholic', 'alcoholics', 'alcoholism', 'alcohols', 'assault',
+  'assaulted', 'assaulting', 'assaults', 'bbc', 'bbw', 'beer', 'beers', 'bet',
+  'bets', 'betting', 'blackjack', 'blackjacks', 'bomb', 'booze', 'boozed',
+  'boozer', 'boozers', 'boozing', 'bourbon', 'bourbons', 'bookie', 'bookies',
+  'brandy', 'brandies', 'casino', 'casinos', 'champagne', 'champagnes',
+  'creampie', 'creampies', 'cuck', 'cuckold', 'cuckolds', 'cucks', 'daddy',
+  'daddies', 'dilf', 'dilfs', 'drunk', 'drunkard', 'drunkards', 'drunks',
+  'facial', 'facials', 'gamble', 'gambled', 'gambler', 'gamblers', 'gambles',
+  'gambling', 'gin', 'grenade', 'grenades', 'gun', 'gunner', 'gunners',
+  'homicide', 'homicides', 'kill', 'killer', 'killers', 'killing', 'knife',
+  'knives', 'liquor', 'liquors', 'lotteries', 'lottery', 'lotto',
+  'manslaughter', 'missile', 'missiles', 'murder', 'murdered', 'murderer',
+  'murderers', 'murdering', 'murders', 'orgies', 'orgy', 'pistol', 'pistols',
+  'poker', 'rifle', 'rifles', 'roulette', 'roulettes', 'rum', 'scotch',
+  'shooter', 'shooters', 'shoot', 'shotgun', 'shotguns', 'slots', 'sniper',
+  'snipers', 'sportsbook', 'sportsbooks', 'swinger', 'swingers', 'tequila',
+  'tequilas', 'vodka', 'vodkas', 'weapon', 'weapons', 'whiskey', 'whiskeys',
+  'whiskies', 'whisky', 'whiskys', 'wine', 'wines',
 ]);
 // Short roots collide with innocent words (ASS in CLASSIC and
 // TYLERBASS, COCK in COCKTAIL/PEACOCK, DICK in DICKENS, JAP in
 // JAPAN, SPIC in SPICE, KNOB in DOORKNOB, ARSE in ARSENAL, PUSSY
-// in PUSSYCAT), so they only block as a whole token, never as a
-// substring. Longer words are safe to match as substrings.
-const USERNAME_BLOCK_COLLISION_ROOTS = ['ass', 'cock', 'dick', 'jap', 'spic', 'knob', 'arse', 'pussy'];
-const USERNAME_BLOCK_SUBSTRINGS = [...USERNAME_BLOCK_WORDS].filter(w => w.length >= 4 && !USERNAME_BLOCK_COLLISION_ROOTS.some(r => w.includes(r)));
+// in PUSSYCAT, CUM in DOCUMENT/CUCUMBER/ACCUMULATE, ANAL in
+// ANALYSIS/ANALYST/CANAL/BANAL), so they only block as a whole
+// token, never as a substring. Longer words are safe to match as
+// substrings. Impersonation names (DUELLO, ADMIN, SUPPORT,
+// OFFICIAL) are also token-only by design, so fans and ordinary
+// words pass (DUELLOFAN, SUPPORTER, UNOFFICIAL, ADMINISTRATOR).
+// MODERATOR stays substring — no innocent use.
+const USERNAME_BLOCK_COLLISION_ROOTS = ['ass', 'cock', 'dick', 'jap', 'spic', 'knob', 'arse', 'pussy', 'cum', 'anal', 'duello', 'admin', 'support', 'official', 'bets'];
+// 'assault' contains the 'ass' root, so the filter below would
+// make it token-only — but it is a violence word, not an 'ass'
+// word, so it stays substring-blocked via this override.
+const USERNAME_BLOCK_SUBSTRING_OVERRIDES = ['assault'];
+const USERNAME_BLOCK_SUBSTRINGS = [...USERNAME_BLOCK_WORDS].filter(w => w.length >= 4 && !USERNAME_BLOCK_COLLISION_ROOTS.some(r => w.includes(r))).concat(USERNAME_BLOCK_SUBSTRING_OVERRIDES);
 // Confidently innocent words that happen to contain a blocked
 // substring (SHITAKE, PRICKLY, PACHINKO, PEDAGOGY, SALTWATER,
-// SMARTWATCH, SWANK, MISHIT, ...). Narrow by design: anything
-// ambiguous stays blocked.
+// SMARTWATCH, SWANK, MISHIT, PENINSULA/PENINSULAR for PENIS,
+// JANUS/URANUS for ANUS, BREASTSTROKE for BREAST, GRAPE/SCRAPE/
+// DRAPE for RAPE, PEDOMETER for PEDO, SEAWEED for WEED,
+// METHOD/METHANE/AMETHYST for METH, HEROINE for HEROIN,
+// CRACKER/CRACKLE for CRACK, DENUDE for NUDE, ...). Narrow by
+// design: anything ambiguous stays blocked.
 const USERNAME_INNOCENT_WORDS = new Set([
   'cutwater', 'cutwaters', 'flatwater', 'flatwaters', 'meltwater', 'meltwaters', 'mishit', 'mishits',
   'mishitting', 'pachinko', 'pachinkos', 'pedagog', 'pedagogic', 'pedagogics', 'pedagogies', 'pedagogs',
@@ -114,9 +191,37 @@ const USERNAME_INNOCENT_WORDS = new Set([
   'pricklier', 'prickliest', 'prickling', 'prickly', 'pricky', 'saltwater', 'saltwaters', 'shitake',
   'shitakes', 'smartwatch', 'swank', 'swanked', 'swanker', 'swankest', 'swankier', 'swankiest',
   'swankily', 'swankiness', 'swanking', 'swanks', 'swanky', 'wristwatch',
+  'breaststroke', 'breaststrokes', 'janus', 'peninsula', 'peninsular', 'uranus',
+  'crape', 'crapes', 'drape', 'draped', 'draper', 'drapers', 'drapery', 'drapes',
+  'grape', 'grapefruit', 'grapefruits', 'grapes', 'grapevine', 'grapevines',
+  'pedology', 'pedometer', 'pedometers', 'scrape', 'scraped', 'scraper',
+  'scrapers', 'scrapes', 'scraping', 'trapeze', 'trapezes',
+  'amethyst', 'amethysts', 'crackdown', 'crackdowns', 'crackerjack',
+  'crackerjacks', 'cracked', 'cracker', 'crackers', 'crackle', 'crackles',
+  'crackling', 'crackpot', 'crackpots', 'denude', 'denuded', 'denudes',
+  'denuding', 'duckweed', 'duckweeds', 'fireweed', 'heroine', 'heroines',
+  'methane', 'methanol', 'method', 'methodologies', 'methodology', 'methods',
+  'methyl', 'milkweed', 'milkweeds', 'pondweed', 'pondweeds', 'ragweed',
+  'seaweed', 'seaweeds', 'tumbleweed', 'tumbleweeds',
+  'bombard', 'bombarded', 'bombardier', 'bombardiers', 'bombardment',
+  'bombards', 'bombastic', 'bombshell', 'bombshells', 'gingerbeer',
+  'gingerbeers', 'killjoy', 'killjoys', 'overshoot', 'overshoots',
+  'photoshoot', 'photoshoots', 'rootbeer', 'rootbeers', 'skill', 'skilled',
+  'skillful', 'skillfully', 'skillset', 'skillsets', 'skillet', 'skillets',
+  'skills', 'swine', 'swines', 'twine', 'twines', 'unskilled',
 ]);
 function usernameHasProfanity(username) {
   const s = String(username || '').toLowerCase();
+  // '1488' is a hate symbol made of digits, so it never appears in
+  // the letter tokens. Check the alphanumeric form (separators
+  // removed) so '1_488' is caught too. Do NOT block '88' alone.
+  const alnum = s.replace(/[^a-z0-9]/g, '');
+  if (alnum.includes('1488')) return true;
+  // '69' is a sexual reference but also a birth year (1969), so it
+  // only blocks as a whole number token, never inside a longer
+  // number. '1969' passes; '69' and 'x69x' are blocked.
+  const numbers = s.split(/[^0-9]+/).filter(Boolean);
+  if (numbers.includes('69')) return true;
   const tokens = s.split(/[^a-z]+/).filter(Boolean);
   const check = (t) => {
     if (USERNAME_BLOCK_WORDS.has(t)) return true;
@@ -679,6 +784,37 @@ async function notifyFriendRequestPush(sender, target) {
     return { sent: sentCount > 0, attempted: tokens.length, sentCount, results };
   } catch (e) {
     console.error('Friend-request push failed:', e.message);
+    return { sent: false, reason: 'error' };
+  }
+}
+// v278 (Jeff, Dec 10, 2026): the friend-request-accepted push. Same
+// shape and gates as the friend-request push, but the recipient is
+// the ORIGINAL requester (the one who sent the request) and the
+// body names the accepter: "@<accepter> accepted your friend
+// request!". It is gated on the requester's Friend requests toggle,
+// so it only fires if that user has friend-request pushes enabled.
+// Fire and forget — a push failure can never break the accept.
+async function notifyFriendRequestAccepted(accepter, requester) {
+  try {
+    if (!requester || !requester.id || requester.isPersona) return { sent: false, reason: 'not-a-user' };
+    if (requester.push_enabled === false) return { sent: false, reason: 'disabled' };
+    if (requester.push_friend_requests === false) return { sent: false, reason: 'disabled-friend-requests' };
+    const toks = await q('SELECT token FROM push_tokens WHERE user_id=$1', [requester.id]);
+    const tokens = (toks.rows || []).map(r => r.token).filter(Boolean);
+    if (!tokens.length) return { sent: false, reason: 'no-token' };
+    if (!apnsConfigured()) return { sent: false, reason: 'apns-not-configured' };
+    const body = '@' + accepter.username + ' accepted your friend request!';
+    const payload = { aps: { alert: { title: 'Duello', body }, sound: 'default', 'content-available': 1 }, type: 'friend-request-accepted' };
+    const results = [];
+    for (const t of tokens) {
+      const r = await sendApnsPush(t, payload);
+      results.push({ ok: r.ok, status: r.status, reason: r.reason || null });
+      if (r.status === 410) { try { await q('DELETE FROM push_tokens WHERE user_id=$1 AND token=$2', [requester.id, t]); } catch {} }
+    }
+    const sentCount = results.filter(r => r.ok).length;
+    return { sent: sentCount > 0, attempted: tokens.length, sentCount, results };
+  } catch (e) {
+    console.error('Friend-request-accepted push failed:', e.message);
     return { sent: false, reason: 'error' };
   }
 }
@@ -3576,6 +3712,8 @@ const server = http.createServer(async (req, res) => {
         if (existing.from_user_id === user.id) return sendJson(res, 400, { error: 'Request already sent.' });
         // They already asked you: their request becomes the friendship.
         await q("UPDATE friend_requests SET status='accepted' WHERE id=$1", [existing.id]);
+        // v278: the original requester (target) gets the accepted push.
+        notifyFriendRequestAccepted(user, target).catch(() => {});
         return sendJson(res, 200, { accepted: true });
       }
       await q('INSERT INTO friend_requests (from_user_id, to_user_id) VALUES ($1,$2)', [user.id, target.id]);
@@ -3594,8 +3732,12 @@ const server = http.createServer(async (req, res) => {
       if (!sender) return sendJson(res, 400, { error: 'That player is not available.' });
       const reqRow = (await q("SELECT * FROM friend_requests WHERE from_user_id=$1 AND to_user_id=$2 AND status='pending'", [sender.id, user.id])).rows[0];
       if (!reqRow) return sendJson(res, 404, { error: 'No friend request from that player.' });
-      if (b.accept) await q("UPDATE friend_requests SET status='accepted' WHERE id=$1", [reqRow.id]);
-      else await q('DELETE FROM friend_requests WHERE id=$1', [reqRow.id]);
+      if (b.accept) {
+        await q("UPDATE friend_requests SET status='accepted' WHERE id=$1", [reqRow.id]);
+        // v278: the original requester gets a push (fire and forget —
+        // a push failure never breaks the accept).
+        notifyFriendRequestAccepted(user, sender).catch(() => {});
+      } else await q('DELETE FROM friend_requests WHERE id=$1', [reqRow.id]);
       return sendJson(res, 200, { ok: true });
     }
     if (pathname === '/api/friends/remove' && req.method === 'POST') {
@@ -3626,6 +3768,9 @@ const server = http.createServer(async (req, res) => {
         if (existing.status === 'accepted') return sendJson(res, 200, { ok: true, alreadyFriends: true });
         if (existing.from_user_id === user.id) {
           await q("UPDATE friend_requests SET status='accepted' WHERE id=$1", [existing.id]);
+          // v278: the original requester (user) gets the accepted push;
+          // the accepter here is the sender of the text link.
+          notifyFriendRequestAccepted(sender, user).catch(() => {});
           return sendJson(res, 200, { ok: true, accepted: true });
         }
         return sendJson(res, 200, { ok: true, alreadyRequested: true });

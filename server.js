@@ -3375,16 +3375,17 @@ const server = http.createServer(async (req, res) => {
         } else if (url.searchParams.has('challenge')) {
           html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello Crossword Game">', '<meta property="og:title" content="Play Duello">');
         } else if (url.searchParams.has('invite')) {
-          // v283 (Jeff, Dec 11, 2026): an invite link previews as
-          // "Friend request from @<inviter>" with the app icon —
-          // the message text above the card says "Let's be
-          // friends on Duello!". (v190 had it preview as
-          // "Sign Up".) Mirror the ?friend= lookup: canonical
-          // username from the users table, and a nonexistent
-          // inviter falls back to the plain landing preview.
+          // v284 (Jeff, Dec 11, 2026): an invite link previews as
+          // "Add friend - @<inviter>" — the same in-link text as
+          // the profile share — but with the app icon, not the
+          // share card. The message text above the card says
+          // "Let's be friends on Duello!". Mirror the ?friend=
+          // lookup: canonical username from the users table, and a
+          // nonexistent inviter falls back to the plain landing
+          // preview.
           const iu = await getUserByUsername(String(url.searchParams.get('invite') || '').trim().toLowerCase());
           if (iu) {
-            html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello Crossword Game">', '<meta property="og:title" content="Friend request from @' + iu.username + '">');
+            html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello Crossword Game">', '<meta property="og:title" content="Add friend - @' + iu.username + '">');
           }
         } else if (url.searchParams.has('puzzle')) {
           html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello Crossword Game">', '<meta property="og:title" content="Daily Puzzle">');
@@ -3888,9 +3889,16 @@ const server = http.createServer(async (req, res) => {
       // child rows first (no ON DELETE CASCADE on these foreign keys).
       // The session that called this is deleted too, so the token stops
       // working the moment the account is gone.
+      // v284: games where this user is the opponent must be detached
+      // (opponent_id=NULL) or games_opponent_id_fkey blocks the user
+      // delete — proven in production Dec 11, 2026. Those rows stay in
+      // the other player's history; display reads the opponent
+      // name/username/photo from the game state JSON, so nothing
+      // visible changes for them.
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+        await client.query('UPDATE games SET opponent_id=NULL WHERE opponent_id=$1', [user.id]);
         await client.query('DELETE FROM sessions WHERE user_id=$1', [user.id]);
         await client.query('DELETE FROM friend_requests WHERE from_user_id=$1 OR to_user_id=$1', [user.id]);
         await client.query('DELETE FROM games WHERE user_id=$1', [user.id]);

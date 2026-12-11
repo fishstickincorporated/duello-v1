@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 283;
+const APP_VERSION = 284;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2194,7 +2194,7 @@ async function shareProfileCard() {
   if (!me) return;
   hapticLight();
   uploadShareCard();
-  const msg = 'Add me as a friend on Duello⚔️ https://duellogame.com/?friend=' + encodeURIComponent(me.username);
+  const msg = 'Let\'s be friends on Duello!⚔️ https://duellogame.com/?friend=' + encodeURIComponent(me.username);
   // v200 pattern: the sms: jump backgrounds the app at once and can
   // swallow the haptic bridge call — give the buzz a beat first.
   setTimeout(() => { shareText(msg); }, 80);

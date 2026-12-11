@@ -30,15 +30,16 @@
   .links a { color: #b3b2b1; text-decoration: none; }
 </style>
 <script>
-  // v283 (Jeff, Dec 11, 2026): an ?invite= landing means the
-  // recipient does NOT have the app (Universal Links open the
-  // app directly when installed) — send them to get it.
+  // v284 (Jeff, Dec 11, 2026): an ?invite= or ?friend= landing
+  // means the recipient does NOT have the app (Universal Links
+  // open the app directly when installed) — send them to get it.
   // TEMPORARY: this TestFlight join URL must be swapped for the
   // live App Store URL at launch (here and on the badge link).
   // Client-side only, never a server redirect: the iMessage
-  // preview fetcher must keep getting the "Friend request
-  // from @<user>" card, and fetchers do not run JS.
-  if (new URLSearchParams(location.search).has('invite')) {
+  // preview fetcher must keep getting the "Add friend - @<user>"
+  // card, and fetchers do not run JS.
+  const landingParams = new URLSearchParams(location.search);
+  if (landingParams.has('invite') || landingParams.has('friend')) {
     location.replace('https://testflight.apple.com/join/h4BUb4yE');
   }
 </script>

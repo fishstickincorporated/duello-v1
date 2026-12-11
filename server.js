@@ -2313,6 +2313,18 @@ function runBotTurn(game) {
   // Returns true if the bot moved, false if it passed / was skipped.
   if (game.status !== 'active' || game.turn !== 'bot') return false;
   if (game.clocks.bot <= 0) { game.turn = 'human'; game.turnStartedAt = Date.now(); return false; }
+  // v281: the final move was the persona's last. This turn only
+  // drained its remaining clock (botThinkMsFor); it never moves
+  // again. Before this, the normal think's clock-1000 cap shrank
+  // to fit the 1-8s left, so the persona kept moving and its
+  // actual last move landed at ~1s — reading 0:00 once poll
+  // latency and the floored display took their cut (Jeff, Dec 11,
+  // 2026). Clear any precomputed move so it can never apply.
+  if (game.botType === 'persona' && game.personaFinalMoveDone) {
+    game.pendingBotMove = null;
+    game.turn = 'human'; game.turnStartedAt = Date.now();
+    return false;
+  }
   if (game.pendingBotMove) {
     const { move, bestScore } = game.pendingBotMove;
     game.pendingBotMove = null;
@@ -2365,9 +2377,9 @@ function runBotTurn(game) {
   return true;
 }
 function markPersonaMovePlayed(game) {
-  // Spends the persona final-move flag once the final move is played,
-  // so the next turn under 20s uses the normal think and the clock
-  // runs out mid-think instead of granting another final move.
+  // Spends the persona final-move flag once the final move is played.
+  // v281: from here the persona gets no more moves — its next turn
+  // drains the remaining clock to 0 (botThinkMsFor / runBotTurn).
   if (game.botType === 'persona' && game.personaFinalMovePending) { game.personaFinalMoveDone = true; game.personaFinalMovePending = false; }
 }
 
@@ -2441,13 +2453,16 @@ async function advanceBotTurnIfReady(game, user) {
   // of waiting out the think and only then handing the turn back.
   if (game.clocks.bot <= 0) { game.turn = 'human'; game.turnStartedAt = Date.now(); game.botThinkUntil = null; return false; }
   const until = game.botThinkUntil || (game.turnStartedAt + botThinkMsFor(game));
-  // A persona never moves in under 3 seconds, even at the end: the
-  // think functions already floor at 3000ms, but the poll tolerance
-  // below could still play a short think early, so the turn itself
-  // is gated. The turn start is recovered from the stored think
+  // A persona never moves in under 3 seconds: the think functions
+  // already floor at 3000ms, but the poll tolerance below could
+  // still play a short think early, so the turn itself is gated.
+  // The turn start is recovered from the stored think
   // (botThinkUntil - botThinkMs), because turnStartedAt drifts
-  // forward on every settleClock.
-  if (game.botType === 'persona' && Number.isFinite(game.botThinkUntil) && Number.isFinite(game.botThinkMs)) {
+  // forward on every settleClock. v281: the final move and the
+  // post-final clock drain are exempt — on an already-low clock
+  // their think is deliberately under 3s so the move lands with
+  // time left instead of the gate holding it to a 0s landing.
+  if (game.botType === 'persona' && !game.personaFinalMovePending && !game.personaFinalMoveDone && Number.isFinite(game.botThinkUntil) && Number.isFinite(game.botThinkMs)) {
     const turnStart = game.botThinkUntil - game.botThinkMs;
     if (Date.now() < turnStart + 3000) return false;
   }
@@ -2459,7 +2474,13 @@ async function advanceBotTurnIfReady(game, user) {
   // Tolerance is capped: half of a 33s persona think would let an
   // early poll play the move at ~17s. 2500ms matches the old
   // tolerance exactly for 5s thinks and 1000ms for 2s thinks.
-  const tol = Math.max(500, Math.min(thinkSpan / 2, 2500));
+  // v281: no tolerance on the final move or the post-final drain —
+  // running either early would land the final move above its
+  // rolled 1-8s, or hand the turn back with persona clock left
+  // and grant the extra move the final-move rule exists to prevent.
+  const tol = (game.botType === 'persona' && (game.personaFinalMovePending || game.personaFinalMoveDone))
+    ? 0
+    : Math.max(500, Math.min(thinkSpan / 2, 2500));
   if (Date.now() < until - tol) return false;
   settleClock(game);
   const moved = runBotTurn(game);
@@ -2515,7 +2536,7 @@ function scheduleBotMove(game) {
       // short placeholder, so the client re-polls at the revised
       // time. The final move keeps its clock-based timing (it must
       // land with 1-8s left), so it is never revised here.
-      if (g2.botType === 'persona' && !g2.personaFinalMovePending) {
+      if (g2.botType === 'persona' && !g2.personaFinalMovePending && !g2.personaFinalMoveDone) {
         // The first move is quick — 5-11s, averaging 8s — so the
         // game gets going instead of opening on a long stare. Later
         // moves think in proportion to the move they are about to
@@ -2534,9 +2555,11 @@ function scheduleBotMove(game) {
         } else if (g2.clocks.human <= 0 && Number.isFinite(g2.personaShotClockThinkMs)) {
           // v160 shot clock: the think rolled once in startBotTurn —
           // easy moves, ~6s average; 1 in 6 it runs past the 12s
-          // window so the countdown expires first. Capped by the
-          // persona's own clock, like every other think.
-          g2.botThinkMs = Math.max(3000, Math.min(g2.personaShotClockThinkMs, g2.clocks.bot - 1000));
+          // window so the countdown expires first. v281: capped at
+          // the final-move reserve (clock - 11750), like the normal
+          // think, so a 15s skip roll cannot jump the persona from
+          // over 20s to ~1s and starve the final move.
+          g2.botThinkMs = Math.max(3000, Math.min(g2.personaShotClockThinkMs, g2.clocks.bot - 11750));
         } else {
           g2.botThinkMs = personaThinkMsForMove(move.score, bestScore, g2.clocks.bot);
           // v157 byoyomi: the revised think is the one that actually
@@ -2558,6 +2581,11 @@ function scheduleBotMove(game) {
 // a big play is slow, even in a bot-only stretch.
 function botThinkMsFor(game) {
   if (game.botType === 'persona') {
+    // v281: after the final move the persona never moves again —
+    // this turn just drains its remaining 1-8s to 0, then
+    // runBotTurn hands the turn back (and the human gets the 12s
+    // shot clock, or both clocks are 0 and the game ends).
+    if (game.personaFinalMoveDone) return Math.max(250, game.clocks.bot);
     // v160 byoyomi: when the human clock is at 0, the persona is the
     // countdown player — easy moves, averaging 6s, and 1 in 6 times
     // it lets the 12s countdown expire. The think was rolled once
@@ -2565,15 +2593,22 @@ function botThinkMsFor(game) {
     // and the scheduleBotMove revision agree on one value; two
     // independent rolls would play the earlier of the two. The
     // final-move think (1-8s left on the persona clock) keeps its
-    // clock-based timing and is never replaced here. Fallback to
-    // the v157 7s cap when no stored think exists (a game loaded
-    // mid-turn from before v160).
+    // clock-based timing and is never replaced here.
     const think = personaThinkMs(game);
     if (game.clocks.human <= 0) {
       if (!game.personaFinalMovePending && Number.isFinite(game.personaShotClockThinkMs)) {
-        return Math.max(3000, Math.min(game.personaShotClockThinkMs, game.clocks.bot - 1000));
+        // v281: reserve cap, matching the scheduleBotMove revision,
+        // so the placeholder and the revision agree and a skip roll
+        // cannot jump the persona past the final-move window.
+        return Math.max(3000, Math.min(game.personaShotClockThinkMs, game.clocks.bot - 11750));
       }
-      return Math.min(think, 7000);
+      // Final move on the countdown: it must land inside the 12s
+      // window, so cap the think at 11s (1s margin for the poll).
+      // v281: was 7000, which landed the final move with up to 12s
+      // left from a 19s clock; 11s keeps the landing inside 1-8s.
+      // The no-stored-think fallback is the 5s placeholder, under
+      // either cap.
+      return Math.min(think, 11000);
     }
     return think;
   }
@@ -2593,7 +2628,7 @@ function startBotTurn(game) {
   // game ends by score. The final move is exempt: it keeps its
   // clock-based timing (1-8s left). Cleared on every other turn so
   // a stale value never leaks into a normal think.
-  if (game.botType === 'persona' && game.clocks.human <= 0 && !game.personaFinalMovePending) {
+  if (game.botType === 'persona' && game.clocks.human <= 0 && !game.personaFinalMovePending && !game.personaFinalMoveDone) {
     game.personaShotClockThinkMs = Math.random() < 1 / 6 ? 15000 : 4000 + Math.floor(Math.random() * 4000);
   } else {
     game.personaShotClockThinkMs = null;

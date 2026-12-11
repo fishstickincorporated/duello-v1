@@ -598,13 +598,31 @@
     // The one exception is the final move: once the persona clock is
     // under 20 seconds, they always get exactly one more move, played
     // with 1-8 seconds left on their clock. After that move the pending
-    // flag is spent (see runBotTurn), so later turns use the normal
-    // think and the clock runs out mid-think, which the out-of-time
-    // skip handles.
-    // A persona never moves in under 3 seconds, even on the final
-    // move: the think is at least 3000ms, and the turn is skipped
-    // outright if the clock cannot hold it (see advanceBotTurnIfReady).
-    if (game.personaFinalMovePending) return Math.max(3000, game.clocks.bot - ((1 + Math.floor(Math.random() * 8)) * 1000));
+    // flag is spent (see runBotTurn) and the persona gets no more
+    // moves: its next turn just drains the remaining clock to 0
+    // (see botThinkMsFor / runBotTurn in server.js).
+    // v281 (Jeff, Dec 11, 2026): this formula alone never got to
+    // work, because the PREVIOUS normal move's think was capped at
+    // clock-1000 (personaThinkMsForMove), so it usually landed the
+    // persona at exactly 1s and the final turn started there — the
+    // 3s minimum think then ran the clock to 0 before the move
+    // could land (the display sat at 0:00 and the move was skipped).
+    // The normal think now reserves 11.75s (see below), so the
+    // final turn starts at 11.75-19s and this think is >= 3000ms
+    // with the landing second uniform over 1-8. The 750ms buffer
+    // covers poll latency: settleClock charges the real elapsed
+    // time, and the display floors to whole seconds, so landing
+    // exactly on a whole second read as one second less (0:00 for
+    // a 1s landing). On an already-low clock (a no-move pass can
+    // drop it under the reserve) the target is drawn only from the
+    // seconds the clock can actually land on, and the think is
+    // allowed under 3s rather than forcing a 0s landing.
+    if (game.personaFinalMovePending) {
+      const clock = game.clocks.bot;
+      const maxTarget = Math.max(1, Math.min(8, Math.floor((clock - 1000) / 1000)));
+      const target = 1 + Math.floor(Math.random() * maxTarget);
+      return Math.max(250, clock - target * 1000 - 750);
+    }
     // Short placeholder only: the real think is set from the move
     // itself once scheduleBotMove picks it (see
     // personaThinkMsForMove), so a weak filler is spotted in seconds
@@ -621,12 +639,20 @@
     // (passed in as bestScore), so a near-best play takes a long think
     // and a filler is quick, and the full 7-33s range gets used. A
     // couple of seconds of jitter keeps it from feeling mechanical.
-    // Never think past the clock: a long think on a short clock would
-    // forfeit the move outright. And never under 3 seconds: a persona
-    // never moves that fast, even at the end.
+    // Never under 3 seconds: a persona never moves that fast.
+    // v281: the cap reserves the final-move window instead of
+    // thinking down to clock-1000. The old cap let this move jump
+    // straight past the under-20s final-move arm and land at 1s,
+    // so the final turn started at 1s and its 3s minimum think
+    // ran the clock to 0 before the move landed (Jeff, Dec 11,
+    // 2026: the last move always at 0s). Capping the landing at
+    // >= 11.75s means the next turn is the final move with enough
+    // clock for a >= 3s think landing on a uniform 1-8s (see
+    // personaThinkMs). Only binds when the clock is under ~45s;
+    // the move count is unchanged.
     const frac = bestScore > 0 ? Math.max(0, Math.min(1, score / bestScore)) : 0;
     const think = Math.min(33000, 7000 + frac * 26000 + Math.floor(Math.random() * 2000));
-    if (Number.isFinite(clockMs) && clockMs > 0) return Math.max(3000, Math.min(think, clockMs - 1000));
+    if (Number.isFinite(clockMs) && clockMs > 0) return Math.max(3000, Math.min(think, clockMs - 11750));
     return think;
   }
 

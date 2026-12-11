@@ -707,9 +707,14 @@ async function initDb() {
     to_user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','declined','expired','cancelled')),
     game_id INT REFERENCES games(id) ON DELETE SET NULL,
+    rematch_of_game_id INT REFERENCES games(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CHECK (from_user_id <> to_user_id)
   )`);
+  // v285: Play Again rematches carry the finished game they came
+  // from, so the accept can alternate who moves first. Existing
+  // databases get the column idempotently here.
+  await pool.query('ALTER TABLE challenges ADD COLUMN IF NOT EXISTS rematch_of_game_id INT REFERENCES games(id) ON DELETE SET NULL');
   // v193: one live challenge per pair. The SELECT-first check in
   // POST /api/challenges closes the normal case, but two creates
   // racing through the same instant both pass it and insert — the
@@ -1512,6 +1517,11 @@ function newGame(user, botType, persona, opponent) {
   const premiums = makePremiums();
   const board = emptyBoard();
   board.__premiums = premiums; // solver reads premiums from here; stripped on save/serialize
+  // v285: who moves first is random in a fresh game, and it is
+  // recorded (firstTurnSide) so a Play Again rematch can alternate
+  // it even if this game ends before anyone actually moves. The
+  // rematch accept overwrites turn + firstTurnSide together.
+  const firstTurnSide = Math.random() < 0.5 ? 'human' : 'bot';
   const game = {
     userId: user.id, botType, botElo, version: 1,
     persona: persona ? { id: persona.id, username: persona.username, firstName: persona.first_name, lastName: persona.last_name, photoData: persona.photo_url } : null,
@@ -1530,7 +1540,7 @@ function newGame(user, botType, persona, opponent) {
     humanRack: drawRack(), botRack: drawRack(),
     scores: { human: 0, bot: 0 },
     clocks: { human: 240000, bot: 240000 },
-    turn: Math.random() < 0.5 ? 'human' : 'bot',
+    turn: firstTurnSide, firstTurnSide,
     turnStartedAt: Date.now(),
     // Bot think: bot does NOT move instantly. Client shows a 5s wind-down,
     // then fetches; the server only runs the bot once think time has elapsed.
@@ -1576,6 +1586,23 @@ function newGame(user, botType, persona, opponent) {
   // human game, whichever side starts.
   if (game.turn === 'bot' && botType !== 'human') { game.botThinkMs = botThinkMsFor(game); game.botThinkUntil = Date.now() + game.botThinkMs; }
   return game;
+}
+// v285: the user id who moved (or was to move) first in a stored
+// human game. New games record firstTurnSide; older rows infer it
+// from the first moveLog entry (passes are logged too, so the
+// first entry is the first actor). Null when neither exists (a
+// pre-v285 game that ended before any action) — the rematch then
+// keeps its random first mover.
+function firstMoverUserId(row, state) {
+  const st = state || {};
+  let side = st.firstTurnSide;
+  if (side !== 'human' && side !== 'bot') {
+    const first = Array.isArray(st.moveLog) ? st.moveLog[0] : null;
+    side = first && first.side;
+  }
+  if (side === 'human') return row.user_id != null ? row.user_id : st.userId;
+  if (side === 'bot') return row.opponent_id != null ? row.opponent_id : st.opponentId;
+  return null;
 }
 function stripBoard(board) { return board.map(row => row.slice()); }
 function isFreshGame(game) {
@@ -4279,16 +4306,39 @@ const server = http.createServer(async (req, res) => {
       // for friends, and the server enforces the same rule.
       const fr = (await q("SELECT * FROM friend_requests WHERE ((from_user_id=$1 AND to_user_id=$2) OR (from_user_id=$2 AND to_user_id=$1)) AND status='accepted'", [user.id, target.id])).rows[0];
       if (!fr) return sendJson(res, 400, { error: 'You can only challenge friends.' });
+      // v285: a Play Again rematch names the finished game it came
+      // from. It only counts when that game is a finished human
+      // game between exactly this pair — anything else (a fresh
+      // challenge, a stale or forged id) is a normal challenge
+      // with a random first mover.
+      let rematchOfGameId = null;
+      const rematchReqId = Number(b.rematchOfGameId);
+      if (Number.isInteger(rematchReqId) && rematchReqId > 0) {
+        const prevRow = (await q('SELECT * FROM games WHERE id=$1 AND (user_id=$2 OR opponent_id=$2)', [rematchReqId, user.id])).rows[0];
+        if (prevRow && prevRow.bot_type === 'human'
+          && ((prevRow.user_id === user.id && prevRow.opponent_id === target.id) || (prevRow.user_id === target.id && prevRow.opponent_id === user.id))) {
+          const prevState = typeof prevRow.state === 'string' ? JSON.parse(prevRow.state) : prevRow.state;
+          if (prevState && prevState.status === 'finished') rematchOfGameId = rematchReqId;
+        }
+      }
       await expireStaleChallenges();
       const existing = (await q("SELECT * FROM challenges WHERE ((from_user_id=$1 AND to_user_id=$2) OR (from_user_id=$2 AND to_user_id=$1)) AND status='pending'", [user.id, target.id])).rows[0];
       // v192: idempotent — a retried create (the client retries a
       // POST whose response was lost in a blip) returns the same
       // pending challenge instead of a 400, so a retry can never
-      // surface as a failure or strand the challenger.
-      if (existing) return sendJson(res, 200, { id: Number(existing.id), status: 'pending' });
+      // surface as a failure or strand the challenger. v285: if the
+      // retry (or a Play Again tap against a reverse-direction
+      // pending challenge) carries the rematch link the row lacks,
+      // stamp it so the accept still alternates the first mover.
+      if (existing) {
+        if (rematchOfGameId && !existing.rematch_of_game_id) {
+          await q('UPDATE challenges SET rematch_of_game_id=$1 WHERE id=$2', [rematchOfGameId, existing.id]);
+        }
+        return sendJson(res, 200, { id: Number(existing.id), status: 'pending' });
+      }
       let ins;
       try {
-        ins = await q('INSERT INTO challenges (from_user_id, to_user_id) VALUES ($1,$2) RETURNING id', [user.id, target.id]);
+        ins = await q('INSERT INTO challenges (from_user_id, to_user_id, rematch_of_game_id) VALUES ($1,$2,$3) RETURNING id', [user.id, target.id, rematchOfGameId]);
       } catch (e) {
         // v193: the race the index closes — two creates in the same
         // instant both passed the SELECT above; the second insert
@@ -4296,7 +4346,12 @@ const server = http.createServer(async (req, res) => {
         // the row that won, exactly like the SELECT-first path.
         if (e && e.code === '23505') {
           const raced = (await q("SELECT * FROM challenges WHERE ((from_user_id=$1 AND to_user_id=$2) OR (from_user_id=$2 AND to_user_id=$1)) AND status='pending'", [user.id, target.id])).rows[0];
-          if (raced) return sendJson(res, 200, { id: Number(raced.id), status: 'pending' });
+          if (raced) {
+            if (rematchOfGameId && !raced.rematch_of_game_id) {
+              await q('UPDATE challenges SET rematch_of_game_id=$1 WHERE id=$2', [rematchOfGameId, raced.id]);
+            }
+            return sendJson(res, 200, { id: Number(raced.id), status: 'pending' });
+          }
         }
         throw e;
       }
@@ -4340,8 +4395,42 @@ const server = http.createServer(async (req, res) => {
         const challenger = (await q('SELECT * FROM users WHERE id=$1', [ch.from_user_id])).rows[0];
         if (!challenger) return sendJson(res, 400, { error: 'That player is no longer available.' });
         const game = newGame(challenger, 'human', null, user);
+        // v285: Play Again alternation — whoever moved first in the
+        // finished game moves second here, regardless of who pressed
+        // Play Again or who accepts. Roles stay as challenged
+        // (challenger = 'human' side, recipient = 'bot' side); only
+        // the initial turn flips, a state random first movers
+        // already produce, so clocks/presence/Elo/history paths are
+        // unchanged. The new firstTurnSide carries the chain.
+        if (ch.rematch_of_game_id) {
+          const prevRow = (await q('SELECT * FROM games WHERE id=$1 AND (user_id=$2 OR opponent_id=$2)', [ch.rematch_of_game_id, user.id])).rows[0];
+          if (prevRow && prevRow.bot_type === 'human') {
+            const prevState = typeof prevRow.state === 'string' ? JSON.parse(prevRow.state) : prevRow.state;
+            const prevFirst = firstMoverUserId(prevRow, prevState);
+            if (prevFirst === challenger.id || prevFirst === user.id) {
+              const firstMoverId = prevFirst === challenger.id ? user.id : challenger.id;
+              game.turn = firstMoverId === challenger.id ? 'human' : 'bot';
+              game.firstTurnSide = game.turn;
+              game.rematchOfGameId = Number(ch.rematch_of_game_id);
+            }
+          }
+        }
         await saveGameRow(game);
         await q("UPDATE challenges SET status='accepted', game_id=$1 WHERE id=$2", [game.id, ch.id]);
+        // v285: seed presence for BOTH players at accept time. The
+        // challenger may have left the app after sending (their
+        // waiting-screen poll is the only accept signal they had),
+        // so without a lastSeen the 30s abandonment window could
+        // never start for them — and the recipient who accepts and
+        // immediately leaves is symmetric. Joining the game touches
+        // presence again, so a player who is actually here is never
+        // charged the accept-to-join seconds beyond the window.
+        presenceTouch(game, challenger.id);
+        presenceTouch(game, user.id);
+        // v285: tell the challenger by push too (the text-accept
+        // path already did) — if they left the app, the tap opens
+        // the live game; if they stayed, their poll joins as before.
+        notifyChallengeAccepted(challenger, user, game.id).catch(() => {});
         return sendJson(res, 200, { ok: true, status: 'accepted', gameId: game.id });
       }
       if (req.method === 'POST' && action === 'cancel') {
@@ -4375,6 +4464,10 @@ const server = http.createServer(async (req, res) => {
       const game = newGame(sender, 'human', null, user);
       await saveGameRow(game);
       const ins = await q("INSERT INTO challenges (from_user_id, to_user_id, status, game_id) VALUES ($1,$2,'accepted',$3) RETURNING id", [sender.id, user.id, game.id]);
+      // v285: seed presence at accept, same as the challenge
+      // respond path — the sender is away by design here.
+      presenceTouch(game, sender.id);
+      presenceTouch(game, user.id);
       notifyChallengeAccepted(sender, user, game.id).catch(() => {});
       return sendJson(res, 200, { ok: true, gameId: game.id, challengeId: Number(ins.rows[0].id) });
     }
@@ -4426,6 +4519,44 @@ const server = http.createServer(async (req, res) => {
       const out = serializeGame(game, user);
       if (game.status === 'finished') out.stats = gameStatsPayload(game);
       return sendJson(res, 200, out);
+    }
+    // v285: live human games the caller can jump into. A challenge
+    // accepted while the challenger was out of the app used to be
+    // unreachable — the waiting-screen poll was their only accept
+    // signal, history lists finished games only, and boot resumed
+    // offline bot games only. The client checks this on boot, on
+    // foreground return, and on the 5s challenge poll, and opens
+    // the newest joinable game. Presence is adjudicated here first
+    // (same checks, same order as a game GET): a caller who stayed
+    // away past the 30s window in a started game has abandoned it
+    // and is not handed it back, an opponent who did the same has
+    // lost it, and the v283 out-of-time exemption applies to both.
+    // A game the caller already Left (out-of-time play-out) is
+    // never handed back. checkedIn says whether this player has
+    // ever loaded the game — false is the accepted-while-away case.
+    if (pathname === '/api/games/active-human' && req.method === 'GET') {
+      const user = await authUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
+      const r = await q("SELECT id, user_id, opponent_id, bot_type, state, created_at, updated_at FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='active' AND bot_type='human' ORDER BY updated_at DESC LIMIT 10", [user.id]);
+      const games = [];
+      for (const row of (r.rows || [])) {
+        const g = loadGameRow(row);
+        if (!g || g.botType !== 'human' || g.status !== 'active') continue;
+        const { isOpp, mySide } = gameSides(g, user);
+        if (g.leftBy && g.leftBy === mySide) continue;
+        if (await presenceCheckSelfExit(g, user)) continue;
+        if (await presenceCheckExit(g, user)) continue;
+        if (g.status !== 'active') continue;
+        const opp = isOpp ? g.challenger : g.opponent;
+        games.push({
+          id: g.id, started: !!g.started,
+          checkedIn: !!(g.checkedIn && g.checkedIn[user.id]),
+          myTurn: g.turn === mySide,
+          opponent: opp ? { username: opp.username || null, firstName: opp.firstName || null } : null,
+          createdAt: row.created_at, updatedAt: row.updated_at,
+        });
+      }
+      return sendJson(res, 200, { games });
     }
     // Past Games (v123, item 6): the user's finished games, newest
     // first, as a compact list (opponent, result, score, date) for

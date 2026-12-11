@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 284;
+const APP_VERSION = 285;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -3383,6 +3383,12 @@ async function checkIncomingChallenges() {
   // v192: a push tap stashed before the session was ready lands
   // here, within one poll cycle.
   try { maybeOpenPushChallenge(); } catch {}
+  // v285: a challenge accepted while this player was away (or on
+  // another screen) is a live game they have never entered — open
+  // it from the poll instead of stranding it. Entered games are
+  // left to boot/foreground resume, so the poll never yanks the
+  // player out of the menus for a game they walked away from.
+  try { maybeOpenActiveHumanGame('poll'); } catch {}
 }
 startChallengePoll();
 
@@ -3713,15 +3719,23 @@ function initPushNotifications() {
     P.addListener('registrationError', (e) => {
       updatePushDiag({ registrationEvent: 'error: ' + (e && (e.error || e.message) ? (e.error || e.message) : 'unknown error') });
     });
-    P.addListener('pushNotificationReceived', () => {
+    P.addListener('pushNotificationReceived', (notification) => {
       // Foreground: the 5s poll already shows the window, but a
       // fresh fetch makes it appear at once instead of on the
       // next tick.
+      const d = (notification && notification.data) || {};
+      // v285: an accept push while the app is open (but not on the
+      // waiting screen — that poll owns the join) opens the game.
+      if (d.type === 'challenge-accepted' && d.gameId != null) { openAcceptedGameFromPush(d.gameId); return; }
       try { checkIncomingChallenges(); } catch {}
     });
     P.addListener('pushNotificationActionPerformed', (action) => {
       const d = (action && action.notification && action.notification.data) || {};
       if (d.type === 'challenge' && d.challengeId != null) openChallengeFromPush(d.challengeId);
+      // v285: tapping "@X accepted your challenge" opens the live
+      // game (stashed first, so a cold start or an active game
+      // defers it to the poll instead of losing it).
+      else if (d.type === 'challenge-accepted' && d.gameId != null) openAcceptedGameFromPush(d.gameId);
       else if (d.type === 'friend-request') openFriendRequestsFromPush();
     });
   } catch (e) {
@@ -4247,6 +4261,66 @@ async function joinChallengeGame(gameId) {
     showJoinRetry(gameId);
   }
 }
+// v285: jump into a live human game that was accepted while this
+// player was away. The server list (GET /api/games/active-human)
+// only carries games that are still joinable — presence is
+// adjudicated there, so a game abandoned past the 30s window is
+// already finished and never handed back. Sources:
+//   boot/foreground/push — open the newest joinable game, entered
+//     or not (an app killed mid-game resumes like an offline game);
+//   poll (5s) — only a game this player has never entered
+//     (checkedIn false: accepted while away), so the poll never
+//     yanks them out of the menus for a game they left on purpose.
+// A push tap stashes its game id first, so a cold start, an active
+// game, or an open challenge window defers the open to the poll
+// instead of losing it; a stale stash (game finished/voided) is
+// cleared when the list no longer carries it. Joining goes through
+// joinChallengeGame, whose game GET presence-touches and checks in
+// — that touch is what stops the abandonment clock on return.
+let activeHumanCheckInFlight = false;
+function openAcceptedGameFromPush(gameId) {
+  if (gameId == null) return;
+  try { localStorage.setItem('duello-pending-accepted-game', String(gameId)); } catch {}
+  maybeOpenActiveHumanGame('push', Number(gameId));
+}
+async function maybeOpenActiveHumanGame(source, preferGameId) {
+  if (!token || activeHumanCheckInFlight) return false;
+  if (game && game.status === 'active') return false;
+  // The challenge waiting screen and the rematch wait own their
+  // join (their 1s poll); a Play Online matchmaking search does
+  // not — a live accepted game preempts it below.
+  if ((searchingActive && searchMode !== 'random') || rematchWaiting || joinRetryGameId || challengeModalChallenge) return false;
+  const puzzle = $('puzzleBoardScreen');
+  if (puzzle && !puzzle.classList.contains('hidden')) return false;
+  const auth = $('authScreen');
+  if (auth && !auth.classList.contains('hidden')) return false;
+  activeHumanCheckInFlight = true;
+  try {
+    const d = await api('/api/games/active-human');
+    const list = (d && d.games) || [];
+    let pendingId = preferGameId || null;
+    if (!pendingId) {
+      try { const raw = localStorage.getItem('duello-pending-accepted-game'); if (raw) pendingId = Number(raw); } catch {}
+    }
+    let pick = null;
+    if (pendingId) pick = list.find(g => Number(g.id) === Number(pendingId)) || null;
+    if (!pick && source !== 'poll') pick = list[0] || null;
+    if (!pick && source === 'poll') pick = list.find(g => !g.checkedIn) || null;
+    if (pendingId && (!pick || Number(pick.id) !== Number(pendingId))) {
+      try { localStorage.removeItem('duello-pending-accepted-game'); } catch {}
+    }
+    if (!pick) return false;
+    // Re-check the guards after the fetch: the player may have
+    // started a game or opened a challenge window meanwhile.
+    if (game && game.status === 'active') return false;
+    if ((searchingActive && searchMode !== 'random') || rematchWaiting || joinRetryGameId || challengeModalChallenge) return false;
+    if (searchingActive) cancelSearch(); // matchmaking search yields to the live game
+    try { localStorage.removeItem('duello-pending-accepted-game'); } catch {}
+    await joinChallengeGame(pick.id);
+    return true;
+  } catch { return false; }
+  finally { activeHumanCheckInFlight = false; }
+}
 // v194: the server voided this game (never started, or abandoned) —
 // there is no In progress list anymore, so a player who still has
 // it open must be sent home with a reason, not left staring at a
@@ -4295,7 +4369,11 @@ function enterGameScreen() {
   // Display 4:00 during the countdown, not the server's create-round-trip
   // value (3:59): the clocks only start when the countdown ends (see /start).
   // A resumed offline game keeps its persisted clocks instead (v106).
-  if (!(game.offline && resumeSkipCountdown)) { game.clocks.human = 240000; game.clocks.bot = 240000; }
+  // v285: a late join into an already-started human game (accepted
+  // while away) keeps the server's live clocks — resetting them to
+  // 4:00 here showed a fresh clock on a game already running, and
+  // nothing corrected it on the player's own turn.
+  if (!(game.offline && resumeSkipCountdown) && !(game.botType === 'human' && game.started)) { game.clocks.human = 240000; game.clocks.bot = 240000; }
   gameFetchAt = Date.now(); pending = []; selectedRack = null; armed = {};
   // v260 (Jeff, Dec 7, 2026): a new game starts with NO countdown and
   // NO stale badge. The byoyomi state (side, deadline, last side,
@@ -8412,7 +8490,7 @@ if (typeof document !== 'undefined' && document.addEventListener) {
       // v180: also retry a push registration that never landed.
       // v190: and refresh the Friends list, so an accept that
       // happened while the app was backgrounded shows at once.
-      else { resumeOfflineClocks(); drainOutbox(); checkPersonasVersion(); retryPushRegistration(); try { maybeRefreshFriendsList(); } catch {} }
+      else { resumeOfflineClocks(); drainOutbox(); checkPersonasVersion(); retryPushRegistration(); try { maybeRefreshFriendsList(); } catch {} try { maybeOpenActiveHumanGame('foreground'); } catch {} }
     } catch {}
   });
 }
@@ -9671,10 +9749,14 @@ async function onPlayAgain() {
   // Real human opponent: a challenge popup appears on their screen
   // and they must accept it. Reuses the challenge backend and the
   // same 60s wait / 1s poll as the Friends-page challenge.
+  // v285: the challenge names the finished game it came from, so
+  // the accept alternates who moves first (whoever moved first in
+  // this game moves second in the rematch, whoever pressed).
   const username = game.opponent && game.opponent.username;
+  const rematchOfGameId = game.id;
   let challengeId = null;
   try {
-    const d = await api('/api/challenges', { method: 'POST', body: JSON.stringify({ username }) });
+    const d = await api('/api/challenges', { method: 'POST', body: JSON.stringify({ username, rematchOfGameId }) });
     challengeId = d.id;
   } catch (e) {
     if (!rematchWaiting) return;
@@ -10414,7 +10496,7 @@ function enablePlacedDrag(el, pend) {
   try { await refreshOfflineTotals(); } catch {}
   let resumed = false;
   try { resumed = await maybeResumeOfflineGame(); } catch {}
-  if (!resumed) { show('homeScreen'); try { maybeOpenPuzzleDeepLink(); maybeOpenFriendDeepLink(); maybeOpenChallengeDeepLink(); maybeOpenInviteDeepLink(); maybeOpenPushChallenge(); } catch {} }
+  if (!resumed) { show('homeScreen'); try { maybeOpenPuzzleDeepLink(); maybeOpenFriendDeepLink(); maybeOpenChallengeDeepLink(); maybeOpenInviteDeepLink(); maybeOpenPushChallenge(); maybeOpenActiveHumanGame('boot'); } catch {} }
   // Push notifications (v120): register the listeners and, when the
   // preference is on and iOS permission is already granted,
   // (re-)register the device token. Fire and forget — a push setup
@@ -12726,7 +12808,7 @@ $('authForm').onsubmit = async e => {
     // server solves populate its own per-account store.
     puzzleServerSynced = false;
     show('homeScreen');
-    try { initPushNotifications(); initAppUrlOpenListener(); maybeRequestPushAtSetup(); maybeOpenPuzzleDeepLink(); maybeOpenFriendDeepLink(); maybeOpenChallengeDeepLink(); maybeOpenInviteDeepLink(); maybeOpenPushChallenge(); } catch {}
+    try { initPushNotifications(); initAppUrlOpenListener(); maybeRequestPushAtSetup(); maybeOpenPuzzleDeepLink(); maybeOpenFriendDeepLink(); maybeOpenChallengeDeepLink(); maybeOpenInviteDeepLink(); maybeOpenPushChallenge(); maybeOpenActiveHumanGame('boot'); } catch {}
   } catch (err) { $('authError').textContent = err.message || 'Something went wrong.'; }
 };
 $('suSendBtn').onclick = async () => {

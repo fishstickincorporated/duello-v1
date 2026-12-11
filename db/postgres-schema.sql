@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS challenges (
   to_user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','declined','expired','cancelled')),
   game_id INT REFERENCES games(id) ON DELETE SET NULL,
+  rematch_of_game_id INT REFERENCES games(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (from_user_id <> to_user_id)
 );

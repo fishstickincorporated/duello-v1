@@ -1754,6 +1754,22 @@ function presenceOpponentGoneMs(game, user) {
   const seen = p.lastSeen[oppId];
   return seen ? Date.now() - seen : 0;
 }
+// v283 (Jeff, Dec 11, 2026): abandonment never triggers for a
+// player who is out of time when the check fires — the same as
+// hitting Exit, the other player plays on as normal until their
+// shot clock or clock expires, and the game ends by score with
+// normal Elo (not "By abandonment."). The clock that counts is
+// the EFFECTIVE one at check time: the stored value minus the
+// elapsed turn time when it is that side's turn, so a clock that
+// hit 0 while the player was away is exempt too. A leaver who
+// still has time forfeits exactly as before.
+function effectiveClockMs(game, side) {
+  let ms = (game.clocks && game.clocks[side]) || 0;
+  if (game.status === 'active' && game.started && game.turn === side && game.turnStartedAt) {
+    ms -= Math.max(0, Date.now() - game.turnStartedAt);
+  }
+  return Math.max(0, ms);
+}
 async function presenceCheckExit(game, user) {
   // Called on every game request (GET/heartbeat/actions) for a started
   // active human game: if the OPPONENT has been unseen for >30s, they
@@ -1765,7 +1781,12 @@ async function presenceCheckExit(game, user) {
   if (!game || game.botType !== 'human' || game.status !== 'active' || !game.started || game.leftBy) return false;
   const goneMs = presenceOpponentGoneMs(game, user);
   if (goneMs <= PRESENCE_GONE_MS) return false;
-  const { isOpp, mySide } = gameSides(game, user);
+  const { isOpp, mySide, oppSide } = gameSides(game, user);
+  // v283: the absent opponent is out of time — no abandonment.
+  // The caller plays on (the GET dead-turn flip hands them the
+  // turn if it was sitting on the leaver, their client shot clock
+  // or clock expiry ends it by score).
+  if (effectiveClockMs(game, oppSide) <= 0) return false;
   const leaverId = isOpp ? game.userId : game.opponentId;
   const leaver = (await q('SELECT first_name, username FROM users WHERE id=$1', [leaverId])).rows[0];
   const name = (leaver && leaver.first_name) || (leaver && leaver.username) || 'Your opponent';
@@ -1801,6 +1822,25 @@ async function presenceCheckSelfExit(game, user) {
   const seen = p.lastSeen[user.id];
   if (!seen || Date.now() - seen <= PRESENCE_GONE_MS) return false;
   const { mySide } = gameSides(game, user);
+  // v283: the returning player is out of time — no abandonment;
+  // the opponent plays on and the game ends by score. In a
+  // persona game the persona could not move while the human was
+  // away (no requests drive it), so its turn is re-armed from
+  // the return: settling the whole absence against its clock
+  // would zero it before it ever moved, denying the play-out.
+  // The re-arm is saved here because a heartbeat may be the
+  // first request back, and its touch would otherwise erase the
+  // absence evidence before the game GET. Human games are NOT
+  // re-armed — the opponent's clock ran in real time.
+  if (effectiveClockMs(game, mySide) <= 0) {
+    if (game.botType === 'persona' && game.turn === 'bot' && game.clocks.bot > 0) {
+      game.turnStartedAt = Date.now();
+      game.botThinkMs = botThinkMsFor(game);
+      game.botThinkUntil = Date.now() + game.botThinkMs;
+      await saveGameRow(game, { guarded: true });
+    }
+    return false;
+  }
   const winnerSide = mySide === 'human' ? 'bot' : 'human';
   console.log(`Presence self-exit: game ${game.id}, player ${user.id} unseen ${Math.round((Date.now() - seen) / 1000)}s, forfeited by abandonment.`);
   await endGame(game, user, 'By abandonment.', winnerSide);
@@ -3335,10 +3375,17 @@ const server = http.createServer(async (req, res) => {
         } else if (url.searchParams.has('challenge')) {
           html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello Crossword Game">', '<meta property="og:title" content="Play Duello">');
         } else if (url.searchParams.has('invite')) {
-          // v190: an invite link previews as "Sign Up" (the card
-          // title Jeff chose) with the app icon — the message text
-          // above the card still says "Join Duello!".
-          html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello Crossword Game">', '<meta property="og:title" content="Sign Up">');
+          // v283 (Jeff, Dec 11, 2026): an invite link previews as
+          // "Friend request from @<inviter>" with the app icon —
+          // the message text above the card says "Let's be
+          // friends on Duello!". (v190 had it preview as
+          // "Sign Up".) Mirror the ?friend= lookup: canonical
+          // username from the users table, and a nonexistent
+          // inviter falls back to the plain landing preview.
+          const iu = await getUserByUsername(String(url.searchParams.get('invite') || '').trim().toLowerCase());
+          if (iu) {
+            html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello Crossword Game">', '<meta property="og:title" content="Friend request from @' + iu.username + '">');
+          }
         } else if (url.searchParams.has('puzzle')) {
           html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello Crossword Game">', '<meta property="og:title" content="Daily Puzzle">');
         }

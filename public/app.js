@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 282;
+const APP_VERSION = 283;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -3853,7 +3853,7 @@ $('challengeTextBtn').onclick = async () => {
   hapticLight();
   if (!me) await loadMe();
   if (!me) return;
-  const msg = 'Join Duello!⚔️ https://duellogame.com/?invite=' + encodeURIComponent(me.username);
+  const msg = 'Let\'s be friends on Duello!⚔️ https://duellogame.com/?invite=' + encodeURIComponent(me.username);
   // v200: the sms: jump backgrounds the app at once, which can
   // swallow the haptic bridge call before the buzz plays — the
   // buzz was wired here since v199 but Jeff never felt it.
@@ -8177,6 +8177,46 @@ function pauseOfflineClocks() {
   }
   persistOfflineGame();
 }
+// v283 (Jeff, Dec 11, 2026): abandonment never triggers when the
+// player who left is out of time — the same as hitting Exit, the
+// bot plays on as normal until its shot clock or clock expires,
+// and the game ends by score with normal Elo (not "By
+// abandonment."). The clock that counts is the effective one at
+// check time: stored minus the absence when it was the human's
+// turn, so a clock that hit 0 while away is exempt too. A leaver
+// who still has time forfeits exactly as before. Shared by the
+// background return and the relaunch resume so they cannot drift.
+function absenceReturnPlan(g, elapsed) {
+  if (elapsed < 30000) return { kind: 'fold' };
+  const noMoves = (!g.moves || (!g.moves.human.length && !g.moves.bot.length)) && !g.lastHuman && !g.lastBot;
+  if (noMoves) return { kind: 'free-exit' };
+  const humanClock = g.clocks.turn === 'human' ? Math.max(0, g.clocks.human - elapsed) : g.clocks.human;
+  if (humanClock <= 0) return { kind: 'play-on', humanClock };
+  return { kind: 'abandon' };
+}
+// v283: set up the bot's play-out after an out-of-time absence.
+// The bot could not move while the app was out (its timer is
+// cleared on hide), so its turn and shot clock re-arm from the
+// return and the absence is not charged to its clock — folding
+// it would zero the bot before it ever moved on a long absence,
+// denying the play-out. The skip roll for the current turn is
+// preserved (only the think timing re-arms).
+function prepareLocalPlayOnAfterAbsence() {
+  if (!game || game.status !== 'active') return;
+  const now = Date.now();
+  gameFetchAt = now; game.clocks.turnStartedAt = now;
+  if (game.clocks.human <= 0 && game.clocks.bot <= 0) { finishLocalIfNeeded(); return; }
+  if (game.clocks.human <= 0 && game.clocks.bot > 0) {
+    byoyomiSide = 'bot'; byoyomiEndsAt = now + BYOYOMI_MS; byoyomiLastSide = 'bot'; byoyomiEnding = false;
+    byoyomiLastLogLen = (game && Array.isArray(game.moveLog)) ? game.moveLog.length : 0;
+    updateByoyomiDisplay();
+  }
+  if (game.clocks.turn === 'bot') {
+    game.botThinkMs = botThinkMsForLocal();
+    game.botThinkUntil = now + game.botThinkMs;
+  }
+  persistOfflineGame();
+}
 // v239: settle an absence on return. Returns 'forfeited' if 30s or more
 // elapsed while out (the game is ended — "By abandonment." — or, for a
 // game with no moves yet, free-exited as v138), 'folded' if the elapsed
@@ -8194,10 +8234,16 @@ function handleReturnFromAbsence() {
   if (!hiddenAt) return null;
   const elapsed = Date.now() - hiddenAt;
   if (elapsed >= 30000) {
+    const plan = absenceReturnPlan(game, elapsed);
     // A game with no moves yet is a free exit (v138), not a loss —
     // nothing was played, so there is nothing to record.
-    const noMoves = (!game.moves || (!game.moves.human.length && !game.moves.bot.length)) && !game.lastHuman && !game.lastBot;
-    if (noMoves) { doLocalFreeExit(); return 'forfeited'; }
+    if (plan.kind === 'free-exit') { doLocalFreeExit(); return 'forfeited'; }
+    // v283: out of time — no abandonment; the bot plays on.
+    if (plan.kind === 'play-on') {
+      game.clocks.human = plan.humanClock;
+      prepareLocalPlayOnAfterAbsence();
+      return 'play-on';
+    }
     endLocalGame('By abandonment.', 'bot');
     return 'forfeited';
   }
@@ -8322,14 +8368,18 @@ async function maybeResumeOfflineGame() {
   // the elapsed time to the clocks. A no-move game free-exits (v138)
   // instead of recording a loss. The forfeit is recorded after
   // entering the screen, so the stat window is visible.
+  // v283: out of time at the check — no abandonment; the bot
+  // plays on after entering the screen (prepareLocalPlayOnAfterAbsence).
   let abandonForfeit = false;
+  let playOnAfterAbsence = false;
   if (game.hiddenAt) {
     const elapsed = Date.now() - game.hiddenAt;
     game.hiddenAt = null;
     if (elapsed >= 30000) {
-      const noMoves = (!game.moves.human.length && !game.moves.bot.length) && !game.lastHuman && !game.lastBot;
-      if (noMoves) { try { offlineStoreDel(rec.offlineId); } catch {} return false; }
-      abandonForfeit = true;
+      const plan = absenceReturnPlan(game, elapsed);
+      if (plan.kind === 'free-exit') { try { offlineStoreDel(rec.offlineId); } catch {} return false; }
+      if (plan.kind === 'play-on') { game.clocks.human = plan.humanClock; playOnAfterAbsence = true; }
+      else abandonForfeit = true;
     } else if (elapsed > 0) {
       if (game.clocks.turn === 'human') game.clocks.human = Math.max(0, game.clocks.human - elapsed);
       else game.clocks.bot = Math.max(0, game.clocks.bot - elapsed);
@@ -8341,6 +8391,15 @@ async function maybeResumeOfflineGame() {
   currentBot = game.botType;
   enterGameScreen();
   if (abandonForfeit) endLocalGame('By abandonment.', 'bot');
+  else if (playOnAfterAbsence) {
+    // enterGameScreen cleared the shot-clock state; re-arm the
+    // play-out now and start the bot turn if it is the bot's.
+    // (Turn still human means the human clock hit 0 while away —
+    // the tick flips it and starts the bot turn.)
+    prepareLocalPlayOnAfterAbsence();
+    renderGame();
+    if (game.status === 'active' && game.clocks.turn === 'bot') beginBotTurn();
+  }
   return true;
 }
 if (typeof document !== 'undefined' && document.addEventListener) {

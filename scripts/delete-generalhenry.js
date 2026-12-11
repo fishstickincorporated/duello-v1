@@ -2,13 +2,21 @@
 // new one since). Jeff confirmed Dec 11, 2026: delete the account and
 // everything associated with it, affecting nothing else.
 //
-// Mirrors the app's own delete flow (server.js POST /api/me/delete)
-// exactly, in one transaction: sessions, friend_requests (either
-// direction), games (user_id only), elo_history, daily_puzzle_solves,
+// Mirrors the app's own delete flow (server.js POST /api/me/delete),
+// in one transaction: sessions, friend_requests (either direction),
+// games (user_id only), elo_history, daily_puzzle_solves,
 // verification/password-reset/delete code rows by email, then the user
-// row. Games where generalhenry was the opponent (opponent_id) are NOT
-// deleted; they stay in the other player's history, and the server
-// already handles a missing opponent row.
+// row. One addition the app flow is missing (found Dec 11, 2026 when
+// the first run rolled back): games where generalhenry is the opponent
+// (opponent_id) block the user delete via games_opponent_id_fkey, so
+// opponent_id is set NULL on those rows first. The rows themselves stay
+// in the other player's history; history display reads the opponent
+// name/username/photo from the game state JSON, and the owner's side
+// determination is unchanged, so nothing else is affected. The server
+// already handles a deleted opponent at game end (no rating move).
+// NOTE: the app's /api/me/delete has the same hole — in-app account
+// deletion currently fails for anyone who has been an opponent in a
+// human game. That needs the same NULL update in server.js.
 //
 // Safety: aborts unless exactly one user row matches the exact username
 // 'generalhenry' and it is not Jeff (id 12) or Natalie (id 13). Prints
@@ -27,6 +35,7 @@ async function counts(client, user) {
   const q = async (sql, params) => (await client.query(sql, params)).rows[0].n;
   return {
     users_total: await q('SELECT COUNT(*)::int AS n FROM users', []),
+    games_total: await q('SELECT COUNT(*)::int AS n FROM games', []),
     sessions: await q('SELECT COUNT(*)::int AS n FROM sessions WHERE user_id=$1', [user.id]),
     friend_requests: await q('SELECT COUNT(*)::int AS n FROM friend_requests WHERE from_user_id=$1 OR to_user_id=$1', [user.id]),
     games_owned: await q('SELECT COUNT(*)::int AS n FROM games WHERE user_id=$1', [user.id]),
@@ -60,6 +69,8 @@ async function main() {
     console.log('BEFORE:', JSON.stringify(before));
 
     await client.query('BEGIN');
+    const detached = await client.query('UPDATE games SET opponent_id=NULL WHERE opponent_id=$1', [user.id]);
+    console.log('opponent_id detached on games:', detached.rowCount);
     await client.query('DELETE FROM sessions WHERE user_id=$1', [user.id]);
     await client.query('DELETE FROM friend_requests WHERE from_user_id=$1 OR to_user_id=$1', [user.id]);
     await client.query('DELETE FROM games WHERE user_id=$1', [user.id]);
@@ -77,7 +88,7 @@ async function main() {
       'SELECT COUNT(*)::int AS n FROM users WHERE username=$1', [USERNAME])).rows[0].n;
     console.log('users named ' + USERNAME + ' remaining:', still);
     console.log('users_total dropped by:', before.users_total - after.users_total);
-    console.log('games_as_opponent unchanged:', before.games_as_opponent === after.games_as_opponent);
+    console.log('games_total dropped by:', before.games_total - after.games_total, '(expected: games_owned =', before.games_owned + ')');
     console.log('DONE');
   } catch (e) {
     try { await client.query('ROLLBACK'); } catch {}

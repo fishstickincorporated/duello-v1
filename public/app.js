@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 281;
+const APP_VERSION = 282;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -6143,7 +6143,10 @@ function isOpponentFirstMove() {
   return !!game && game.status === 'active' && !!game.isFirst && game.clocks.turn !== 'human';
 }
 function canArmPrePlay() {
-  return !!game && game.status === 'active' && game.clocks.turn !== 'human' && !isOpponentFirstMove() && pending.length > 0 && lastValidate && lastValidate.valid && lastValidatePlacements === pendingKey();
+  // v282 (Jeff, Dec 11, 2026): no Queue once the human is out of
+  // time — there is no next human move for it to fire on, and the
+  // status line must stay on the out-of-time message (below).
+  return !!game && game.status === 'active' && game.clocks.human > 0 && game.clocks.turn !== 'human' && !isOpponentFirstMove() && pending.length > 0 && lastValidate && lastValidate.valid && lastValidatePlacements === pendingKey();
 }
 function armPrePlay() {
   if (!canArmPrePlay()) return;
@@ -6155,6 +6158,9 @@ function armPrePlay() {
 function disarmPrePlay() {
   if (!prePlayArmed) return;
   prePlayArmed = null;
+  // v282: disarming must not restore a validation line over the
+  // out-of-time message.
+  if (humanOutOfTime()) { showOutOfTimeStatus(); return; }
   // Refresh the button at once (the async validation re-derives it
   // too, but the tap needs immediate feedback).
   if (canArmPrePlay()) { setPlayState('preplay'); $('status').textContent = `Valid move, waiting for ${opponentName()}.`; }
@@ -6951,9 +6957,24 @@ function opponentName() {
   if (game.botType === 'human' && game.opponent) return game.opponent.firstName;
   return 'your opponent';
 }
+// v282 (Jeff, Dec 11, 2026): once the human clock is at 0, this
+// line owns the status for the rest of the active game. Tiles can
+// still be pre-placed on the opponent's turn, but their validation
+// verdict ("Valid move…", "All tiles must be connected.", invalid
+// words, …) must never replace it — there is no human move left
+// for a verdict to describe.
+const OUT_OF_TIME_STATUS = 'Times up. Opponent has 12 seconds per move.';
+// (humanOutOfTime above is the elapsed-adjusted clock check — the
+// displayed clock, so the line flips the moment time expires even
+// before the turn field/server state catches up.)
+function showOutOfTimeStatus() {
+  $('status').textContent = OUT_OF_TIME_STATUS;
+  setPlayState('off');
+  hideBubble();
+}
 function waitingStatus() {
   if (!game) return 'Waiting for your opponent.';
-  if (game.clocks.human <= 0) return 'Times up. Opponent has 12 seconds per move.';
+  if (game.clocks.human <= 0) return OUT_OF_TIME_STATUS;
   return `Waiting for ${opponentName()}.`;
 }
 function beginBotTurn() {
@@ -8750,6 +8771,10 @@ function invalidWordsStatus(w) {
 // other errors read exactly the same on either turn, and the point
 // bubble shows the same score either way.
 function applyValidationVerdict(v) {
+  // v282: an async verdict landing after the clock hit 0 (or a
+  // verdict for tiles pre-placed while already out of time) must
+  // not overwrite the out-of-time line or re-enable Play/Queue.
+  if (humanOutOfTime()) { showOutOfTimeStatus(); return; }
   const oppTurn = game && game.clocks.turn !== 'human';
   if (v.valid) {
     // v234: on the opponent's turn a valid pre-placement reads
@@ -8780,7 +8805,7 @@ async function updateStatus() {
   // move. This runs before the early returns, so a recall on the
   // opponent's turn disarms even though the status below returns
   // early on "Waiting for ___.".
-  if (prePlayArmed && (!game || game.status !== 'active' || !pendingMatchesPrePlay())) disarmPrePlay();
+  if (prePlayArmed && (!game || game.status !== 'active' || humanOutOfTime() || !pendingMatchesPrePlay())) disarmPrePlay();
   if (!game) return;
   // v204: a dropped online game shows the connection state, not a
   // move prompt — and never fires the server validation below.
@@ -8791,6 +8816,18 @@ async function updateStatus() {
     const st = $('status');
     st.textContent = sentence(game.reason || 'Game over');
     st.classList.toggle('no-moves', game.reason === 'No possible moves');
+    return;
+  }
+  // v282: human out of time wins over every placement state —
+  // valid, disconnected, too short, invalid words, or no tiles at
+  // all. Checked before the turn/pending branches below, which
+  // otherwise validate pre-placed tiles on the opponent's turn and
+  // overwrite the Times-up line. (Finished and dropped-connection
+  // states above still take precedence: the game is over, or the
+  // connection is the thing the player needs to know.)
+  if (humanOutOfTime()) {
+    showOutOfTimeStatus();
+    lastValidate = null; lastValidatePlacements = null;
     return;
   }
   // v233: on the opponent's turn, no pre-placed tiles still reads
@@ -8832,6 +8869,7 @@ async function updateStatus() {
     // if that also fails, Play stays tappable and its server verdict
     // names the words (see doPlay catch). Offline games never reach the
     // server path — doLocalPlay validates authoritatively instead.
+    if (humanOutOfTime()) { showOutOfTimeStatus(); return; }
     if (game && game.offline) { $('status').textContent = 'Offline play needs the dictionary — connect once to download it.'; return; }
     setPlayState(game.clocks.turn === 'human' ? 'invalid' : 'off');
     const retrySnapshot = JSON.stringify(pending.map(p => [p.row, p.col, p.letter]));

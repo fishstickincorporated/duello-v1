@@ -190,7 +190,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 279;
+const APP_VERSION = 280;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -5549,18 +5549,23 @@ function renderGame() {
   // Blank after a game / in a review (v126): the last-play line under
   // the scoreboard is for a live game. A finished game shows the move
   // in the replay status instead, so this stays empty.
-  // v222 (Jeff, Dec 1, 2026): a no-moves auto-pass is the latest
-  // action — show it even when the clock-0 branch below would pick
-  // the opponent's move instead (game 425: the second auto-pass
-  // never showed at all, because the human clock was already 0).
-  // lastBy is set on every action incl. passes, so it is the
-  // recency source — the moveLog check would miss server games,
-  // whose log is only serialized once finished.
+  // v280 (Jeff, Dec 10, 2026): lastBy is the recency source for
+  // EVERY move, not just no-moves auto-passes (v222) — it is set on
+  // every action incl. passes, server and client, so the most recent
+  // move is always the side lastBy names. The old clock-0 heuristic
+  // ("a side at 0 can never have moved last") was wrong at the
+  // transition: the bot's final move is what spent its clock, so the
+  // bot DID move last with its clock at 0:00 — the heuristic showed
+  // Jeff's stale move instead (game vs Doppelgänger, Dec 10: Dopp
+  // 0:00, Jeff in the 12s shot clock, line stuck on Jeff's "PE, PO
+  // +10 • optimal move!"). lastBy also covers the one-sided
+  // out-of-time stretches the heuristic was built for, since each
+  // move in the stretch re-sets lastBy to the moving side. The
+  // turn-based fallback only fires when lastBy is null, which is
+  // just a fresh game with no moves (lastHuman/lastBot null too).
   if (game.status === 'finished') shownLast = null;
-  else if (game.lastBy === 'human' && game.lastHuman && game.lastHuman.passed && game.lastHuman.noMoves) shownLast = game.lastHuman;
-  else if (game.lastBy === 'bot' && game.lastBot && game.lastBot.passed && game.lastBot.noMoves) shownLast = game.lastBot;
-  else if (game.clocks.human <= 0) shownLast = game.lastBot || game.lastHuman;
-  else if (game.clocks.bot <= 0) shownLast = game.lastHuman || game.lastBot;
+  else if (game.lastBy === 'human') shownLast = game.lastHuman;
+  else if (game.lastBy === 'bot') shownLast = game.lastBot;
   else shownLast = game.clocks.turn === 'human' ? (game.lastBot || game.lastHuman) : (game.lastHuman || game.lastBot);
   // v215: a live game never wears the review move-line class —
   // a review that ended on a step leaves it behind, and the next
@@ -9145,7 +9150,7 @@ async function doPlay() {
   const tapAt = Date.now();
   const clientElapsedMs = Math.max(0, tapAt - gameFetchAt);
   const prevHuman = game.clocks.human, prevFetchAt = gameFetchAt;
-  const prevScore = game.scores.human, prevLastHuman = game.lastHuman, prevRack = game.humanRack.slice();
+  const prevScore = game.scores.human, prevLastHuman = game.lastHuman, prevLastBy = game.lastBy, prevRack = game.humanRack.slice();
   // v157: the move is committed at the tap — refresh the 12s now, not
   // when the POST returns, or a slow round-trip could expire a
   // countdown the player had already beaten. A failed Play restores
@@ -9186,6 +9191,7 @@ async function doPlay() {
   if (localWords && lastValidate && lastValidate.valid && lastValidatePlacements === pendKey) {
     game.scores.human += lastValidate.score;
     game.lastHuman = { word: lastValidate.mainWord, points: lastValidate.score, bonus: lastValidate.bonus, isDuello: lastValidate.isDuello, bingo: lastValidate.bingo, words: (lastValidate.words || []).map(w => w.word) };
+    game.lastBy = 'human'; // v280: the optimistic lastHuman is the most recent move — lastBy must say so, or the v280 last-play pick shows the opponent's stale move until the reply lands.
   }
   // Played tiles leave the rack immediately at the tap, as blank slots
   // — not as random replacement letters. The old code drew a client-side
@@ -9289,7 +9295,7 @@ async function doPlay() {
     // pre-tap score / last play (undoing the optimistic score above).
     queuedPlayFired = false; // v252: a failed queued move never buzzes.
     game.clocks.turn = 'human'; game.clocks.human = prevHuman; gameFetchAt = prevFetchAt;
-    game.scores.human = prevScore; game.lastHuman = prevLastHuman; game.humanRack = prevRack; optimisticPlay = false; pendingShuffleRack = null; // v212 (item 8): a failed play restores the pre-tap rack, so the in-flight shuffle is lost with it — the record must not merge onto a later play's reply.
+    game.scores.human = prevScore; game.lastHuman = prevLastHuman; game.lastBy = prevLastBy; game.humanRack = prevRack; optimisticPlay = false; pendingShuffleRack = null; // v212 (item 8): a failed play restores the pre-tap rack, so the in-flight shuffle is lost with it — the record must not merge onto a later play's reply.
     if (localOptimal === optRec) localOptimal = null; // v277: the failed move never landed — drop its pending determination.
     $('status').textContent = (e.invalidWords && e.invalidWords.length) ? invalidWordsStatus(e.invalidWords) : sentence(String(e.message || '').slice(0, 48));
     // v237: same as doLocalPlay — clear playInFlight BEFORE the

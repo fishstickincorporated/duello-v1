@@ -116,25 +116,38 @@ function dragPointerHeld() {
 // the pointer continuously; a held-still drag snapping back is the
 // price of never lying about the turn for longer).
 const $ = id => document.getElementById(id);
-// Optimistic rack refill (mirrors server refillRack/drawLetter exactly,
-// including the >=2 vowels / >=2 consonants floor). Used only so new
-// tiles appear at the Play tap, not when the Play POST returns; the
-// server reply then replaces the rack with its authoritative letters.
+// Optimistic rack refill (mirrors server refillRack/drawCapped exactly,
+// including the >=2 vowels / >=2 consonants floor and the never-3-of-a-
+// letter cap). v286 (Jeff, Dec 11, 2026): the deck repopulates at the
+// Play tap with these letters, and the same rack is sent to the server
+// as refillRack — the server validates it (unplayed slots unchanged,
+// floor, cap, vowel/consonant need pattern) and records it as the
+// authoritative rack, so the letters shown at the tap are the letters
+// that stay. No blank slots, no letter swap when the reply lands.
 const OPT_VOWELS = new Set(['A','E','I','O','U']);
 const OPT_FREQ = [['A',8.59],['B',2.46],['C',2.39],['D',4.31],['E',9.43],['F',2.16],['G',3.00],['H',2.39],['I',6.26],['J',1.46],['K',1.77],['L',4.51],['M',2.68],['N',5.62],['O',6.43],['P',2.70],['Q',1.38],['R',6.44],['S',6.12],['T',6.17],['U',4.41],['V',1.94],['W',2.20],['X',1.51],['Y',2.20],['Z',1.48]];
 const OPT_FREQ_CUM = []; { let s = 0; for (const [l, f] of OPT_FREQ) { s += f; OPT_FREQ_CUM.push([s, l]); } }
 function optDrawLetter() { const r = Math.random() * 100; for (const [cum, l] of OPT_FREQ_CUM) if (r <= cum) return l; return 'E'; }
-function optDrawVowel() { for (let i = 0; i < 100; i++) { const l = optDrawLetter(); if (OPT_VOWELS.has(l)) return l; } return 'E'; }
-function optDrawConsonant() { for (let i = 0; i < 100; i++) { const l = optDrawLetter(); if (!OPT_VOWELS.has(l)) return l; } return 'B'; }
+function optDrawCapped(counts, want) {
+  const ok = (l) => (counts[l] || 0) < 2 && (want === 'any' || (want === 'vowel') === OPT_VOWELS.has(l));
+  for (let i = 0; i < 100; i++) { const l = optDrawLetter(); if (ok(l)) return l; }
+  for (const [l] of OPT_FREQ) if (ok(l)) return l;
+  for (const [l] of OPT_FREQ) if ((counts[l] || 0) < 2) return l;
+  return 'E';
+}
 function optRefillRack(rack, usedIndices) {
   const next = rack.slice(); const usedSet = new Set(usedIndices);
   const unplayed = next.filter((_, i) => !usedSet.has(i));
+  const counts = {};
+  for (const l of unplayed) counts[l] = (counts[l] || 0) + 1;
   let needV = Math.max(0, 2 - unplayed.filter(c => OPT_VOWELS.has(c)).length);
   let needC = Math.max(0, 2 - unplayed.filter(c => !OPT_VOWELS.has(c)).length);
   for (const idx of usedIndices) {
-    if (needV > 0) { next[idx] = optDrawVowel(); needV--; }
-    else if (needC > 0) { next[idx] = optDrawConsonant(); needC--; }
-    else next[idx] = optDrawLetter();
+    let l;
+    if (needV > 0) { l = optDrawCapped(counts, 'vowel'); needV--; }
+    else if (needC > 0) { l = optDrawCapped(counts, 'consonant'); needC--; }
+    else l = optDrawCapped(counts, 'any');
+    next[idx] = l; counts[l] = (counts[l] || 0) + 1;
   }
   return next;
 }
@@ -190,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 285;
+const APP_VERSION = 286;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -424,9 +437,10 @@ function puzzleStartTimerInterval() {
 // the board populates at the countdown's end. Resuming today (a word
 // already recorded) or opening any past puzzle from the log shows
 // the board at once, no countdown.
-let puzzleCounting = false, puzzleCountdownInterval = null;
+let puzzleCounting = false, puzzleCountdownInterval = null, puzzleCountdownEndTimer = null;
 function puzzleClearEntryCountdown() {
   if (puzzleCountdownInterval) { clearInterval(puzzleCountdownInterval); puzzleCountdownInterval = null; }
+  if (puzzleCountdownEndTimer) { clearTimeout(puzzleCountdownEndTimer); puzzleCountdownEndTimer = null; }
   puzzleCounting = false;
   try { $('puzzleBoardScreen').classList.remove('counting'); $('puzzleCountdownOverlay').classList.add('hidden'); } catch {}
 }
@@ -443,13 +457,20 @@ function startPuzzleEntryCountdown() {
   const num = $('puzzleCountdownNum');
   const targetMs = Date.now() + 5000;
   let shown = null;
+  const finish = () => {
+    if (puzzleCountdownInterval) { clearInterval(puzzleCountdownInterval); puzzleCountdownInterval = null; }
+    if (puzzleCountdownEndTimer) { clearTimeout(puzzleCountdownEndTimer); puzzleCountdownEndTimer = null; }
+    endPuzzleEntryCountdown();
+  };
   const tick = () => {
     const n = Math.ceil((targetMs - Date.now()) / 1000);
-    if (n <= 0) { clearInterval(puzzleCountdownInterval); puzzleCountdownInterval = null; endPuzzleEntryCountdown(); return; }
+    if (n <= 0) { finish(); return; }
     if (n !== shown) { shown = n; if (num) num.textContent = String(n); }
   };
   if (num) { num.textContent = String(Math.max(1, Math.ceil((targetMs - Date.now()) / 1000))); shown = Number(num.textContent); }
   puzzleCountdownInterval = setInterval(tick, 200);
+  // v286: end at the exact target, not up to 200ms late on the tick.
+  puzzleCountdownEndTimer = setTimeout(finish, Math.max(0, targetMs - Date.now()));
 }
 function endPuzzleEntryCountdown() {
   const st = puzzleBoardState;
@@ -4566,13 +4587,21 @@ async function startGame(bot, personaId) {
 }
 async function endCountdown() {
   clearByoyomi(); byoyomiEnding = false; byoyomiLastSide = null; // v157: a new game starts with no countdown (v259: the ending guard and last side reset too).
-  // Keep the clocks pinned until the new state actually arrives. The old
-  // code cleared countdownActive BEFORE awaiting /start, so the 100ms
-  // tick ran during that network round-trip with the stale creation-time
-  // gameFetchAt (5s countdown + ~1s create = ~6s elapsed) and showed
-  // 4:54 for a brief second, then corrected to 5:00 when /start returned.
-  // Now the overlay hides but countdownActive (and the hidden rack)
-  // stay until /start returns and gameFetchAt is reset to that moment.
+  if (countdownEndTimer) { clearTimeout(countdownEndTimer); countdownEndTimer = null; }
+  // v286 (Jeff, Dec 11, 2026): the reveal is INSTANT at countdown
+  // end. The old code hid the overlay but kept countdownActive (blank
+  // rack, hidden premiums) until the POST /start round-trip returned
+  // — about a half second of empty decks/board. The board and racks
+  // are already in hand from creation/join and pre-rendered under the
+  // countdown, so reveal them in this same frame: clear the flag,
+  // drop the counting class, render once with clocks pinned at 4:00
+  // and gameFetchAt at the reveal instant (so the tick drains from
+  // the reveal, never from the stale creation time). /start then
+  // runs in the background purely to stamp started/bot-think on the
+  // server; its reply is merged without touching the revealed board,
+  // rack, or any tiles placed in the meantime. A Play/Pass that
+  // races ahead of /start is safe server-side too: those handlers
+  // auto-start a fresh game before settling the clock.
   $('countdownOverlay').classList.add('hidden');
   if (game && game.offline) {
     // Offline games never POST /start: the clocks start locally.
@@ -4597,19 +4626,46 @@ async function endCountdown() {
     if (game.status === 'active' && game.clocks.turn === 'bot') { botTurnTapTime = 0; beginBotTurn(); }
     return;
   }
+  const revealGameId = game && game.id;
+  const revealAt = Date.now();
+  countdownActive = false;
+  $('gameScreen').classList.remove('counting');
+  if (game) { game.started = true; game.clocks.human = 240000; game.clocks.bot = 240000; }
+  gameFetchAt = revealAt; pending = []; selectedRack = null; renderGame();
+  if (game && game.status === 'active' && game.clocks.turn === 'bot') { botTurnTapTime = revealAt; beginBotTurn(); }
+  // Background /start: stamp the server start (clocks, bot think,
+  // no-move auto-pass) without gating the reveal on the round-trip.
   try {
-    try { game = await api(`/api/games/${game.id}/start`, { method: 'POST' }); }
-    catch { game = await api(`/api/games/${game.id}`); }
+    let fresh;
+    try { fresh = await api(`/api/games/${revealGameId}/start`, { method: 'POST' }); }
+    catch { fresh = await api(`/api/games/${revealGameId}`); }
+    if (!game || game.id !== revealGameId || !fresh) return;
     // v194: the game may have been voided during the countdown.
-    if (game && game.status === 'void') { countdownActive = false; $('gameScreen').classList.remove('counting'); exitVoidGame(game); return; }
-    countdownActive = false;
-    $('gameScreen').classList.remove('counting');
-    gameFetchAt = Date.now(); pending = []; selectedRack = null; renderGame();
-    if (game.status === 'active' && game.clocks.turn === 'bot') { botTurnTapTime = 0; beginBotTurn(); }
-  } catch { countdownActive = false; $('gameScreen').classList.remove('counting'); botTurnTapTime = 0; beginBotTurn(); }
+    if (fresh.status === 'void') { exitVoidGame(fresh); return; }
+    // The player already ended/left this game during the round-trip
+    // (forfeit/leave): the ack must never resurrect it.
+    if (game.status !== 'active') return;
+    const interacted = pending.length > 0 || playInFlight || optimisticPlay || game.lastHuman || game.lastBot;
+    if (!interacted && (fresh.status === 'finished' || fresh.clocks.turn !== game.clocks.turn || fresh.lastHuman || fresh.lastBot)) {
+      // The start changed the game itself (no-move auto-pass, a
+      // finish, the opponent already moved): adopt it wholesale,
+      // but keep the reveal as the clock anchor so the display
+      // never jumps back up by the round-trip time.
+      game = fresh; gameAppliedSeq = gameFetchSeq; gameFetchAt = revealAt; pending = []; selectedRack = null; renderGame();
+      if (game.status === 'active' && game.clocks.turn === 'bot') { botTurnTapTime = revealAt; beginBotTurn(); }
+      return;
+    }
+    // Ordinary start ack: merge only the server-stamped fields. The
+    // revealed board/rack/clocks stay exactly as shown; a shuffle or
+    // placement made during the round-trip is never overwritten.
+    game.started = true;
+    if (fresh.botThinkMs != null) game.botThinkMs = fresh.botThinkMs;
+    if (fresh.botThinkRemainingMs != null) game.botThinkRemainingMs = fresh.botThinkRemainingMs;
+  } catch { /* reveal already happened; poll/stream reconcile */ }
 }
 function startCountdown(targetMs) {
   if (countdownInterval) clearInterval(countdownInterval);
+  if (countdownEndTimer) { clearTimeout(countdownEndTimer); countdownEndTimer = null; }
   if (syncFallbackTimer) { clearTimeout(syncFallbackTimer); syncFallbackTimer = null; }
   if (syncPollTimer) { clearTimeout(syncPollTimer); syncPollTimer = null; }
   waitingForSync = false;
@@ -4624,16 +4680,24 @@ function startCountdown(targetMs) {
   // One countdown loop driven by an absolute local target, so a shared
   // server end and a local 5-second countdown run the same way. The
   // 200ms tick keeps the displayed number aligned to the target
-  // instead of drifting a second per render.
+  // instead of drifting a second per render; a dedicated timeout at
+  // the exact target ends it (v286 — the tick alone could reveal up
+  // to 200ms late, on top of the old /start wait).
   let shown = null;
+  const finish = () => {
+    if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; }
+    if (countdownEndTimer) { clearTimeout(countdownEndTimer); countdownEndTimer = null; }
+    endCountdown();
+  };
   const tick = () => {
     const n = Math.ceil((targetMs - Date.now()) / 1000);
-    if (n <= 0) { clearInterval(countdownInterval); countdownInterval = null; endCountdown(); return; }
+    if (n <= 0) { finish(); return; }
     if (n !== shown) { shown = n; num.textContent = String(n); }
   };
   num.textContent = String(Math.max(1, Math.ceil((targetMs - Date.now()) / 1000)));
   shown = Number(num.textContent);
   countdownInterval = setInterval(tick, 200);
+  countdownEndTimer = setTimeout(finish, Math.max(0, targetMs - Date.now()));
 }
 function boardCell(r, c) { return game.board[r][c]; }
 const TILE_LETTER_PATHS = {"A":"M296.1 760Q279.9 760 271.2 746.1Q262.5 732.2 269.5 716.5L432.5 327.3Q441.2 307 460.9 307Q481.7 307 489.3 327.3L652.8 717.7Q659.2 733.9 650.8 746.9Q642.4 760 625.6 760Q616.9 760 609.1 755.1Q601.2 750.1 597.7 741.4L453.9 384.2H470.2L324 741.4Q319.9 750.7 312.1 755.4Q304.3 760 296.1 760ZM326.9 660.2 350.1 610.4H577.5L600.7 660.2Z","B":"M338.5 760Q325.7 760 317 751.3Q308.3 742.6 308.3 729.8V337.2Q308.3 323.8 317 315.4Q325.7 307 338.5 307H477.1Q516.6 307 546.4 322.4Q576.3 337.8 593.4 365Q610.5 392.3 610.5 427.7Q610.5 456.1 595.1 479Q579.8 501.9 553.1 515.2Q591.4 524.5 614.6 551.8Q637.8 579 637.8 623.1Q637.8 663.1 618.9 693.9Q600.1 724.6 566.4 742.3Q532.8 760 489.3 760ZM368.6 704.3H489.3Q516 704.3 536.3 695Q556.6 685.8 568.2 667.8Q579.8 649.8 579.8 623.1Q579.8 598.2 568.2 581.9Q556.6 565.7 536.3 557.3Q516 548.9 489.3 548.9H368.6ZM368.6 493.2H477.1Q510.2 493.2 531.3 477Q552.5 460.7 552.5 427.7Q552.5 394.6 531.3 378.6Q510.2 362.7 477.1 362.7H368.6Z","C":"M495.7 765.8Q448.7 765.8 407.8 748.1Q366.9 730.4 336.5 698.8Q306 667.2 288.9 624.9Q271.8 582.5 271.8 533.2Q271.8 484.5 288.9 442.5Q306 400.4 336.5 368.8Q366.9 337.2 407.5 319.2Q448.1 301.2 495.7 301.2Q540.3 301.2 572.5 312.8Q604.7 324.4 637.2 351.1Q641.8 354.6 644.4 358.3Q647 362.1 647.9 365.9Q648.8 369.7 648.8 374.9Q648.8 385.9 641 393.1Q633.1 400.4 622.1 401.3Q611.1 402.1 600.6 394Q579.2 375.5 556.3 365.6Q533.4 355.7 495.7 355.7Q461.4 355.7 431.3 369.7Q401.1 383.6 378.2 407.9Q355.3 432.3 342.5 464.5Q329.8 496.7 329.8 533.2Q329.8 570.3 342.5 602.5Q355.3 634.7 378.2 659.1Q401.1 683.4 431.3 697.1Q461.4 710.7 495.7 710.7Q525.2 710.7 551.6 700.6Q578 690.4 602.4 672.4Q612.8 664.9 623 665.8Q633.1 666.6 640.1 673.9Q647 681.1 647 693.9Q647 699.7 644.7 705.2Q642.4 710.7 637.8 715.3Q606.5 740.3 570.8 753Q535.1 765.8 495.7 765.8Z","D":"M321.1 760Q308.3 760 299.6 751.3Q290.9 742.6 290.9 729.8V337.2Q290.9 323.8 299.6 315.4Q308.3 307 321.1 307H426.1Q475.9 307 516.8 323.5Q557.7 340.1 587.9 370.5Q618 401 634.3 442.2Q650.5 483.3 650.5 533.2Q650.5 583.1 634.3 624.6Q618 666 587.9 696.5Q557.7 726.9 516.8 743.5Q475.9 760 426.1 760ZM351.2 706.6H426.1Q474.8 706.6 512.2 684.3Q549.6 662 571.1 622.8Q592.5 583.7 592.5 533.2Q592.5 482.2 571.1 443.3Q549.6 404.5 512.2 382.4Q474.8 360.4 426.1 360.4H351.2Z","E":"M345.2 760Q332.4 760 323.7 751.3Q315 742.6 315 729.8V337.2Q315 323.8 323.7 315.4Q332.4 307 345.2 307H607.3Q620.7 307 628.8 314.8Q636.9 322.7 636.9 335.4Q636.9 347.6 628.8 355.2Q620.7 362.7 607.3 362.7H375.3V503.6H541.8Q555.1 503.6 563.2 511.5Q571.4 519.3 571.4 531.5Q571.4 543.7 563.2 551.5Q555.1 559.3 541.8 559.3H375.3V704.3H607.3Q620.7 704.3 628.8 711.9Q636.9 719.4 636.9 731.6Q636.9 744.3 628.8 752.2Q620.7 760 607.3 760Z","F":"M330.4 760Q317.6 760 308.9 751.3Q300.2 742.6 300.2 729.8V337.2Q300.2 323.8 308.9 315.4Q317.6 307 330.4 307H592.5Q605.9 307 614 314.8Q622.1 322.7 622.1 335.4Q622.1 347.6 614 355.2Q605.9 362.7 592.5 362.7H360.5V503.6H527Q540.3 503.6 548.4 511.5Q556.6 519.3 556.6 531.5Q556.6 543.7 548.4 551.5Q540.3 559.3 527 559.3H360.5V729.8Q360.5 742.6 351.8 751.3Q343.1 760 330.4 760Z","G":"M495.7 765.8Q448.7 765.8 407.8 748.1Q366.9 730.4 336.5 698.8Q306 667.2 288.9 624.9Q271.8 582.5 271.8 533.2Q271.8 484.5 288.9 442.5Q306 400.4 336.5 368.8Q366.9 337.2 407.5 319.2Q448.1 301.2 495.7 301.2Q540.3 301.2 572.5 312.8Q604.7 324.4 637.2 351.1Q641.8 354.6 644.4 358.3Q647 362.1 647.9 365.9Q648.8 369.7 648.8 374.9Q648.8 385.9 641 393.4Q633.1 401 621.8 401.6Q610.5 402.1 600.6 394Q579.2 375.5 556.3 365.6Q533.4 355.7 495.7 355.7Q461.4 355.7 431.3 369.7Q401.1 383.6 378.2 407.9Q355.3 432.3 342.5 464.5Q329.8 496.7 329.8 533.2Q329.8 570.3 342.5 602.5Q355.3 634.7 378.2 659.1Q401.1 683.4 431.3 697.1Q461.4 710.7 495.7 710.7Q525.2 710.7 551.6 700.6Q578 690.4 602.4 672.4Q612.8 664.9 623 665.8Q633.1 666.6 640.1 673.9Q647 681.1 647 693.9Q647 699.7 645 705.2Q643 710.7 637.8 715.3Q607 740.9 571.1 753.3Q535.1 765.8 495.7 765.8ZM647 693.9 589.1 682.3V578.5H509Q496.2 578.5 487.6 570.9Q478.9 563.4 478.9 551.8Q478.9 540.2 487.6 532.6Q496.2 525.1 509 525.1H617.5Q630.8 525.1 638.9 533.5Q647 541.9 647 555.3Z","H":"M295.6 760Q282.8 760 274.1 751.3Q265.4 742.6 265.4 729.8V337.2Q265.4 323.8 274.1 315.4Q282.8 307 295.6 307Q308.9 307 317.3 315.4Q325.7 323.8 325.7 337.2V503.6H594.8V337.2Q594.8 323.8 603.6 315.4Q612.3 307 625 307Q638.4 307 646.5 315.4Q654.6 323.8 654.6 337.2V729.8Q654.6 742.6 646.5 751.3Q638.4 760 625 760Q612.3 760 603.6 751.3Q594.8 742.6 594.8 729.8V557H325.7V729.8Q325.7 742.6 317.3 751.3Q308.9 760 295.6 760Z","I":"M460 760Q447.2 760 438.5 751.3Q429.8 742.6 429.8 729.8V337.2Q429.8 323.8 438.5 315.4Q447.2 307 460 307Q473.3 307 481.7 315.4Q490.2 323.8 490.2 337.2V729.8Q490.2 742.6 481.7 751.3Q473.3 760 460 760Z","J":"M443.8 765.8Q403.2 765.8 371.6 748.1Q339.9 730.4 322.3 698.8Q304.6 667.2 304.6 626.6Q304.6 613.3 313.3 604.8Q322 596.4 334.7 596.4Q348.1 596.4 356.5 604.8Q364.9 613.3 364.9 626.6Q364.9 651.5 375 670.7Q385.2 689.8 402.9 700.6Q420.6 711.3 443.8 711.3Q467 711.3 484.9 700.6Q502.9 689.8 513.1 670.7Q523.2 651.5 523.2 626.6V337.2Q523.2 323.8 531.6 315.4Q540 307 552.8 307Q566.1 307 574.8 315.4Q583.5 323.8 583.5 337.2V626.6Q583.5 667.2 565.6 698.8Q547.6 730.4 516.3 748.1Q484.9 765.8 443.8 765.8Z","K":"M354.7 760Q342.6 760 333.6 751.3Q324.6 742.6 324.6 729.8V337.2Q324.6 324.4 333.6 315.7Q342.6 307 354.7 307Q367.5 307 376.2 315.7Q384.9 324.4 384.9 337.2V511.2L576.9 319.2Q583.8 312.2 589.6 309.6Q595.4 307 601.8 307Q616.3 307 622.7 315.7Q629.1 324.4 627.3 336.3Q625.6 348.2 616.3 358.1L468.4 506.5L619.2 711.9Q626.2 721.7 625 733Q623.9 744.3 616.9 752.2Q609.9 760 598.3 760Q582.1 760 573.4 747.2L426.6 548.3L384.9 590.1V729.8Q384.9 742.6 376.2 751.3Q367.5 760 354.7 760Z","L":"M361.4 760Q348.6 760 340.2 751.3Q331.8 742.6 331.8 729.8V337.2Q331.8 324.4 340.5 315.7Q349.2 307 361.4 307Q374.2 307 382.9 315.7Q391.6 324.4 391.6 337.2V699.7H601.5Q614.3 699.7 623 708.4Q631.7 717.1 631.7 729.8Q631.7 742.6 623 751.3Q614.3 760 601.5 760Z","M":"M263.4 760Q250.6 760 241.9 751.3Q233.2 742.6 233.2 729.8V337.2Q233.2 323.8 241.9 315.4Q250.6 307 263.4 307Q280.8 307 290.1 323.3L471.6 686.9H453L629.9 323.3Q639.2 307 656.6 307Q669.4 307 678.1 315.4Q686.8 323.8 686.8 337.2V729.8Q686.8 742.6 677.8 751.3Q668.8 760 656.6 760Q643.9 760 635.2 751.3Q626.5 742.6 626.5 729.8V420.7L638.1 417.8L486.1 727.5Q476.2 742.6 460 742.6Q440.9 742.6 432.2 724.6L281.9 423.6L293.5 420.7V729.8Q293.5 742.6 284.8 751.3Q276.1 760 263.4 760Z","N":"M306.9 760Q294.1 760 285.7 751.3Q277.3 742.6 277.3 729.8V337.2Q277.3 323.8 285.7 315.4Q294.1 307 306.9 307Q320.8 307 330.1 318L583 654.4V337.2Q583 323.8 591.7 315.4Q600.4 307 613.1 307Q626.5 307 634.6 315.4Q642.7 323.8 642.7 337.2V729.8Q642.7 742.6 634.6 751.3Q626.5 760 613.1 760Q607.3 760 600.6 757.4Q594 754.8 589.9 749.6L337 413.2V729.8Q337 742.6 328.6 751.3Q320.2 760 306.9 760Z","O":"M460.3 765.8Q409.2 765.8 366.9 748.7Q324.6 731.6 294.1 700.6Q263.7 669.5 246.9 626.9Q230 584.3 230 533.2Q230 482.2 246.9 439.8Q263.7 397.5 294.1 366.5Q324.6 335.4 366.9 318.3Q409.2 301.2 460.3 301.2Q511.3 301.2 553.4 318.3Q595.4 335.4 626.2 366.5Q656.9 397.5 673.7 439.8Q690.6 482.2 690.6 533.2Q690.6 584.3 673.7 626.9Q656.9 669.5 626.2 700.6Q595.4 731.6 553.4 748.7Q511.3 765.8 460.3 765.8ZM460.3 711.3Q498 711.3 529.6 697.7Q561.2 684 584.4 660Q607.6 635.9 620.1 603.4Q632.6 570.9 632.6 533.2Q632.6 495.5 620.1 463Q607.6 430.6 584.4 406.5Q561.2 382.4 529.6 369.1Q498 355.7 460.3 355.7Q422.6 355.7 391 369.1Q359.4 382.4 336.5 406.5Q313.6 430.6 300.8 463Q288 495.5 288 533.2Q288 570.9 300.8 603.4Q313.6 635.9 336.5 660Q359.4 684 391 697.7Q422.6 711.3 460.3 711.3Z","P":"M367.5 760Q354.7 760 346 751.3Q337.3 742.6 337.3 729.8V337.2Q337.3 323.8 346 315.4Q354.7 307 367.5 307H483.5Q527 307 560.6 326.2Q594.3 345.3 613.1 379.2Q632 413.2 632 457.2Q632 499.6 613.1 532.6Q594.3 565.7 560.6 584.3Q527 602.8 483.5 602.8H397.7V729.8Q397.7 742.6 389.2 751.3Q380.8 760 367.5 760ZM397.7 547.1H483.5Q510.2 547.1 530.5 535.5Q550.8 523.9 562.4 503.6Q574 483.3 574 457.2Q574 429.4 562.4 408.2Q550.8 387.1 530.5 374.9Q510.2 362.7 483.5 362.7H397.7Z","Q":"M618.6 750.7 497.4 629.5Q488.1 620.2 488.1 608.9Q488.1 597.6 497.4 588.3Q506.7 579 518 579Q529.3 579 538.6 588.3L659.8 710.1Q668.5 719.4 668.8 730.4Q669.1 741.4 659.8 750.7Q650.5 760 639.2 760Q627.9 760 618.6 750.7ZM460.3 765.8Q409.2 765.8 366.9 748.7Q324.6 731.6 294.1 700.6Q263.7 669.5 246.9 626.9Q230 584.3 230 533.2Q230 482.2 246.9 439.8Q263.7 397.5 294.1 366.5Q324.6 335.4 366.9 318.3Q409.2 301.2 460.3 301.2Q511.3 301.2 553.4 318.3Q595.4 335.4 626.2 366.5Q656.9 397.5 673.7 439.8Q690.6 482.2 690.6 533.2Q690.6 584.3 673.7 626.9Q656.9 669.5 626.2 700.6Q595.4 731.6 553.4 748.7Q511.3 765.8 460.3 765.8ZM460.3 711.3Q498 711.3 529.6 697.7Q561.2 684 584.4 660Q607.6 635.9 620.1 603.4Q632.6 570.9 632.6 533.2Q632.6 495.5 620.1 463Q607.6 430.6 584.4 406.5Q561.2 382.4 529.6 369.1Q498 355.7 460.3 355.7Q422.6 355.7 391 369.1Q359.4 382.4 336.5 406.5Q313.6 430.6 300.8 463Q288 495.5 288 533.2Q288 570.9 300.8 603.4Q313.6 635.9 336.5 660Q359.4 684 391 697.7Q422.6 711.3 460.3 711.3Z","R":"M364.9 760Q352.1 760 343.4 751.3Q334.7 742.6 334.7 729.8V337.2Q334.7 323.8 343.4 315.4Q352.1 307 364.9 307H469.3Q512.8 307 546.4 325.3Q580.1 343.6 598.9 375.5Q617.8 407.4 617.8 449.7Q617.8 489.1 598.9 519.9Q580.1 550.6 546.4 568Q512.8 585.4 469.3 585.4H395V729.8Q395 742.6 386.6 751.3Q378.2 760 364.9 760ZM605.6 760Q597.5 760 590.8 756.5Q584.1 753 579.5 745.5L475.1 577.3L533.7 560.5L628.8 713.6Q639.2 730.4 631.7 745.2Q624.1 760 605.6 760ZM395 529.7H469.3Q496 529.7 516.3 519.6Q536.6 509.4 548.2 491.2Q559.8 472.9 559.8 449.7Q559.8 424.2 548.2 404.5Q536.6 384.7 516.3 373.7Q496 362.7 469.3 362.7H395Z","S":"M462.3 765.8Q425.2 765.8 391.6 754.2Q357.9 742.6 333 721.7Q308 700.8 296.4 673.6Q290.6 661.4 296.7 651Q302.8 640.5 317.3 637.6Q327.8 635.3 337.9 640.8Q348.1 646.3 353.3 657.3Q360.2 671.8 376.2 684Q392.1 696.2 414.8 703.7Q437.4 711.3 462.3 711.3Q490.2 711.3 513.6 702.6Q537.1 693.9 551.6 677.3Q566.1 660.8 566.1 636.5Q566.1 605.7 542.1 581.4Q518 557 462.9 551.2Q391 544.2 349.8 508.9Q308.6 473.5 308.6 421.3Q308.6 383 330.1 356.3Q351.5 329.6 388.4 315.7Q425.2 301.8 470.4 301.8Q505.8 301.8 532.2 311.7Q558.6 321.5 578.3 338.9Q598 356.3 612.5 380.1Q620.7 392.9 619.2 404.2Q617.8 415.5 607.9 421.9Q596.9 428.8 584.1 424.8Q571.4 420.7 565 409.7Q555.7 392.9 542.4 381.3Q529 369.7 511 363Q493.1 356.3 468.7 356.3Q425.8 355.7 396.8 372.3Q367.8 388.8 367.8 423Q367.8 440.4 376.8 456.4Q385.8 472.3 409.8 483.9Q433.9 495.5 479.1 500.2Q548.2 507.1 586.7 542.2Q625.3 577.3 625.3 634.7Q625.3 667.8 611.7 692.1Q598 716.5 575.1 733Q552.2 749.6 522.9 757.7Q493.6 765.8 462.3 765.8Z","T":"M460.3 760Q447.5 760 438.8 751.3Q430.1 742.6 430.1 729.8V307H490.5V729.8Q490.5 742.6 481.7 751.3Q473 760 460.3 760ZM304.8 362.7Q292.7 362.7 284.8 354.9Q277 347 277 334.9Q277 322.7 284.8 314.8Q292.7 307 304.8 307H615.2Q627.3 307 635.2 314.8Q643 322.7 643 334.9Q643 347 635.2 354.9Q627.3 362.7 615.2 362.7Z","U":"M462.6 769.3Q406.9 769.3 364 748.7Q321.1 728.1 297 691.6Q272.9 655 272.9 608V337.2Q272.9 323.8 281.6 315.4Q290.3 307 303.1 307Q316.4 307 324.9 315.4Q333.3 323.8 333.3 337.2V608Q333.3 639.4 349.8 663.4Q366.3 687.5 395.6 701.1Q424.9 714.8 462.6 714.8Q499.1 714.8 527.3 701.1Q555.4 687.5 571.4 663.4Q587.3 639.4 587.3 608V337.2Q587.3 323.8 596 315.4Q604.7 307 617.5 307Q630.8 307 638.9 315.4Q647 323.8 647 337.2V608Q647 655 623.6 691.6Q600.1 728.1 558.3 748.7Q516.6 769.3 462.6 769.3Z","V":"M459.7 760Q441.1 760 432.5 740.9L262.5 352.3Q254.4 332.5 260.8 319.8Q267.1 307 285.1 307Q305.4 307 313 325L462 682.9H455.6L607.6 325Q612.2 314.6 618.3 310.8Q624.4 307 634.9 307Q652.3 307 658.9 319.5Q665.6 332 658.6 347L487 740.9Q482.9 750.1 476.2 755.1Q469.6 760 459.7 760Z","W":"M342.3 760Q331.8 760 323.7 753.6Q315.6 747.2 312.1 736.2L195.5 348.8Q189.7 329.6 196.4 318.3Q203.1 307 218.1 307Q228 307 236.1 312.5Q244.2 318 247.7 329.6L349.2 683.4H336.5L430.4 333.1Q432.7 324.4 440.9 318.6Q449 312.8 459.4 312.8Q468.7 312.8 477.1 317.7Q485.5 322.7 487.8 332.5L582.4 683.4H570.8L672.9 326.7Q678.7 307 702.4 307Q718.7 307 723.3 319.5Q728 332 723.3 348.8L606.7 735.6Q602.7 746.7 594.8 753.3Q587 760 576.6 760Q565.6 760 557.7 753Q549.9 746.1 546.4 736.2L453 375.5H467L372.4 735.6Q368.4 746.7 360.5 753.3Q352.7 760 342.3 760Z","X":"M308.6 760Q295.3 760 288.3 751.6Q281.4 743.2 281.4 731.9Q281.4 720.6 288.3 711.3L434.5 516.4L460.6 493.2L594 315.7Q602.1 307 615.4 307Q627.6 307 634.6 314.6Q641.5 322.1 642.1 333.1Q642.7 344.1 635.7 354.6L494.8 542.5L469.9 564.5L329.5 751.3Q320.8 760 308.6 760ZM612 760Q604.4 760 598.9 757.4Q593.4 754.8 588.8 749L453.6 561.6L432.2 543.7L295.9 354.6Q288.9 345.3 290.1 334.3Q291.2 323.3 298.5 315.1Q305.7 307 317.9 307Q333 307 339.4 315.7L468.1 494.4L490.2 512.3L633.4 711.3Q640.4 720.6 639.8 732.2Q639.2 743.8 632 751.9Q624.7 760 612 760Z","Y":"M459.4 760Q447.2 760 438.5 751.3Q429.8 742.6 429.8 729.8V594.7L275 354Q267.4 341.8 269.2 331.1Q270.9 320.4 279.3 313.7Q287.7 307 298.8 307Q308.6 307 314.4 311.4Q320.2 315.7 325.4 323.8L472.8 557.6H449.6L599.2 321.5Q603.8 314.6 610.2 310.8Q616.6 307 625.9 307Q636.3 307 643.3 314.3Q650.2 321.5 651.4 332.2Q652.6 343 645.6 354L489.6 594.7V729.8Q489.6 742.6 480.9 751.3Q472.2 760 459.4 760Z","Z":"M306.3 760Q293 760 285.1 751.3Q277.3 742.6 276.4 731.3Q275.6 720 282.5 711.3L566.1 360.4H312.1Q297.6 360.4 290.3 353.1Q283.1 345.9 283.7 334.9Q283.1 322.7 291.8 314.8Q300.5 307 313.3 307H612.5Q625.9 307 634 315.1Q642.1 323.3 643.3 334.6Q644.4 345.9 636.9 354.6L352.1 706.6H612.5Q625.9 706.6 634 714.5Q642.1 722.3 642.1 732.7Q642.1 745.5 634 752.8Q625.9 760 612.5 760Z"};
@@ -5836,8 +5900,8 @@ function renderGame() {
   // while a Play is in flight and when out of time: the button used
   // to grey out for the whole Play round-trip, which felt like seconds.
   // The click handler below does a local-only shuffle while a Play is
-  // in flight (the rack has blank slots then, so a server shuffle
-  // would be rejected), and a server shuffle otherwise.
+  // in flight (the instant refill is not recorded server-side yet, so
+  // a server shuffle would be rejected), and a server shuffle otherwise.
   // v197 (Jeff, Nov 25, 2026): no blue border until the deck
   // populates — during the 5s countdown the button stays disabled
   // (grey, no blue border) and enables when the countdown ends.
@@ -5845,7 +5909,9 @@ function renderGame() {
   // empty — nothing to shuffle); it comes back when the rack
   // refills after Play. A null slot counts as empty too (it holds
   // no letter), so the check is "no letter left unplaced".
-  const rackEmpty = game.humanRack.every((letter, idx) => !letter || pending.some(p => p.rackIndex === idx));
+  // v286: during an optimistic play the rack already refilled, so
+  // Shuffle stays enabled even when every pre-play tile was placed.
+  const rackEmpty = !optimisticPlay && game.humanRack.every((letter, idx) => !letter || pending.some(p => p.rackIndex === idx));
   $('shuffleBtn').disabled = countdownActive || rackEmpty;
   // Forfeit is available at all times during an active game, including
   // the 5s countdown (v107 — it used to be disabled until the countdown
@@ -6166,7 +6232,7 @@ async function endByoyomiGame() {
     renderGame();
   }
 }
-let countdownInterval = null, countdownActive = false;
+let countdownInterval = null, countdownEndTimer = null, countdownActive = false;
 // Countdown pause (v107): the absolute target, and the remaining time
 // saved when the app hides mid-countdown so it resumes on return.
 let countdownTargetMs = 0, countdownPaused = false, countdownPausedRemainingMs = 0;
@@ -7940,13 +8006,18 @@ async function doLocalPlay() {
       renderGame();
       return;
     }
-    // Best-move scan on the pre-move board/rack, the same comparison
-    // the server runs deferred after a play (isOptimal = played the best).
-    let bestScore = null;
-    try { const best = await solveMoves(preBoard, rackBefore, isFirst, false); if (best.length) bestScore = best[0].score; } catch {}
+    // v286 (Jeff, Dec 11, 2026): the deck repopulates INSTANTLY —
+    // do not await the best-move scan before applying the move. The
+    // scan (worker, or a synchronous local fallback) used to sit
+    // between the tap and applyLocalMove/renderGame, so the rack
+    // sat un-refilled for its whole duration. Start it after the
+    // render instead and patch the isOptimal flags when it lands,
+    // the same deferred shape the server play path uses.
+    const moveIndex = game.moves.human.length;
+    const gameAtTap = game;
     settleLocalClock();
     offlinePlays.push({ side: 'human', rack: rackBefore, placements: placements.map((p) => ({ row: p.row, col: p.col, letter: p.letter })) });
-    applyLocalMove('human', v, bestScore);
+    applyLocalMove('human', v, null);
     resetByoyomi('human'); // v157: a move by the countdown player refreshes the 12s.
     pending = []; selectedRack = null;
     if (game.clocks.bot <= 0) { game.clocks.turn = 'human'; game.clocks.turnStartedAt = Date.now(); gameFetchAt = Date.now(); }
@@ -7954,6 +8025,26 @@ async function doLocalPlay() {
     botTurnTapTime = Date.now();
     persistOfflineGame();
     renderGame();
+    // v286 deferred optimal scan (see above): starts after the
+    // refill render, patches the move's flag when it lands. Double
+    // rAF so even the synchronous local fallback cannot block the
+    // paint of the repopulated rack.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      solveMoves(preBoard, rackBefore, isFirst, false).then((best) => {
+        const bestScore = (best && best.length) ? best[0].score : null;
+        if (bestScore === null || v.score !== bestScore) return;
+        const entry = gameAtTap.moves && gameAtTap.moves.human[moveIndex];
+        if (!entry || entry.mainWord !== v.mainWord || entry.score !== v.score) return;
+        entry.isOptimal = true;
+        if (gameAtTap.lastHuman && gameAtTap.lastHuman.word === v.mainWord && gameAtTap.lastHuman.points === v.score) gameAtTap.lastHuman.isOptimal = true;
+        if (gameAtTap.status === 'finished' && localEngine) gameAtTap.stats = localEngine.gameStatsPayload(gameAtTap, false);
+        if (game === gameAtTap) {
+          persistOfflineGame();
+          renderGame();
+          if (game.status === 'finished' && game.stats && !$('statWindow').classList.contains('hidden')) showStatWindow(game.stats);
+        }
+      }).catch(() => {});
+    }));
     // v252: a queued move that processed gives its second buzz here
     // (the turn buzz already fired at the flip).
     if (queuedPlayFired) { queuedPlayFired = false; hapticLight(); }
@@ -8250,6 +8341,7 @@ function pauseOfflineClocks() {
   // would wrongly charge the countdown seconds to the clock.
   if (countdownActive) {
     if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; }
+    if (countdownEndTimer) { clearTimeout(countdownEndTimer); countdownEndTimer = null; }
     countdownPausedRemainingMs = Math.max(0, (countdownTargetMs || Date.now()) - Date.now());
     countdownPaused = true;
   }
@@ -8356,6 +8448,7 @@ function resumeOfflineClocks() {
 // clocks) on a game that is already finished.
 function cancelCountdown() {
   if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; }
+  if (countdownEndTimer) { clearTimeout(countdownEndTimer); countdownEndTimer = null; }
   if (syncFallbackTimer) { clearTimeout(syncFallbackTimer); syncFallbackTimer = null; }
   waitingForSync = false;
   countdownActive = false; countdownPaused = false; countdownPausedRemainingMs = 0;
@@ -9102,26 +9195,28 @@ $('shuffleBtn').onclick = async () => {
   cleanupStuckDrag();
   if (!game || shuffling) return;
   // v198: no shuffling an empty rack (all tiles placed) — the
-  // button is disabled then, so this is belt-and-braces.
-  if (game.humanRack.every((letter, idx) => !letter || pending.some(p => p.rackIndex === idx))) return;
+  // button is disabled then, so this is belt-and-braces. During an
+  // optimistic play the rack already refilled (v286), so it is
+  // shufflable even when every pre-play tile was placed.
+  if (!optimisticPlay && game.humanRack.every((letter, idx) => !letter || pending.some(p => p.rackIndex === idx))) return;
   // Works on the player's turn AND on the opponent's turn, and when
   // out of time: the rack is the player's own rack, the shuffle
   // endpoint does not require it to be your turn, and the greyed
   // opponent-turn rack is opacity-only (not disabled).
-  // While a Play is in flight the rack has blank slots (played tiles,
-  // refilled by the reply), so a server shuffle would be rejected for
-  // not matching the server rack: shuffle only the letters still in
-  // the rack, locally, keeping the blanks where they are. The reply
-  // refills the rack and takes over from there.
+  // While a Play is in flight the rack holds the instant refill
+  // (v286) but the server has not recorded it yet, so a server
+  // shuffle would be rejected for not matching the server rack:
+  // shuffle all six letters locally. The reply merge below keeps
+  // this order (same multiset) and syncs it to the server.
   if (optimisticPlay) {
     const letters = game.humanRack.filter(l => l);
     for (let i = letters.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [letters[i], letters[j]] = [letters[j], letters[i]]; }
-    let k = 0;
-    game.humanRack = game.humanRack.map(l => (l ? letters[k++] : null));
-    // v212 (item 8): record the shuffled rack (blanks where the
-    // played tiles were) — the Play reply adopts the server rack
-    // wholesale, so without this the tiles snap back to pre-shuffle
-    // order. doPlay merges this onto the reply instead.
+    game.humanRack = letters.slice();
+    // v212 (item 8): record the shuffled rack — the Play reply
+    // adopts the server rack wholesale, so without this the tiles
+    // snap back to pre-shuffle order. doPlay merges this onto the
+    // reply instead (multiset-identical since v286's refill is the
+    // recorded rack, so the merge keeps the shuffled order whole).
     pendingShuffleRack = game.humanRack.slice();
     renderGame();
     return;
@@ -9368,20 +9463,25 @@ async function doPlay() {
     game.lastHuman = { word: lastValidate.mainWord, points: lastValidate.score, bonus: lastValidate.bonus, isDuello: lastValidate.isDuello, bingo: lastValidate.bingo, words: (lastValidate.words || []).map(w => w.word) };
     game.lastBy = 'human'; // v280: the optimistic lastHuman is the most recent move — lastBy must say so, or the v280 last-play pick shows the opponent's stale move until the reply lands.
   }
-  // Played tiles leave the rack immediately at the tap, as blank slots
-  // — not as random replacement letters. The old code drew a client-side
-  // refill at the tap, which the server reply then replaced with
-  // different letters: the visible flicker Jeff reported. The slots the
-  // server will refill are the rackIndex-matched ones (v212, item 8:
+  // v286 (Jeff, Dec 11, 2026): the deck repopulates INSTANTLY at the
+  // tap. The old code blanked the played slots until the Play POST
+  // returned (a client-drawn refill used to flicker when the server
+  // reply replaced it with different letters). Now the client draws
+  // the refill with the exact server rules (optRefillRack) and sends
+  // it as refillRack; the server validates it (unplayed slots
+  // unchanged, >=2 vowels/consonants, never 3 of a letter, the
+  // vowel/consonant need pattern) and records those exact letters,
+  // so what shows at the tap is what stays — no blanks, no swap.
+  // The slots refilled are the rackIndex-matched ones (v212, item 8:
   // indexOf grabbed the FIRST twin, so with a duplicated letter the
   // dragged tile popped back into the rack and the twin's slot went
-  // blank instead); they stay blank until the server reply fills them
-  // with its authoritative letters, so no letter ever changes into
-  // another one.
+  // blank instead).
+  let refillRack = null;
   {
-    const remaining = game.humanRack.slice(); const usedSet = new Set();
-    for (const pl of pending) { let idx = -1; if (Number.isInteger(pl.rackIndex) && pl.rackIndex >= 0 && pl.rackIndex < remaining.length && remaining[pl.rackIndex] === pl.letter) idx = pl.rackIndex; else idx = remaining.indexOf(pl.letter); if (idx >= 0) { usedSet.add(idx); remaining[idx] = null; } }
-    game.humanRack = game.humanRack.map((l, i) => usedSet.has(i) ? null : l);
+    const remaining = game.humanRack.slice(); const usedIndices = [];
+    for (const pl of pending) { let idx = -1; if (Number.isInteger(pl.rackIndex) && pl.rackIndex >= 0 && pl.rackIndex < remaining.length && remaining[pl.rackIndex] === pl.letter) idx = pl.rackIndex; else idx = remaining.indexOf(pl.letter); if (idx >= 0) { usedIndices.push(idx); remaining[idx] = null; } }
+    refillRack = optRefillRack(prevRack, usedIndices);
+    game.humanRack = refillRack.slice();
     optimisticPlay = true;
   }
   // v277 (Jeff, Dec 9, 2026): immediate optimal tag — kick off the
@@ -9420,7 +9520,7 @@ async function doPlay() {
     // the value the client will display against the server's settled
     // reply below.
     const diagTapHuman = game.clocks.human;
-    game = await api(`/api/games/${game.id}/play`, { method: 'POST', body: JSON.stringify({ placements: pending.map(p => ({ row: p.row, col: p.col, letter: p.letter, rackIndex: p.rackIndex })), rack: prevRack, clientElapsedMs, byoyomiRemaining: tapByoyomi }) });
+    game = await api(`/api/games/${game.id}/play`, { method: 'POST', body: JSON.stringify({ placements: pending.map(p => ({ row: p.row, col: p.col, letter: p.letter, rackIndex: p.rackIndex })), rack: prevRack, refillRack, clientElapsedMs, byoyomiRemaining: tapByoyomi }) });
     // v253 diag (background only): the tap-time human clock vs the
     // server's settled value after the play. A gap >10s is a real
     // divergence and is logged to the server, silently (same 10s bar
@@ -9442,13 +9542,13 @@ async function doPlay() {
     // gameFetchAt stays at tapAt, so the bot display does not jump
     // back up by the POST duration when the reply lands.
     // v212 (item 8): a Shuffle tapped while this Play was in flight
-    // shuffled the unplayed letters locally — merge that order onto
-    // the reply instead of letting the reply snap the tiles back to
-    // pre-shuffle order. Recorded non-null slots keep their shuffled
-    // letters; the recorded null slots (the played tiles) take the
-    // reply's new letters. The multiset guard falls back to the reply
-    // rack wholesale if the two disagree, so a merge can never
-    // duplicate or lose a letter.
+    // shuffled the rack locally — merge that order onto the reply
+    // instead of letting the reply snap the tiles back to
+    // pre-shuffle order. Since v286 the recorded rack is the full
+    // instant refill (the same letters the server recorded), so the
+    // merge keeps the shuffled order whole. The multiset guard falls
+    // back to the reply rack wholesale if the two disagree, so a
+    // merge can never duplicate or lose a letter.
     if (pendingShuffleRack) {
       const rec = pendingShuffleRack; pendingShuffleRack = null;
       const kept = rec.filter(l => l);

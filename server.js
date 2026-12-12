@@ -2060,6 +2060,32 @@ async function reconcileDuplicateSync(engine, user, gameId, b) {
   const { eloAfter } = await applySyncedGameElo(user, gameId, delta, b.botType, b.botElo, b.playerEloAtStart, storedState);
   return { status: 200, body: { synced: true, gameId, duplicate: true, eloAfter, delta } };
 }
+// v286: stamp a fresh game's start (clocks reset to 4:00, bot think
+// armed, started=true). Shared by POST /start and by /play + /pass:
+// the client now reveals the board the instant the countdown ends
+// and fires /start in the background, so a fast first Play/Pass can
+// reach the server before /start does. Whichever request lands
+// first starts the game; the other becomes a no-op. Only a fresh,
+// unplayed game is reset — if a move already landed, started is
+// stamped without touching the clocks, so this can never reset a
+// game in progress. Returns true when it did the fresh reset.
+function startFreshGame(game) {
+  if (!game || game.status !== 'active' || game.started) return false;
+  const hm = (game.moves && game.moves.human) || [];
+  const bm = (game.moves && game.moves.bot) || [];
+  // Only a genuinely fresh game resets: no moves AND both clocks
+  // still at the untouched 4:00. An unstarted game whose clocks
+  // were somehow already drained (never a production state, but
+  // the both-clocks-out path depends on it) keeps its clocks.
+  if (hm.length || bm.length || game.lastHuman || game.lastBot || game.clocks.human !== 240000 || game.clocks.bot !== 240000) { game.started = true; return false; }
+  game.clocks = { human: 240000, bot: 240000 };
+  game.turnStartedAt = Date.now();
+  // No bot think for a real opponent: their turn just starts.
+  game.botThinkUntil = game.turn === 'bot' && game.botType !== 'human' ? Date.now() + botThinkMsFor(game) : null;
+  if (game.turn === 'bot' && game.botType !== 'human') game.botThinkMs = botThinkMsFor(game);
+  game.started = true;
+  return true;
+}
 function settleClock(game, clientElapsedMs) {
   if (game.status !== 'active') return;
   const now = Date.now();
@@ -2257,7 +2283,39 @@ async function applyLeave(game, leaverSide, leaverName) {
   broadcastGame(game);
   return game;
 }
-function applyMove(game, side, move, bestScoreBefore, byoyomiRemaining) {
+// v286 (Jeff, Dec 11, 2026): instant deck repopulation. The client
+// draws the refill at the Play tap (same frequency/floor/cap rules
+// as refillRack) and sends it as refillRack; the server validates
+// and records those exact letters so the rack shown at the tap is
+// the rack that stays — no blank slots waiting on the round-trip,
+// no letter swap on the reply. Validation: 6 A-Z letters, unplayed
+// slots byte-identical to the pre-play rack, >=2 vowels and >=2
+// consonants, never 3 of a letter, and the used slots follow
+// refillRack's need pattern in order (vowels owed first, then
+// consonants owed). An invalid proposal is ignored and the server
+// draws as before, so a buggy/forged client can never break the
+// rack rules — though within those rules the letters are now
+// client-chosen (see the v286 report's anti-cheat note).
+const REFILL_VOWELS = new Set(['A', 'E', 'I', 'O', 'U']);
+function validProposedRefill(preRack, usedIndices, proposed) {
+  if (!Array.isArray(proposed) || proposed.length !== 6) return false;
+  if (!proposed.every((l) => typeof l === 'string' && /^[A-Z]$/.test(l))) return false;
+  const usedSet = new Set(usedIndices);
+  for (let i = 0; i < 6; i++) if (!usedSet.has(i) && proposed[i] !== preRack[i]) return false;
+  const vowels = proposed.filter((l) => REFILL_VOWELS.has(l)).length;
+  if (vowels < 2 || 6 - vowels < 2) return false;
+  const counts = {};
+  for (const l of proposed) { counts[l] = (counts[l] || 0) + 1; if (counts[l] >= 3) return false; }
+  const unplayed = preRack.filter((_, i) => !usedSet.has(i));
+  let needV = Math.max(0, 2 - unplayed.filter((c) => REFILL_VOWELS.has(c)).length);
+  let needC = Math.max(0, 2 - unplayed.filter((c) => !REFILL_VOWELS.has(c)).length);
+  for (const idx of usedIndices) {
+    if (needV > 0) { if (!REFILL_VOWELS.has(proposed[idx])) return false; needV--; }
+    else if (needC > 0) { if (REFILL_VOWELS.has(proposed[idx])) return false; needC--; }
+  }
+  return true;
+}
+function applyMove(game, side, move, bestScoreBefore, byoyomiRemaining, proposedRefill) {
   const isHuman = side === 'human';
   // v215: the rack BEFORE this move — the review deck for this
   // step. Captured here, before the refill below mutates it. For
@@ -2285,7 +2343,7 @@ function applyMove(game, side, move, bestScoreBefore, byoyomiRemaining) {
       else idx = remaining.indexOf(p.letter);
       if (idx >= 0) { usedIndices.push(idx); remaining[idx] = null; }
     }
-    game.humanRack = refillRack(rack, usedIndices);
+    game.humanRack = validProposedRefill(rack, usedIndices, proposedRefill) ? proposedRefill.slice() : refillRack(rack, usedIndices);
   } else {
     // Same in-place refill as the human side: remove the used letters
     // by index and refill the exact vacated slots, so unplayed tiles
@@ -2298,10 +2356,17 @@ function applyMove(game, side, move, bestScoreBefore, byoyomiRemaining) {
     const usedIndices = [];
     const remaining = rack.slice();
     for (const p of move.placements) {
-      const idx = remaining.indexOf(p.letter);
+      // v286: honour the played tile's own slot here too (the
+      // recipient's client sends rackIndex against its adopted
+      // rack order, and its instant refill is keyed to those
+      // slots); server bot moves carry no rackIndex and fall back
+      // to indexOf as before.
+      let idx = -1;
+      if (Number.isInteger(p.rackIndex) && p.rackIndex >= 0 && p.rackIndex < rack.length && remaining[p.rackIndex] === p.letter) idx = p.rackIndex;
+      else idx = remaining.indexOf(p.letter);
       if (idx >= 0) { usedIndices.push(idx); remaining[idx] = null; }
     }
-    game.botRack = refillRack(rack, usedIndices);
+    game.botRack = validProposedRefill(rack, usedIndices, proposedRefill) ? proposedRefill.slice() : refillRack(rack, usedIndices);
   }
   game.scores[side] += move.score;
   game.lastCells = move.highlightCells;
@@ -4906,19 +4971,17 @@ const server = http.createServer(async (req, res) => {
         // jumped to ~4:55 when the countdown fetch settled it). Only a
         // fresh, unplayed game is reset, and only once (started flag),
         // so this can never reset a game already in progress.
-        if (game.status === 'active' && !game.started) {
-          const hm = (game.moves && game.moves.human) || [];
-          const bm = (game.moves && game.moves.bot) || [];
-          if (!hm.length && !bm.length && !game.lastHuman && !game.lastBot) {
-            game.clocks = { human: 240000, bot: 240000 };
-            game.turnStartedAt = Date.now();
-            // No bot think for a real opponent: their turn just starts.
-            game.botThinkUntil = game.turn === 'bot' && game.botType !== 'human' ? Date.now() + botThinkMsFor(game) : null;
-            if (game.turn === 'bot' && game.botType !== 'human') game.botThinkMs = botThinkMsFor(game);
-            game.started = true;
-            await saveGameRow(game);
-            if (game.turn === 'bot' && game.botType !== 'human') scheduleBotMove(game);
-          }
+        // v286: the client reveals instantly at countdown end and
+        // fires this in the background; a first Play/Pass may land
+        // first and auto-start via startFreshGame, making this a
+        // no-op stamp. Either order starts the game exactly once.
+        const wasStarted = !!game.started;
+        if (startFreshGame(game)) {
+          await saveGameRow(game);
+          if (game.turn === 'bot' && game.botType !== 'human') scheduleBotMove(game);
+        } else if (!wasStarted && game.started) {
+          // A move raced ahead of /start: persist the stamp only.
+          await saveGameRow(game);
         }
         if (game.status === 'active' && game.turn === 'human') {
           applyHumanNoMovePass(game);
@@ -4955,6 +5018,15 @@ const server = http.createServer(async (req, res) => {
         const playReqStart = Date.now();
         if (game.status !== 'active') return sendJson(res, 400, { error: 'Game is finished.' });
         const b0 = await readBody(req);
+        // v286: a first Play can race ahead of the background /start
+        // (instant reveal). Start the fresh game here, backdating
+        // the turn start by the client's elapsed-since-reveal so
+        // settleClock charges exactly the time since the reveal —
+        // never the countdown/creation age in turnStartedAt.
+        if (startFreshGame(game)) {
+          if (Number.isFinite(b0.clientElapsedMs) && b0.clientElapsedMs > 0) game.turnStartedAt -= b0.clientElapsedMs;
+          if (game.turn === 'bot' && game.botType !== 'human') scheduleBotMove(game);
+        }
         settleClock(game, b0.clientElapsedMs);
         if (game.turn !== mySide) return sendJson(res, 400, { error: 'Not your turn.' });
         if (game.clocks[mySide] <= 0) {
@@ -5029,7 +5101,7 @@ const server = http.createServer(async (req, res) => {
             await saveGameRow(g2);
           } catch (e) { try { console.error('[deferred-optimal] game', deferredGameId, 'side', deferredSide, e && e.message ? e.message : e); } catch {} }
         });
-        applyMove(game, mySide, v, null, b0.byoyomiRemaining);
+        applyMove(game, mySide, v, null, b0.byoyomiRemaining, b.refillRack);
         if (game.clocks[oppSide] <= 0) {
           // Opponent out of time: no turn for them at all. The turn
           // stays with the mover, their clock keeps running, and they
@@ -5063,6 +5135,13 @@ const server = http.createServer(async (req, res) => {
         const passReqStart = Date.now();
         if (game.status !== 'active') return sendJson(res, 400, { error: 'Game is finished.' });
         const bPass = await readBody(req).catch(() => ({}));
+        // v286: same instant-reveal race as /play — a first Pass can
+        // land before the background /start. Auto-start first,
+        // backdated by the client's elapsed-since-reveal.
+        if (startFreshGame(game)) {
+          if (Number.isFinite(bPass.clientElapsedMs) && bPass.clientElapsedMs > 0) game.turnStartedAt -= bPass.clientElapsedMs;
+          if (game.turn === 'bot' && game.botType !== 'human') scheduleBotMove(game);
+        }
         settleClock(game, bPass.clientElapsedMs);
         if (game.turn !== mySide) return sendJson(res, 400, { error: 'Not your turn.' });
         // No passing in a one-sided stretch: when either clock is at

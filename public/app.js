@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 286;
+const APP_VERSION = 287;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -5780,9 +5780,15 @@ function renderGame() {
       // pointerdown listener survives (same node), so enablePlacedDrag
       // is NOT re-attached; its classes + art are refreshed to the
       // current turn's variant, like the rack preservation below.
+      // v287: during an optimistic Play the pending tiles ARE the
+      // last played word (doPlay moved lastPlacedCells at the tap),
+      // so they wear the white ring immediately instead of gold
+      // until the reply lands. The lastSet guard keeps any tile
+      // pre-placed during the flight gold.
+      const ring = (pend && !(optimisticPlay && lastSet.has(r + ',' + c))) ? 'gold' : (lastSet.has(r + ',' + c) ? 'white' : null);
       if (pend && pend === livePlacedDragPend && livePlacedDragEl) {
-        livePlacedDragEl.className = 'tile pending ring-gold' + (isPre ? ' preplaced grey' : '');
-        livePlacedDragEl.innerHTML = tileSVG(letter, false, isPre, 'board', 'gold');
+        livePlacedDragEl.className = 'tile pending' + (ring ? ' ring-' + ring : '') + (isPre ? ' preplaced grey' : '');
+        livePlacedDragEl.innerHTML = tileSVG(letter, false, isPre, 'board', ring);
         cell.appendChild(livePlacedDragEl);
       } else {
       // v250 (Jeff, Dec 4, 2026): ring layering — a gold ring must
@@ -5792,7 +5798,6 @@ function renderGame() {
       // The ring class carries the z-index (see style.css: gold 2,
       // white 1); plain tiles stay auto. The cells create no stacking
       // context, so the tiles' z-index resolves across the board.
-      const ring = pend ? 'gold' : (lastSet.has(r + ',' + c) ? 'white' : null);
       const t = document.createElement('div'); t.className = 'tile' + (pend ? ' pending' : '') + (isPre ? ' preplaced grey' : '') + (ring ? ' ring-' + ring : '');
       t.innerHTML = tileSVG(letter, false, isPre, 'board', ring);
       if (pend) enablePlacedDrag(t, pend);
@@ -9421,6 +9426,7 @@ async function doPlay() {
   const clientElapsedMs = Math.max(0, tapAt - gameFetchAt);
   const prevHuman = game.clocks.human, prevFetchAt = gameFetchAt;
   const prevScore = game.scores.human, prevLastHuman = game.lastHuman, prevLastBy = game.lastBy, prevRack = game.humanRack.slice();
+  const prevLastCells = (game.lastCells || []).slice(), prevLastPlacedCells = (game.lastPlacedCells || []).slice();
   // v157: the move is committed at the tap — refresh the 12s now, not
   // when the POST returns, or a slow round-trip could expire a
   // countdown the player had already beaten. A failed Play restores
@@ -9484,6 +9490,19 @@ async function doPlay() {
     game.humanRack = refillRack.slice();
     optimisticPlay = true;
   }
+  // v287 (Jeff, Dec 11, 2026): the last-word white ring moves AT THE
+  // TAP, like the score and the refill. It used to wait for the Play
+  // reply (lastPlacedCells only arrived with the server game), so the
+  // previous word kept its white border for the whole round-trip
+  // after the newer word was already on the board. The placements
+  // are known exactly at the tap, so the highlight needs no verdict;
+  // renderGame rings these pending tiles white while optimisticPlay
+  // is set, and the reply's authoritative cells replace them
+  // identically. A failed Play restores the pre-tap highlight below.
+  game.lastPlacedCells = pending.map(p => [p.row, p.col]);
+  game.lastCells = (localWords && lastValidate && lastValidate.valid && lastValidatePlacements === pendKey && lastValidate.mainCells && lastValidate.mainCells.length)
+    ? lastValidate.mainCells.map(([r, c]) => [r, c])
+    : game.lastPlacedCells.slice();
   // v277 (Jeff, Dec 9, 2026): immediate optimal tag — kick off the
   // best-move scan for the pre-move position in the background (the
   // solver worker, off the main thread) at the tap, concurrent with
@@ -9570,7 +9589,7 @@ async function doPlay() {
     // pre-tap score / last play (undoing the optimistic score above).
     queuedPlayFired = false; // v252: a failed queued move never buzzes.
     game.clocks.turn = 'human'; game.clocks.human = prevHuman; gameFetchAt = prevFetchAt;
-    game.scores.human = prevScore; game.lastHuman = prevLastHuman; game.lastBy = prevLastBy; game.humanRack = prevRack; optimisticPlay = false; pendingShuffleRack = null; // v212 (item 8): a failed play restores the pre-tap rack, so the in-flight shuffle is lost with it — the record must not merge onto a later play's reply.
+    game.scores.human = prevScore; game.lastHuman = prevLastHuman; game.lastBy = prevLastBy; game.humanRack = prevRack; game.lastCells = prevLastCells; game.lastPlacedCells = prevLastPlacedCells; optimisticPlay = false; pendingShuffleRack = null; // v212 (item 8): a failed play restores the pre-tap rack, so the in-flight shuffle is lost with it — the record must not merge onto a later play's reply.
     if (localOptimal === optRec) localOptimal = null; // v277: the failed move never landed — drop its pending determination.
     $('status').textContent = (e.invalidWords && e.invalidWords.length) ? invalidWordsStatus(e.invalidWords) : sentence(String(e.message || '').slice(0, 48));
     // v237: same as doLocalPlay — clear playInFlight BEFORE the

@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 287;
+const APP_VERSION = 288;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -4409,7 +4409,7 @@ function enterGameScreen() {
   // floor instead of the old game's low value.
   clearByoyomi(); byoyomiEnding = false; byoyomiLastSide = null;
   { const ch = $('clockHuman'), cb = $('clockBot'); if (ch) ch.textContent = fmtClock(game.clocks.human); if (cb) cb.textContent = fmtClock(game.clocks.bot); }
-  clearStatDelay(); statShownGameId = null;
+  clearStatDelay(); statShownGameId = null; provisionalStatGameId = null; provisionalStatGameObj = null;
   // v218: a new game never starts in review mode — a challenge
   // accepted while a review was open used to leak reviewMode into
   // the fresh game (the old Play Again path cleared it; the new
@@ -5949,7 +5949,25 @@ function renderGame() {
   // Every finish shows the stats window at once now, including
   // time expiry (Nov 5, 2026 — the old 3s final-board view is
   // gone). Tapping the backdrop still dismisses it to the board.
-  if (finished && game.stats) showStatWindowDelayed(game.stats);
+  // v288 (Jeff, Dec 11, 2026): the stat window opens the instant
+  // the game end is known locally (provisional, see
+  // openProvisionalStatWindow) instead of waiting for the server
+  // reply that confirms it. When that authoritative finished
+  // state lands here, patch the open window with the real numbers
+  // in place; if the player already dismissed it, leave it closed.
+  // An authoritative ACTIVE state (a fresh game object — replies
+  // and polls replace it, optimistic renders reuse it) means the
+  // local end call was wrong, so the provisional window closes
+  // and the game plays on.
+  if (finished && game.stats) {
+    if (provisionalStatGameId === game.id) {
+      const wasOpen = !$('statWindow').classList.contains('hidden');
+      provisionalStatGameId = null; provisionalStatGameObj = null;
+      if (wasOpen) showStatWindow(game.stats, { patch: true });
+    } else showStatWindowDelayed(game.stats);
+  } else if (!finished && provisionalStatGameId === game.id && game !== provisionalStatGameObj) {
+    closeProvisionalStatWindow();
+  }
   // v205: a live online game that just finished — the server already
   // has the row, but profileData is frozen at the first profile
   // visit of the session, so refresh it now: the next Profile tap
@@ -6218,6 +6236,11 @@ async function endByoyomiGame() {
   clearByoyomi();
   const winner = winnerByScore();
   if (game.offline) { endLocalGame('Shot clock expired', winner); return; }
+  // v288: the end is known NOW (countdown expired, winner by
+  // score) — open the stat window at once; the POST reply patches
+  // in the authoritative numbers. Both clocks at 0 ends as
+  // 'Final score' server-side, so mirror that reason here.
+  openProvisionalStatWindow(game.clocks.human <= 0 && game.clocks.bot <= 0 ? 'Final score' : 'Shot clock expired', winner);
   try {
     const out = await api(`/api/games/${game.id}/time-expired`, { method: 'POST' });
     game = out; gameAppliedSeq = gameFetchSeq; gameFetchAt = Date.now(); renderGame();
@@ -6233,6 +6256,7 @@ async function endByoyomiGame() {
     // the ending guard comes off (the dropped guard still blocks
     // re-arming while the connection is gone).
     byoyomiEnding = false;
+    closeProvisionalStatWindow();
     if (isNetworkError(e) || isOffline()) { enterDroppedOnlineGame(); return; }
     renderGame();
   }
@@ -6716,7 +6740,14 @@ function tickClocks() {
   // hitting 0, whichever turn it is.
   if (game.status === 'active' && h <= 0 && b <= 0) {
     if (game.offline) { game.clocks.human = 0; game.clocks.bot = 0; gameFetchAt = Date.now(); finishLocalIfNeeded(); }
-    else if (!timeoutFetching && Date.now() - timeoutLastAttempt > 1000) handleTimeoutFetch();
+    else {
+      // v288: both clocks at 0 is a known end (winner by score) —
+      // stat window up this tick, not after the fetch round-trip.
+      // Skipped while a Play is in flight: its score is not final
+      // until the reply lands.
+      if (!playInFlight) openProvisionalStatWindow('Final score', winnerByScore());
+      if (!timeoutFetching && Date.now() - timeoutLastAttempt > 1000) handleTimeoutFetch();
+    }
   }
   botWatchdog();
 }
@@ -9304,13 +9335,26 @@ $('passBtn').onclick = armButton($('passBtn'), 'Pass', async () => {
   // Same tap-time clock switch as Play: freeze human, start bot now.
   const tapAt = Date.now(); const clientElapsedMs = Math.max(0, tapAt - gameFetchAt);
   const prevHuman = game.clocks.human, prevFetchAt = gameFetchAt;
+  // v288 (Jeff, Dec 11, 2026): a pass clears the last-word white
+  // border at the tap, like v287's play highlight — server games
+  // kept it until the reply (and the server never cleared it at
+  // all). The last-play line moves to "passed -30s" with it.
+  // Restored below if the pass fails.
+  const prevLastCells = (game.lastCells || []).slice(), prevLastPlacedCells = (game.lastPlacedCells || []).slice();
+  const prevLastBy = game.lastBy, prevLastHuman = game.lastHuman;
+  // A pass right after the opponent's pass is the second
+  // consecutive pass: the game ends by score, known at the tap.
+  const passEndsGame = game.lastBy === 'bot' && !!(game.lastBot && game.lastBot.passed);
+  game.lastCells = []; game.lastPlacedCells = []; game.lastBy = 'human';
+  game.lastHuman = { word: null, points: 0, passed: true };
   game.clocks.human = Math.max(0, game.clocks.human - clientElapsedMs); game.clocks.turn = 'bot'; gameFetchAt = tapAt; renderGame(); tickClocks();
+  if (passEndsGame) openProvisionalStatWindow('Final score', winnerByScore());
   const fromHuman = game.clocks.human;
   // v154: the runoff starts before the render (see pollBotTurn) —
   // the render's tick would snap the human clock to the post-pass
   // value first and the animation would jump it back up to fromHuman.
   try { botTurnTapTime = tapAt; game = await api(`/api/games/${game.id}/pass`, { method: 'POST', body: JSON.stringify({ clientElapsedMs }) }); gameAppliedSeq = gameFetchSeq; gameFetchAt = tapAt; pending = []; animateHumanRunoff(fromHuman, game.clocks.human); renderGame(); beginBotTurn(); }
-  catch { game.clocks.turn = 'human'; game.clocks.human = prevHuman; gameFetchAt = prevFetchAt; renderGame(); }
+  catch { closeProvisionalStatWindow(); game.clocks.turn = 'human'; game.clocks.human = prevHuman; gameFetchAt = prevFetchAt; game.lastCells = prevLastCells; game.lastPlacedCells = prevLastPlacedCells; game.lastBy = prevLastBy; game.lastHuman = prevLastHuman; renderGame(); }
 }, '-30s');
 $('forfeitBtn').onclick = armButton($('forfeitBtn'), () => forfeitLabel(), async () => {
   // The confirmation tap (armButton only runs this on the second
@@ -9361,9 +9405,15 @@ $('forfeitBtn').onclick = armButton($('forfeitBtn'), () => forfeitLabel(), async
   // Offline games forfeit locally: the forfeiter loses, no server call.
   if (game && game.offline) { doLocalForfeit(); return; }
   let forfeitOk = true;
+  // v288: a forfeit end is known at the tap (opponent wins, 'By
+  // forfeit', current scores) — stat window up now, numbers
+  // patched by the reply. Out-of-time exits show no window at
+  // all (goHome below), so they never open one.
+  if (!wasOutOfTime) openProvisionalStatWindow('By forfeit', 'bot');
   try {
     game = await api(`/api/games/${game.id}/forfeit`, { method: 'POST' });
   } catch {
+    closeProvisionalStatWindow();
     // Offline mid-game (v116): a server game cannot forfeit without
     // the server — say so instead of dying silently. Bot games never
     // reach here (always native).
@@ -9618,6 +9668,39 @@ function onPlayBtnTap() {
 $('playBtn').addEventListener('pointerdown', e => { playPointerAt = Date.now(); onPlayBtnTap(); });
 $('playBtn').addEventListener('click', e => { if (Date.now() - playPointerAt < 1000) return; onPlayBtnTap(); });
 let statDelayTimer = null, statShownGameId = null;
+// v288: a provisional stat window — opened the instant a game end
+// is known locally (forfeit tap, shot-clock expiry, both clocks
+// at 0, second consecutive pass) with the exact winner, score,
+// and reason, before the server reply confirms it. Best/longest/
+// optimal and the Elo moves are NOT knowable client-side for a
+// server game (moves are never serialized mid-game, and the Elo
+// delta is computed from fresh ratings at endGame), so they show
+// as placeholders ('—' / blank, same layout) and the authoritative
+// reply patches them in place — never a wrong number. The game
+// object identity distinguishes optimistic renders (same object)
+// from authoritative replies/polls (fresh object) in renderGame.
+let provisionalStatGameId = null, provisionalStatGameObj = null;
+function openProvisionalStatWindow(reason, winnerSide) {
+  if (!game || game.offline || game.status !== 'active') return false;
+  if ($('gameScreen') && $('gameScreen').classList.contains('hidden')) return false;
+  if (statShownGameId === game.id || provisionalStatGameId === game.id) return false;
+  provisionalStatGameId = game.id; provisionalStatGameObj = game;
+  const blank = () => ({ best: null, longest: null, optimal: null, total: 0 });
+  showStatWindow({ reason, winner: winnerSide, scores: { human: game.scores.human, bot: game.scores.bot }, human: blank(), bot: blank(), eloDeltaHuman: null, eloDeltaBot: null }, { provisional: true });
+  return true;
+}
+function closeProvisionalStatWindow() {
+  if (!provisionalStatGameId) return;
+  const gid = provisionalStatGameId;
+  provisionalStatGameId = null; provisionalStatGameObj = null;
+  // The game did not end after all: let the real finish show the
+  // window, and do not let the false alarm eat the Play Again
+  // window (its deadline was stamped at the provisional open).
+  if (statShownGameId === gid) statShownGameId = null;
+  if (playAgainDeadlineGameId === gid) { playAgainDeadlineGameId = null; playAgainDeadline = 0; }
+  clearPlayAgainHideTimer();
+  if (!$('statWindow').classList.contains('hidden')) { $('statWindow').classList.add('hidden'); $('gameDim').classList.remove('dimmed'); }
+}
 function clearStatDelay() { if (statDelayTimer) { clearTimeout(statDelayTimer); statDelayTimer = null; } }
 // v258 (Jeff, Dec 6, 2026): Play Again after an online/friends
 // match (persona/human) lives only 10 seconds from the end of the
@@ -9642,7 +9725,7 @@ function showStatWindowDelayed(stats) {
   if (!game || statShownGameId === game.id || statDelayTimer) return;
   showStatWindow(stats);
 }
-function showStatWindow(stats) {
+function showStatWindow(stats, opts) {
   // A game just ended, so Elos moved and cached Global Ranks are
   // stale — clear them here (Play Again starts a new game without
   // going home, so the refresh there alone would miss it).
@@ -9654,7 +9737,9 @@ function showStatWindow(stats) {
   // finished). A game that just ended has reviewOrigin 'game' —
   // renderGame flips reviewMode to true the moment it finishes, so
   // !reviewMode is always false by the time this runs.
-  cancelRematch();
+  // v288: the authoritative patch of a provisional window must
+  // not cancel a rematch the player already started from it.
+  if (!opts || !opts.patch) cancelRematch();
   // v258 (Jeff, Dec 6, 2026): Play Again is always available after
   // a bot game (Doppelgänger/Fishstick), but after an online/friends
   // match (persona/human) it lives only 10 seconds from the end of
@@ -9665,7 +9750,7 @@ function showStatWindow(stats) {
   // (Stats in the review) after the 10s still hides it. A
   // history/profile review never shows it (reviewOrigin !== 'game').
   const isBotGame = game && (game.botType === 'fishstick' || game.botType === 'competitive');
-  let showPlayAgain = reviewOrigin === 'game' && game && game.status === 'finished';
+  let showPlayAgain = reviewOrigin === 'game' && game && (game.status === 'finished' || (opts && opts.provisional));
   if (showPlayAgain && !isBotGame) {
     if (playAgainDeadlineGameId !== game.id) { playAgainDeadlineGameId = game.id; playAgainDeadline = Date.now() + PLAY_AGAIN_WINDOW_MS; }
     showPlayAgain = Date.now() < playAgainDeadline;
@@ -9701,8 +9786,13 @@ function showStatWindow(stats) {
   // Elo change at all: the +0 is noise (losing to the 3000-rated
   // engine costs 0), and Fishstick's own move is already blank.
   // A real move — a draw (+16) or a win — still shows.
-  const humanDelta = stats.eloDeltaHuman ?? 0;
-  if (game && game.botType === 'fishstick' && humanDelta === 0) {
+  const humanDelta = stats.eloDeltaHuman;
+  if (humanDelta == null) {
+    // v288 provisional: blank placeholder (min-height in CSS
+    // holds the layout; the patch fills the real move in place).
+    $('eloMoveHuman').textContent = '\u00a0';
+    $('eloMoveHuman').className = 'elo-move';
+  } else if (game && game.botType === 'fishstick' && humanDelta === 0) {
     $('eloMoveHuman').textContent = '';
     $('eloMoveHuman').className = 'elo-move';
   } else {
@@ -9713,7 +9803,10 @@ function showStatWindow(stats) {
   // count as humans: their rating moves opposite yours, so it is
   // shown like yours. A real opponent's move shows the same way.
   // For Doppelgänger and Fishstick the bot move stays blank.
-  if (isPersonaGame || isHumanGame) {
+  if ((isPersonaGame || isHumanGame) && stats.eloDeltaBot == null) {
+    $('eloMoveBot').textContent = '\u00a0';
+    $('eloMoveBot').className = 'elo-move';
+  } else if (isPersonaGame || isHumanGame) {
     $('eloMoveBot').textContent = fmtMove(null, stats.eloDeltaBot ?? 0);
     $('eloMoveBot').className = 'elo-move ' + ((stats.eloDeltaBot ?? 0) < 0 ? 'neg' : 'pos');
   } else {
@@ -9721,12 +9814,14 @@ function showStatWindow(stats) {
     $('eloMoveBot').className = 'elo-move';
   }
   // (Fishstick games show no Elo change at all, so both pfps centre.)
+  // (The provisional NBSP placeholder is truthy, so it stays
+  // visible and holds the layout until the patch lands.)
   $('eloMoveHuman').classList.toggle('hidden', !$('eloMoveHuman').textContent);
   $('eloMoveBot').classList.toggle('hidden', !$('eloMoveBot').textContent);
   const row = (label, h, b) => `<div class="stat-row"><span class="stat-label">${label}</span><span>${h}</span><span>${b}</span></div>`;
   const best = (x) => x.best ? `${x.best.word} (<span class="num">${x.best.score}</span>)` : '—';
   const longest = (x) => x.longest ? `${x.longest.word} (<span class="num">${x.longest.word.length}</span>)` : '—';
-  const opt = (x) => `${x.optimal}/${x.total}`;
+  const opt = (x) => x.optimal == null ? '—' : `${x.optimal}/${x.total}`;
   const box = (name, pfp, st, noPhoto, clearBg, side) => `<div class="stat-box"><div class="stat-box-head"><span class="pfp${noPhoto ? ' no-photo' : ''}${clearBg ? ' clear-bg' : ''}">${pfp}</span><span class="stat-box-name">${name}</span></div><div><span class="stat-label">Best word:</span><br><span class="stat-val">${best(st)}</span></div><div><span class="stat-label">Longest word:</span><br><span class="stat-val">${longest(st)}</span></div><div><span class="stat-label">Optimal moves:</span><br><span class="stat-val num opt-tally">${opt(st)}</span></div></div>`;
   const humanPfp = (() => { try { return pfpHTML(me); } catch { return ''; } })();
   // A persona with no photo gets the silhouette in the stat box and

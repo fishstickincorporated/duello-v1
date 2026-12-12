@@ -2483,7 +2483,7 @@ function runBotTurn(game) {
     game.consecutiveNoMoves++;
     game.clocks.bot = Math.max(0, game.clocks.bot - 30000);
     game.lastBot = { word: null, points: 0, passed: true, auto: true, noMoves: true };
-    game.lastBy = 'bot';
+    game.lastBy = 'bot'; game.lastCells = []; game.lastPlacedCells = []; // v288: a pass clears the last-word border
     // v222: the pass is a step in the review log (same shape as the
     // client logs it) — no plays entry: plays is one entry per real
     // move, and the serializeGame alignment counts non-pass moves.
@@ -2535,7 +2535,7 @@ function applyHumanNoMovePass(game) {
   game.consecutivePasses++;
   game.consecutiveNoMoves++;
   game.lastHuman = { word: null, points: 0, passed: true, auto: true, noMoves: true };
-  game.lastBy = 'human';
+  game.lastBy = 'human'; game.lastCells = []; game.lastPlacedCells = []; // v288: a pass clears the last-word border
   // v222: review-log step for the pass (see runBotTurn above).
   (game.moveLog = game.moveLog || []).push({ side: 'human', passed: true, auto: true, noMoves: true, placements: [], clocks: { human: game.clocks.human, bot: game.clocks.bot } });
   startBotTurn(game);
@@ -2560,7 +2560,7 @@ function applyBotNoMovePass(game) {
   game.consecutivePasses++;
   game.consecutiveNoMoves++;
   game.lastBot = { word: null, points: 0, passed: true, auto: true, noMoves: true };
-  game.lastBy = 'bot';
+  game.lastBy = 'bot'; game.lastCells = []; game.lastPlacedCells = []; // v288: a pass clears the last-word border
   // v222: review-log step for the pass (see runBotTurn above).
   (game.moveLog = game.moveLog || []).push({ side: 'bot', passed: true, auto: true, noMoves: true, placements: [], clocks: { human: game.clocks.human, bot: game.clocks.bot } });
   game.turn = 'human'; game.turnStartedAt = Date.now();
@@ -5154,6 +5154,12 @@ const server = http.createServer(async (req, res) => {
         game.consecutivePasses++;
         game.consecutiveNoMoves = 0;
         game[mySide === 'human' ? 'lastHuman' : 'lastBot'] = { word: null, points: 0, passed: true };
+        // v288 (Jeff, Dec 11, 2026): a pass clears the last-word
+        // white border (bot games already did; server games kept
+        // it). lastBy also moves to the passer — this path never
+        // set it, so the last-play line kept showing the previous
+        // mover after a manual pass.
+        game.lastBy = mySide; game.lastCells = []; game.lastPlacedCells = [];
         // v245 (Jeff, Dec 4, 2026): a manual pass is a review step too —
         // log it like an auto-pass but with no auto/noMoves flags, so the
         // review can tell them apart ("passed -30s", red, board

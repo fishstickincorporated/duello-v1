@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 288;
+const APP_VERSION = 289;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -4712,22 +4712,30 @@ const TILE_VALUE_PATHS = {"1":"M761.9 280V251.4H809.6V120L763.4 148.9V118.7L811.
 // rect and the ring is an SVG stroke, so the corners and the ring
 // rasterize as one unit with the face — no CSS border-radius clip,
 // no box-shadow seam, no dark hairline at the ring/face boundary.
-// The tile's CSS background and box-shadow rings are gone; the SVG
-// defines the shape. kind is the tile's context ('board' 32px,
-// 'rack' 54px, 'ghost' 92px, 'mini' 6px) so the 8px corner radius
-// and the 2px ring stay exact at every size. ring is null, 'gold'
-// (#ffd166: pending / selected) or 'white' (#fff: last word).
+// kind is the tile's context ('board' 32px, 'rack' 54px, 'ghost'
+// 92px, 'mini' 6px) so the 8px corner radius stays exact at every
+// size. ring is null, 'gold' (#ffd166: pending / selected) or
+// 'white' (#fff: last word).
+// v289 (Jeff, Dec 12, 2026): the viewBox is NO LONGER expanded by
+// a ring margin. It used to be (-M-1, -M-1, 1000+2M+2) with the SVG
+// element 6px larger than the tile (CSS inset:-3px), so the face
+// mapped to the tile only if the element really sized to tile+6.
+// On some widths (375px iPhone X, 402/430px iPhone 16s) the SVG
+// resolved to tile-size shifted -3px instead — the face rendered
+// ~5.5px small and offset up-left, and the tile's opaque CSS
+// backing showed as a doubled cyan copy at bottom-right (measured
+// on Jeff's mom's screenshot: face ~5.5px short, ~3px up-left).
+// The viewBox is now exactly 0 0 1000 1000 and the element is
+// exactly the tile (CSS inset:0, width/height 100%), so the face
+// maps to the tile at EVERY width by construction — there is no
+// auto-sized box left to resolve wrong. The ring's outer 2.5px
+// paints outside the element via overflow:visible on the svg.
 function tileSVG(letter, gold, grey, kind, ring) {
   const val = ({ A: 1, B: 4, C: 4, D: 3, E: 1, F: 5, G: 3, H: 4, I: 1, J: 9, K: 6, L: 2, M: 4, N: 2, O: 1, P: 4, Q: 10, R: 1, S: 1, T: 1, U: 2, V: 6, W: 5, X: 8, Y: 5, Z: 9 })[letter];
   const gid = 'tg' + (tileSVG.n = (tileSVG.n || 0) + 1);
   const sizePx = { board: 32, rack: 54, ghost: 92, mini: 6 }[kind] || 32;
   const R = (8 / sizePx) * 1000; // 8px corner radius, in viewBox units
-  const M = (3 / sizePx) * 1000; // 3px ring margin, in viewBox units
-  // The SVG element is 6px larger than the tile (CSS inset:-3px), so
-  // the 2.5px ring can sit outside the face; the viewBox is expanded
-  // by the same margin (plus 1 unit) so the face still maps to
-  // exactly the tile size.
-  const vb = (-M - 1) + ' ' + (-M - 1) + ' ' + (1000 + 2 * M + 2) + ' ' + (1000 + 2 * M + 2);
+  const vb = '0 0 1000 1000';
   const stops = grey ? ['#91a8b2', '#7b929c', '#697f88'] : gold ? ['#ffe9a8', '#ffd166', '#e0a92e'] : ['#7df3ff', '#03eaff', '#00b8d2'];
   const ringColor = ring === 'white' ? '#fff' : ring === 'gold' ? '#ffd166' : null;
   // v246: the ring is drawn UNDER the face, stroke 5, at exactly
@@ -4738,16 +4746,12 @@ function tileSVG(letter, gold, grey, kind, ring) {
   // ring-on-top left a dark hairline where its inner edge met the
   // face). The visible band is concentric: outer radius R+2.5px,
   // inner R.
-  // v250 (Jeff, Dec 4, 2026): the stroke is 5, not 4. The face maps
-  // ~0.5px short of the tile (the viewBox is tuned for a 31.5px tile
-  // but the board tile is ~32.6px), so a 4px stroke only reached
-  // ~1.4px into the 3px gap and the gold and white rings merely
-  // abutted at the midpoint — the shared-edge pixel was a
-  // rasterisation coin-flip that flip-flopped by DOM order, and the
-  // tile z-index (gold 2, white 1) had no overlap to resolve. A 5px
-  // stroke reaches ~1.9px into the gap, so adjacent rings genuinely
-  // overlap and gold (z-index 2) deterministically covers white at
-  // the shared edge in both DOM orders. The ring reads 0.5px thicker;
+  // v250 (Jeff, Dec 4, 2026): the stroke is 5, not 4. With the
+  // v289 viewBox the face maps exactly to the tile at every width,
+  // so the 5px stroke reaches 2.5px into the 3px gap and adjacent
+  // rings genuinely overlap by 2px — gold (z-index 2)
+  // deterministically covers white at the shared edge in both DOM
+  // orders. The ring reads 0.5px thicker than a 4px stroke would;
   // the colour and style are unchanged.
   const ringEl = ringColor ? `<rect x="0" y="0" width="1000" height="1000" rx="${R}" fill="none" stroke="${ringColor}" stroke-width="5" vector-effect="non-scaling-stroke"/>` : '';
   return `<svg viewBox="${vb}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${stops[0]}"/><stop offset="50%" stop-color="${stops[1]}"/><stop offset="100%" stop-color="${stops[2]}"/></linearGradient></defs>${ringEl}<rect x="0" y="0" width="1000" height="1000" rx="${R}" fill="url(#${gid})"/><path d="${TILE_LETTER_PATHS[letter]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="30" stroke-linejoin="round" paint-order="stroke"/><path d="${TILE_VALUE_PATHS[String(val)]}" fill="#1a1d24" stroke="#1a1d24" stroke-width="10" stroke-linejoin="round" paint-order="stroke"/></svg>`;

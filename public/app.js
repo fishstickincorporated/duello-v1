@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 289;
+const APP_VERSION = 290;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2285,6 +2285,18 @@ function show(id) {
   // buttons reach Settings without renderEditList, which left the
   // thumbnail an empty dark circle even with the photo in hand.
   if (id === 'profileEditScreen') { try { paintSettingsPhoto(); } catch {} }
+  // v290 (Jeff, Dec 12, 2026): paint the running app version in
+  // Settings. Sarah's phone showed the PRE-v289 tile signature
+  // (face ~0.82x the tile, top-left — the old 1189.5 viewBox math)
+  // while TestFlight said build 231, which ships v289 — so her
+  // device was running pre-v289 code and there was no way to see
+  // that in the app. This line reads straight from APP_VERSION, so
+  // Jeff can verify a phone's running build in 5 seconds (gear >
+  // Settings, bottom of the screen) instead of guessing from
+  // TestFlight. If it reads below v290, the phone has not picked
+  // up the new bundle: update in TestFlight, force-quit Duello,
+  // relaunch.
+  if (id === 'profileEditScreen') { try { const vl = $('appVersionLine'); if (vl) vl.textContent = 'Duello v' + APP_VERSION; } catch {} }
 }
 // v265 (Jeff, Dec 8, 2026): the silhouette sat low in its circle —
 // the glyph spans y=4..21 in the 24-unit viewBox, so the top gap

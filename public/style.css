@@ -575,7 +575,8 @@ same 52px column, right-aligned, on every row including your own
    touching the picture. */
 .lb-row .rank.small{font-size:14px}
 .lb-identity{min-width:0;overflow:hidden;grid-column:3}
-.lb-row .lb-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lb-row .lb-name{display:flex;align-items:center;min-width:0}
+.lb-name-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lb-row .lb-user{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lb-pfp{width:36px;height:36px;flex:0 0 36px;border-radius:50%;overflow:hidden;background:#3a3f4b;display:flex;align-items:center;justify-content:center}
 .lb-pfp img{width:36px;height:36px;border-radius:50%;object-fit:cover;display:block}
@@ -585,10 +586,13 @@ same 52px column, right-aligned, on every row including your own
 .lb-row .lb-name{color:#03eaff;font-weight:800;font-size:18px}
 .lb-row .lb-user{color:#b3b2b1;font-size:14px}
 /* v292: Pro crown badge — gold crown tile after a Pro user's
-   handle/name. Sized in em (.8x the surrounding text) so it tracks
-   each surface's real size and its Duo/iPad scaling: 11px at the
-   14px leaderboard/modal handle, 13px at the 16px profile handle,
-   8px at the 10px scoreboard name. 2px gap; sits on the text line. */
+   NAME. Sized in em (.8x the surrounding text) so it tracks
+   each surface's real size and its Duo/iPad scaling: 14px at the
+   18px leaderboard/modal name, 18px at the 22px profile name
+   (20px at the 25px iPad name), 8px at the 10px scoreboard name.
+   2px gap; sits on the text line. The crown is flex:none so a
+   long leaderboard name ellipsizes in .lb-name-text instead of
+   pushing the crown out of view. */
 .pro-crown{display:inline-block;width:.8em;height:.8em;flex:none;margin-left:2px;vertical-align:-.12em}
 /* v255 (Jeff, Dec 6, 2026): the incoming friend-request row uses
    the same name/handle styling as a leaderboard row — larger blue
@@ -668,10 +672,17 @@ same 52px column, right-aligned, on every row including your own
 .stats-tabs{display:flex;gap:6px;margin-bottom:10px}
 .stats-tab{flex:1;padding:9px;border:0;border-radius:10px;background:#1a1d24;color:#e8ecf1;cursor:pointer;font-weight:800;font-size:13px}
 .stats-tab.active{background:#03eaff;color:#1a1d24}
-.stats-list{text-align:left;font-size:15px;line-height:1.9}
+.stats-list{text-align:left;font-size:15px;line-height:2.375}
+/* v295 (Jeff, Dec 14, 2026): profile rows 25% taller, easier to
+   tap. A .stat-line has no padding — its height is its line-height
+   (15px x 1.9 = 28.5px) — so 1.9 x 1.25 = 2.375 scales the rendered
+   row to exactly 1.25x (35.625px); the text stays vertically
+   centered because the extra line-height sits evenly above and
+   below it. The 1px divider is unchanged. */
 .stats-list .stat-line{display:flex;justify-content:space-between;border-bottom:1px solid #333}
 .stats-list .stat-line:last-child{border-bottom:0}
 .stats-list .stat-line[data-ten-letter]{cursor:pointer}
+.stats-list .stat-line[data-fifty-plus],.stats-list .stat-line[data-hundred-plus]{cursor:pointer}
 /* A record word with a stored game/move (v128, item 6): the row is
    tappable, and it opens that game's board at that move. v169: the
    value stays normal text colour — Jeff asked that the rows not

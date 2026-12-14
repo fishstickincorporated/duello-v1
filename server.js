@@ -612,6 +612,14 @@ for (const line of fs.readFileSync(path.join(DATA_DIR, 'words.txt'), 'utf8').spl
   const w = line.trim().toUpperCase();
   if (w) WORDS.add(w);
 }
+// v295 (Jeff, Dec 14, 2026 — standing rule): the current
+// dictionary's 2/3-letter sets, computed once at startup. The
+// profile response carries them so the client can filter its
+// local-only words against the CURRENT dictionary instead of the
+// possibly-stale one bundled on the device (an old build's stale
+// dictionary must not change the counts).
+const DICT_TWO_LETTER = [...WORDS].filter((w) => w.length === 2).sort();
+const DICT_THREE_LETTER = [...WORDS].filter((w) => w.length === 3).sort();
 let DEFS = {};
 // Which file each bundled definition came from. v118: every bundled
 // entry is curated (src 'curated') — one short, most-common-sense
@@ -1346,7 +1354,7 @@ async function profileStatsFor(userId) {
   // in that order (v292, Jeff Dec 14, 2026: was 100); every other
   // stat stays all-time.
   const rows = (await q("SELECT id, state, bot_type, updated_at FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='finished' ORDER BY updated_at DESC", [userId])).rows;
-  function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0 }; }
+  function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, tenLetterWords: [], tenLetterWordCount: 0, dictTwoLetter: [], dictThreeLetter: [] }; }
   // Record-word provenance (v128, item 6): which game and which move
   // a record word came from, so tapping it can open that board at
   // that move. The replay index is 1-based (moveLog[i] is replay
@@ -1375,7 +1383,7 @@ async function profileStatsFor(userId) {
   function scope(mode) {
     const isHumanGame = (g) => g.botType === 'persona' || g.botType === 'human';
     const skip = (g) => (mode === 'vsHumans' && !isHumanGame(g)) || (mode === 'vsBots' && isHumanGame(g));
-    const st = empty(); let wordScoreSum = 0, wordCount = 0; const uniq = new Set(); const tenLetter = new Map();
+    const st = empty(); let wordScoreSum = 0, wordCount = 0; const uniq = new Set(); const tenLetter = new Map(); const over50 = [], over100 = [];
     const gs = [];
     for (const r of rows) {
       let g = r.state;
@@ -1453,8 +1461,20 @@ async function profileStatsFor(userId) {
           // when the MAIN word is DUELLO.
           if (m.mainWord === 'DUELLO') st.bingos += m.bingo ? 2 : 1;
           else if (m.bingo) st.bingos++;
-          if (ms >= 50) st.wordsOver50++;
-          if (ms >= 100) st.wordsOver100++;
+          // v295 (Jeff, Dec 14, 2026): the 50+/100+ word LISTS —
+          // one entry per qualifying play (the counts count plays,
+          // so the list length matches the count; a word that
+          // scores 50+ in two games appears twice, once per game).
+          // Same population as the counts (non-Fishstick only —
+          // this whole block is inside !isFish). Each entry carries
+          // the game's id + move index so tapping it opens that
+          // move in review, ten-letter precedent.
+          if (ms >= 50) {
+            st.wordsOver50++;
+            const idx = findMoveIndex(g, mySide, (e) => e.mainWord === m.mainWord && (e.score || 0) === ms);
+            if (m.mainWord) over50.push({ word: m.mainWord, score: ms, gameId: idx ? g.id : null, moveIndex: idx });
+            if (ms >= 100) { st.wordsOver100++; if (m.mainWord) over100.push({ word: m.mainWord, score: ms, gameId: idx ? g.id : null, moveIndex: idx }); }
+          }
         }
         // Longest + best word: every game counts, Fishstick included
         // (v205). Ten-letter words too (v206). These are the only
@@ -1526,21 +1546,27 @@ async function profileStatsFor(userId) {
     st.avgGameScore = played ? Math.round(totalScore / played) : 0;
     st.avgWordScore = wordCount ? Math.round(wordScoreSum / wordCount * 10) / 10 : 0;
     st.optimalPct = st.totalMoves ? Math.round(st.optimalMoves / st.totalMoves * 1000) / 10 : 0;
-    st.uniqueWords = uniq.size;
-    // v291 (Jeff, Dec 14, 2026): the played unique-words SET — the
-    // same population as the count above (non-Fishstick games only
-    // — uniq never takes Fishstick words — and NOT filtered by the
-    // dictionary: uniqueWords counts every word ever played,
-    // including ones since removed). Sorted, so the profile list
-    // and its search share one order. Ten-letter precedent: the
-    // server returns the words and the client unions its unsynced
-    // games over them.
-    st.uniqueWordsList = [...uniq].filter((w) => typeof w === 'string').sort();
+    // v295 (Jeff, Dec 14, 2026 — standing rule): the played
+    // unique-words SET, accurate to the CURRENT dictionary like the
+    // 2/3-letter rows (v272). Words since removed from the
+    // dictionary no longer count — the old v291 rule that kept them
+    // ("counts every word ever played, including ones since
+    // removed") is superseded. This is the server's WORDS set, so
+    // every device sees the same numbers no matter how stale its
+    // bundled dictionary is. Sorted, so the profile list and its
+    // search share one order. Ten-letter precedent: the server
+    // returns the words and the client unions its unsynced games
+    // over them (filtered client-side against the live current
+    // dictionary — see mergeProfileStats).
+    const uniqCurrent = [...uniq].filter((w) => typeof w === 'string' && WORDS.has(w)).sort();
+    st.uniqueWords = uniqCurrent.length;
+    st.uniqueWordsList = uniqCurrent;
     // v271 (Jeff, Dec 9, 2026): unique 2- and 3-letter words, derived
     // from the same uniq set — no second word scan.
     // v272 (Jeff, Dec 9, 2026): only count words still in the current
     // dictionary — past accepted words since removed (e.g. EE, JA, OO)
-    // no longer count toward these two rows. uniqueWords is untouched.
+    // no longer count toward these two rows. v295 extends the same
+    // rule to uniqueWords (see above).
     let two = 0, three = 0;
     for (const w of uniq) { if (!WORDS.has(w)) continue; if (w.length === 2) two++; else if (w.length === 3) three++; }
     st.uniqueTwoLetter = two; st.uniqueThreeLetter = three;
@@ -1556,8 +1582,19 @@ async function profileStatsFor(userId) {
     st.twoLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 2 && WORDS.has(w)).sort();
     st.threeLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 3 && WORDS.has(w)).sort();
     st.tenLetterWords = [...tenLetter.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([word, prov]) => ({ word, gameId: prov.gameId, moveIndex: prov.moveIndex }));
+    // v295: the 50+/100+ lists, alphabetical like the ten-letter
+    // list (score desc breaks ties when one word qualifies twice).
+    const byWordScore = (a, b) => a.word.localeCompare(b.word) || (b.score || 0) - (a.score || 0);
+    st.wordsOver50List = over50.sort(byWordScore);
+    st.wordsOver100List = over100.sort(byWordScore);
     st.tenLetterWordCount = tenLetter.size;
     st.record = `${st.wins}W-${st.losses}L` + (st.draws ? `-${st.draws}D` : '');
+    // v295: the current dictionary's 2/3-letter sets ride along so
+    // the client can filter its local-only words against the CURRENT
+    // dictionary instead of the possibly-stale one bundled on the
+    // device. Same reference on every scope; the client only reads.
+    st.dictTwoLetter = DICT_TWO_LETTER;
+    st.dictThreeLetter = DICT_THREE_LETTER;
     return st;
   }
   // v227: Average puzzle score — most recent 30 solved puzzles

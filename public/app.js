@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 294;
+const APP_VERSION = 295;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2180,19 +2180,17 @@ async function drawShareCardCanvas() {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#e8ecf1'; ctx.font = '800 58px Comfortaa, sans-serif';
     ctx.fillText(name, 600, 330);
-    ctx.fillStyle = '#b3b2b1'; ctx.font = '400 38px Comfortaa, sans-serif';
-    ctx.fillText('@' + me.username, 600, 388);
     if (me.pro) {
-      // v293: the crown-only badge on the rendered share image —
-      // gold tile with the black crown CENTERED in it (Jeff, Dec
-      // 14, 2026 — the picked crown-only icon), same .8x ratio as
-      // the DOM badge (38px handle -> 30px tile, 5px gap at canvas
-      // scale). No PRO text: the share card uses the crown-only
-      // badge like every surface except the home indicator. The
-      // card re-renders on every share tap, so a Pro change flows
-      // into the next shared card.
-      const handleW = ctx.measureText('@' + me.username).width;
-      const cs = 30, cx0 = 600 + handleW / 2 + 5, cy0 = 388 - cs / 2;
+      // v295: the crown-only badge on the rendered share image —
+      // moved from the @handle line to the end of the NAME line
+      // (Jeff, Dec 14, 2026: badge after the name, not the
+      // username, everywhere). Gold tile with the black crown
+      // CENTERED in it (the picked crown-only icon), same .8x
+      // ratio as the DOM badge (58px name -> 46px tile, 5px gap at
+      // canvas scale). No PRO text. The card re-renders on every
+      // share tap, so a Pro change flows into the next shared card.
+      const nameW = ctx.measureText(name).width;
+      const cs = 46, cx0 = 600 + nameW / 2 + 5, cy0 = 330 - cs / 2;
       ctx.save();
       ctx.beginPath();
       const cr = cs * 12 / 64;
@@ -2214,6 +2212,8 @@ async function drawShareCardCanvas() {
       ctx.beginPath(); ctx.arc(9, 7, 2, 0, Math.PI * 2); ctx.arc(24, 4, 2, 0, Math.PI * 2); ctx.arc(39, 7, 2, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
+    ctx.fillStyle = '#b3b2b1'; ctx.font = '400 38px Comfortaa, sans-serif';
+    ctx.fillText('@' + me.username, 600, 388);
     const elo = (typeof localElo === 'function' ? localElo() : me.elo);
     const rank = await myGlobalRank();
     drawShareCardStat(ctx, 'Elo', String(elo), 600, 462);
@@ -2986,7 +2986,7 @@ function lbRowHTML(r, actionHTML, opts) {
   // is left out and the row uses the no-rank grid, so nothing
   // shifts — pfp, name, action and Elo keep their columns.
   const rank = opts && opts.hideRank ? '' : `<span class="rank${(r.rank || 0) >= 100 ? ' small' : ''}">${r.rank ?? ''}</span>`;
-  return `${rank}<span class="lb-pfp${usablePhoto(r) ? '' : ' no-photo'}">${pfpHTML(r)}</span><span class="lb-identity"><div class="lb-name">${shortName(r)}</div><div class="lb-user">@${r.username}${r.pro ? proCrownSVG() : ''}</div></span>${actionHTML}<span class="lb-elo">${r.elo}</span>`;
+  return `${rank}<span class="lb-pfp${usablePhoto(r) ? '' : ' no-photo'}">${pfpHTML(r)}</span><span class="lb-identity"><div class="lb-name"><span class="lb-name-text">${shortName(r)}</span>${r.pro ? proCrownSVG() : ''}</div><div class="lb-user">@${r.username}</div></span>${actionHTML}<span class="lb-elo">${r.elo}</span>`;
 }
 function youBadgeHTML(r) {
   return r.isYou ? '<span class="lb-action"><span class="you-badge">YOU</span></span>' : '';
@@ -3061,8 +3061,8 @@ async function openPersonModal(person) {
   pfp.innerHTML = usablePhoto(person) ? `<img src="${person.photoData}" alt="">` : silhouetteSVG(64);
   pfp.classList.toggle('no-photo', !usablePhoto(person));
   $('personName').textContent = person.name;
+  appendProCrown($('personName'), !!person.pro);
   $('personUser').textContent = '@' + person.username;
-  appendProCrown($('personUser'), !!person.pro);
   $('personElo').textContent = person.elo;
   // Global Rank, below Elo. Show it at once when it is already
   // known — a Global row carries the server's true rank, and any
@@ -7292,39 +7292,93 @@ function beginBotTurn() {
 let validateInFlight = null, lastValidate = null, lastValidatePlacements = null, playInFlight = false, validateSeq = 0;
 // Instant local pre-check: the full word list, fetched once (kicked off at
 // game start, during the countdown) and kept in memory. Until it loads, the
-// server path below is used. Submitted plays are still validated by the
-// server authoritatively; this only decides the status line, Play colour,
-// points bubble, and the optimistic score at the tap.
+// v295 (Jeff, Dec 14, 2026 — standing rule): the dictionary the
+// app uses — validation, the Dictionary screen, the counts/lists —
+// is the server's CURRENT dictionary on every device and build,
+// never the copy the device has bundled or cached. An old build
+// must not keep playing/searching/counting against an old word
+// list. Whenever online, the live server endpoint wins
+// (cache-busted, so no HTTP/service-worker cache can serve a stale
+// copy — the old ?v=APP_VERSION key alone did not fix this: on an
+// old build the key is pinned to the old version and the cached
+// response is the old list, the v231 TestFlight-167 lesson). The
+// bundled copy is only a fallback for genuine offline play, and the
+// last-fetched live copy is persisted (dictStorePut) so the offline
+// fallback converges to current instead of staying stale forever.
+// One live fetch per session, shared with the counts filter
+// (ensureCurrentWords) so validation and the counts never disagree.
+function parseWordsText(txt) {
+  const set = new Set();
+  for (const line of (txt || '').split('\n')) { const w = line.trim().toUpperCase(); if (w) set.add(w); }
+  return set;
+}
 let localWords = null, localWordsPromise = null;
 function ensureLocalWords() {
   if (localWords) return Promise.resolve(localWords);
   if (!localWordsPromise) {
-    // iOS bundles the dictionary (v106, Jeff's decision 3): under
-    // Capacitor the words come from the bundled words.txt, never the
-    // network, so offline play works on first launch. On the web the
-    // dictionary is still fetched (and cached by the service worker).
-    // v231 (Jeff, Dec 2, 2026): the word list is versioned like the
-    // manifest/chunks (?v=APP_VERSION) — on TestFlight 167 (v230)
-    // the Dictionary search still said "No words start with CUNT"
-    // after a force-quit because the unversioned words.txt kept
-    // serving the pre-v230 list from the WKWebView HTTP cache
-    // (delete + reinstall fixed it on build 171). The bundled
-    // words.txt is still the source on iOS — only the cache key
-    // changes, so offline play is unaffected. On the web the
-    // versioned URL is a fresh service-worker cache key too
-    // (sw.js keys by full URL, query string included).
-    const url = (typeof window !== 'undefined' && window.Capacitor) ? 'words.txt?v=' + APP_VERSION : API_BASE + '/api/words?v=' + APP_VERSION;
-    localWordsPromise = fetch(url).then(r => { if (!r.ok) throw new Error('words'); return r.text(); }).then(txt => {
-      const set = new Set();
-      for (const line of txt.split('\n')) { const w = line.trim().toUpperCase(); if (w) set.add(w); }
-      localWords = set;
+    const finish = () => {
       // The shared engine, built once the words are in: the worker
       // fallback and local validation/scoring run through it.
       try { if (typeof DuelloEngine !== 'undefined' && DuelloEngine.createEngine) { localEngine = DuelloEngine.createEngine(localWords); ensureSolverWorker(); } } catch {}
-      return set;
-    }).catch(() => { localWordsPromise = null; return null; });
+    };
+    localWordsPromise = (async () => {
+      // 1) Live first: the server's current dictionary (shared
+      // promise with ensureCurrentWords — one fetch per session).
+      try {
+        const live = await ensureCurrentWords();
+        if (live && live.size) { localWords = live; finish(); return localWords; }
+      } catch {}
+      // 2) Last-fetched persisted copy (offline, or the live fetch
+      // failed) — current as of the last time the device was online.
+      try {
+        const saved = await dictStoreGet();
+        if (saved) {
+          const set = parseWordsText(saved);
+          if (set.size) { localWords = set; finish(); return localWords; }
+        }
+      } catch {}
+      // 3) Bundled copy (Capacitor) / versioned API URL (web) —
+      // genuine offline fallback only, never the first choice.
+      const url = (typeof window !== 'undefined' && window.Capacitor) ? 'words.txt?v=' + APP_VERSION : API_BASE + '/api/words?v=' + APP_VERSION;
+      try {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error('words');
+        localWords = parseWordsText(await r.text());
+        finish();
+        return localWords;
+      } catch { localWordsPromise = null; return null; }
+    })();
   }
   return localWordsPromise;
+}
+
+// The CURRENT dictionary, fetched live from the server — never the
+// bundled copy, which may be stale on an old build — used to filter
+// local-only words for the profile counts (mergeProfileStats) and
+// as the live source for ensureLocalWords above. One fetch per
+// session, cache-busted (Date.now) so no HTTP or service-worker
+// cache can serve a stale copy; only fetched when needed (a game
+// needs validation, the Dictionary screen opens, or local stats
+// exist to filter). Resolving rebuilds the local stats so the
+// filtered local words join the counts. A failed fetch returns null
+// (and clears the promise so a later call retries) — the merge fails
+// closed to server-only until then.
+let currentWords = null, currentWordsPromise = null;
+function ensureCurrentWords() {
+  if (currentWords) return Promise.resolve(currentWords);
+  if (!currentWordsPromise) {
+    const url = API_BASE + '/api/words?v=' + APP_VERSION + '&cb=' + Date.now();
+    currentWordsPromise = fetch(url).then(r => { if (!r.ok) throw new Error('words'); return r.text(); }).then(txt => {
+      const set = parseWordsText(txt);
+      currentWords = set;
+      // Persist the live copy so genuine offline play uses it
+      // instead of the stale bundle (fire-and-forget).
+      try { dictStorePut(txt); } catch {}
+      try { if (typeof refreshOfflineTotals === 'function') refreshOfflineTotals(); } catch {}
+      return set;
+    }).catch(() => { currentWordsPromise = null; return null; });
+  }
+  return currentWordsPromise;
 }
 
 // ---------- v106 offline play ----------
@@ -7423,11 +7477,12 @@ let localProfileStats = null; // {aggregate, vsBots, vsHumans} | null
 
 function localScopeStats(records) {
   function empty() {
-    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
+    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
   }
   function scope(mode) {
     const st = empty();
     const tenLetter = new Map();
+    const over50 = [], over100 = [];
     const uniq = new Set();
     // v292: per-game series for the Performance Charts page (see
     // the per-record loop below) — oldest first at the end.
@@ -7494,8 +7549,17 @@ function localScopeStats(records) {
           // when the MAIN word is DUELLO.
           if (m.mainWord === 'DUELLO') st.bingos += m.bingo ? 2 : 1;
           else if (m.bingo) st.bingos++;
-          if (ms >= 50) st.wordsOver50++;
-          if (ms >= 100) st.wordsOver100++;
+          // v295: the 50+/100+ word lists, local side — one entry
+          // per qualifying play, same population as the counts
+          // (non-Fishstick only). A locally-finished game is not
+          // loadable, so gameId/moveIndex stay null and its rows
+          // render as plain text until the game syncs (ten-letter
+          // precedent).
+          if (ms >= 50) {
+            st.wordsOver50++;
+            if (m.mainWord) over50.push({ word: m.mainWord, score: ms, gameId: null, moveIndex: null });
+            if (ms >= 100) { st.wordsOver100++; if (m.mainWord) over100.push({ word: m.mainWord, score: ms, gameId: null, moveIndex: null }); }
+          }
         }
         // Longest + best word: every game counts, Fishstick included
         // (v205). Ten-letter words too (v206). A locally-finished
@@ -7540,15 +7604,30 @@ function localScopeStats(records) {
     // hasn't loaded yet, fall back to counting all — the server value,
     // which is filtered, wins the merge whenever server history exists.
     let two = 0, three = 0;
-    for (const w of uniq) { if (localWords && !localWords.has(w)) continue; if (w.length === 2) two++; else if (w.length === 3) three++; }
+    // v295 (Jeff, Dec 14, 2026 — standing rule): these sets are
+    // built UNFILTERED here on purpose. The merge (mergeProfileStats)
+    // is the single enforcement point: it filters the local sets
+    // against the CURRENT dictionary from the server, never the
+    // device's bundled copy (which may be stale on an old build).
+    // Filtering here against localWords would let a stale bundle
+    // silently drop a valid new word before the merge ever sees it.
+    for (const w of uniq) { if (w.length === 2) two++; else if (w.length === 3) three++; }
     st.uniqueTwoLetter = two; st.uniqueThreeLetter = three;
     // v291: the played 2/3-letter SETS — same population as the
-    // counts above (non-Fishstick outbox games only, current
-    // dictionary when localWords has loaded), so the merge can union
-    // them against the server sets (ten-letter precedent).
-    st.twoLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 2 && (!localWords || localWords.has(w))).sort();
-    st.threeLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 3 && (!localWords || localWords.has(w))).sort();
+    // counts above (non-Fishstick outbox games only), so the merge
+    // can union them against the server sets (ten-letter precedent).
+    // v295: built unfiltered — the merge filters them against the
+    // server's current dictionary (see mergeProfileStats); a
+    // localWords filter here would trust the possibly-stale bundled
+    // dictionary.
+    st.twoLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 2).sort();
+    st.threeLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 3).sort();
     st.tenLetterWords = [...tenLetter.values()].sort((a, b) => a.word.localeCompare(b.word));
+    // v295: the 50+/100+ lists, alphabetical like the ten-letter
+    // list (score desc breaks ties when one word qualifies twice).
+    const byWordScore = (a, b) => a.word.localeCompare(b.word) || (b.score || 0) - (a.score || 0);
+    st.wordsOver50List = over50.sort(byWordScore);
+    st.wordsOver100List = over100.sort(byWordScore);
     st.tenLetterWordCount = tenLetter.size;
     st.record = `${st.wins}W-${st.losses}L` + (st.draws ? `-${st.draws}D` : '');
     // v292: chart series, oldest first. gameScore is always empty
@@ -7607,22 +7686,70 @@ function mergeProfileStats(server, local) {
   // v291 (Jeff, Dec 14, 2026): two/three-letter words union like
   // ten-letter words now that the server returns the sets — the old
   // "keep the server value" rule existed because the client had no
-  // server set to union against. The local sets are already
-  // dictionary-filtered where they were built, so the union needs
-  // no second filter; the counts below are the union sizes, so the
-  // profile row and the played-words list subheading always agree.
-  // Unique words union the same way now that the server returns the
-  // set — the old "cannot union against" rule is gone for them too;
-  // only avgGameScore still keeps the server value.
-  const uniqSet = new Set([...(server.uniqueWordsList || []), ...(local.uniqueWordsList || [])]);
-  st.uniqueWordsList = [...uniqSet].sort();
-  st.uniqueWords = uniqSet.size;
-  const twoSet = new Set([...(server.twoLetterWords || []), ...(local.twoLetterWords || [])]);
-  const threeSet = new Set([...(server.threeLetterWords || []), ...(local.threeLetterWords || [])]);
+  // server set to union against. The counts below are the union
+  // sizes, so the profile row and the played-words list subheading
+  // always agree. Unique words union the same way now that the
+  // server returns the set — the old "cannot union against" rule
+  // is gone for them too; only avgGameScore still keeps the server
+  // value. (v295 standing rule: the unions below filter the local
+  // sets against the server's CURRENT dictionary — never the
+  // device's bundled copy.)
+  // v295 (Jeff, Dec 14, 2026 — standing rule): the 2-letter,
+  // 3-letter and unique-words counts/lists must always be accurate
+  // to the CURRENT dictionary, no matter the device. The device's
+  // bundled dictionary may be stale (old build), so NOTHING in
+  // this merge trusts localWords — this is the single enforcement
+  // point, and the filters below are the only ones that matter.
+  // The authoritative sources are:
+  // - 2/3-letter: the server's current-dictionary sets, which ride
+  //   in the profile response itself (server.dictTwoLetter /
+  //   server.dictThreeLetter) — no fetch, no race, works offline.
+  //   A response without them (stale cached profile) fails closed
+  //   to server-only.
+  // - unique words: the live current dictionary (currentWords),
+  //   fetched from the server endpoint when local stats exist.
+  //   While it is unavailable the local list is dropped — server
+  //   only — and the fetch resolution rebuilds the stats.
+  // The old load-race flicker is gone by construction: the merge
+  // never consults the bundled dictionary at all.
+  const dictTwo = Array.isArray(server.dictTwoLetter) ? new Set(server.dictTwoLetter) : null;
+  const dictThree = Array.isArray(server.dictThreeLetter) ? new Set(server.dictThreeLetter) : null;
+  const localTwo = dictTwo ? (local.twoLetterWords || []).filter((w) => typeof w === 'string' && dictTwo.has(w)) : [];
+  const localThree = dictThree ? (local.threeLetterWords || []).filter((w) => typeof w === 'string' && dictThree.has(w)) : [];
+  const twoSet = new Set([...(server.twoLetterWords || []), ...localTwo]);
+  const threeSet = new Set([...(server.threeLetterWords || []), ...localThree]);
   st.twoLetterWords = [...twoSet].sort();
   st.threeLetterWords = [...threeSet].sort();
   st.uniqueTwoLetter = twoSet.size;
   st.uniqueThreeLetter = threeSet.size;
+  if (currentWords) {
+    const uniqSet = new Set([...(server.uniqueWordsList || []), ...(local.uniqueWordsList || []).filter((w) => typeof w === 'string' && currentWords.has(w))]);
+    st.uniqueWordsList = [...uniqSet].sort();
+    st.uniqueWords = uniqSet.size;
+  } else {
+    // Fail closed: the local unique-words list is dropped entirely
+    // until the live current dictionary arrives. Kick off that
+    // fetch (once per session) when there are local words to
+    // filter and we are online; its resolution rebuilds the stats.
+    if ((local.uniqueWordsList || []).length && typeof isOffline === 'function' && !isOffline() && typeof ensureCurrentWords === 'function') ensureCurrentWords();
+    st.uniqueWordsList = [...(server.uniqueWordsList || [])].sort();
+    st.uniqueWords = server.uniqueWords || 0;
+  }
+  // v295: 50+/100+ word lists — server + local-unsynced plays,
+  // one entry per qualifying play (the counts count plays). Union
+  // by (word, gameId, moveIndex) so the same word in two games
+  // keeps both entries, while an exact duplicate collapses.
+  const mergeWordEntries = (a, b) => {
+    const seen = new Set(); const out = [];
+    for (const w of [...(a || []), ...(b || [])]) {
+      if (!w || typeof w.word !== 'string') continue;
+      const k = w.word + '|' + (w.gameId || '') + '|' + (w.moveIndex || '');
+      if (seen.has(k)) continue; seen.add(k); out.push(w);
+    }
+    return out.sort((x, y) => x.word.localeCompare(y.word) || (y.score || 0) - (x.score || 0));
+  };
+  st.wordsOver50List = mergeWordEntries(server.wordsOver50List, local.wordsOver50List);
+  st.wordsOver100List = mergeWordEntries(server.wordsOver100List, local.wordsOver100List);
   // v292: chart series merge — server + local-unsynced points,
   // oldest first. gameScore is server-only (local carries none —
   // its average keeps the server value); wordScore/optimalPct
@@ -7699,9 +7826,9 @@ function offlineDb() {
   if (!offlineDbPromise) {
     offlineDbPromise = new Promise((resolve) => {
       let req;
-      try { req = indexedDB.open('duello-offline', 1); }
+      try { req = indexedDB.open('duello-offline', 2); }
       catch { offlineUseLocalStorage = true; resolve(null); return; }
-      req.onupgradeneeded = (e) => { try { e.target.result.createObjectStore('games', { keyPath: 'offlineId' }); } catch {} };
+      req.onupgradeneeded = (e) => { const db = e.target.result; try { if (!db.objectStoreNames.contains('games')) db.createObjectStore('games', { keyPath: 'offlineId' }); } catch {} try { if (!db.objectStoreNames.contains('dict')) db.createObjectStore('dict', { keyPath: 'key' }); } catch {} };
       req.onsuccess = (e) => resolve(e.target.result);
       req.onerror = () => { offlineUseLocalStorage = true; resolve(null); };
       req.onblocked = () => { offlineUseLocalStorage = true; resolve(null); };
@@ -7755,6 +7882,39 @@ async function offlineStoreDel(id) {
     if (db) await offlineIdbOp('readwrite', (s) => s.delete(id));
   } catch {}
   offlineLsDel(id);
+}
+// v295: the last-fetched CURRENT dictionary, persisted so genuine
+// offline play uses it instead of the possibly-stale bundled copy.
+// Separate object store ('dict', key 'current') — never the 'games'
+// store, so the sync drain can never mistake it for a game record.
+// localStorage fallback mirrors the offline-games pattern.
+function dictIdbOp(mode, fn) {
+  return offlineDb().then((db) => {
+    if (!db) return null;
+    return new Promise((resolve, reject) => {
+      let tx;
+      try { tx = db.transaction('dict', mode); } catch (e) { reject(e); return; }
+      let req;
+      try { req = fn(tx.objectStore('dict')); } catch (e) { reject(e); return; }
+      req.onsuccess = (e) => resolve(e.target.result);
+      req.onerror = () => reject(req.error || new Error('IndexedDB error'));
+    });
+  });
+}
+async function dictStorePut(text) {
+  try {
+    const db = await offlineDb();
+    if (db) { await dictIdbOp('readwrite', (s) => s.put({ key: 'current', text, savedAt: Date.now() })); return; }
+  } catch {}
+  try { storeSet('duello_current_words', text); } catch {}
+}
+async function dictStoreGet() {
+  try {
+    const db = await offlineDb();
+    if (db) { const rec = await dictIdbOp('readonly', (s) => s.get('current')); if (rec && typeof rec.text === 'string' && rec.text) return rec.text; }
+  } catch {}
+  try { const t = storeGet('duello_current_words'); if (t) return t; } catch {}
+  return null;
 }
 async function refreshOfflineTotals() {
   let recs = [];
@@ -10972,8 +11132,8 @@ async function renderProfileUI(prefetched) {
   const u = profileData.user;
   $('profilePfp').innerHTML = usablePhoto(u) ? `<img src="${u.photoData}" alt="">` : silhouetteSVG(44); $('profilePfp').classList.toggle('no-photo', !usablePhoto(u));
   $('profileName').textContent = [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username;
+  appendProCrown($('profileName'), !!u.pro);
   $('profileUsername').textContent = '@' + u.username;
-  appendProCrown($('profileUsername'), !!u.pro);
   $('profileElo').textContent = localElo(); // instant offline: includes unsynced deltas (v111), not just the last synced Elo
   // v210: displayed best is the max of the server's all-time high
   // and the displayed Elo — pending deltas can legitimately push
@@ -11100,9 +11260,17 @@ function renderStatsList() {
   // the background when they don't; the stats above already count
   // unsynced games through the local merge, so the user sees no
   // difference either way.
-  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10 letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average puzzle score' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
+  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10 letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === '50+ point words' ? ' data-fifty-plus="1"' : ''}${k === '100+ point words' ? ' data-hundred-plus="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average puzzle score' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
   const tenRow = $('statsList').querySelector('[data-ten-letter]');
   if (tenRow) tenRow.onclick = () => openTenLetterModal(st.tenLetterWords || []);
+  // v295 (Jeff, Dec 14, 2026): the 50+ and 100+ rows open their
+  // word lists in the same modal as the 10-letter row — same shape,
+  // same row style, same tap-to-review. They look like every other
+  // stat line, not links.
+  const fiftyRow = $('statsList').querySelector('[data-fifty-plus]');
+  if (fiftyRow) fiftyRow.onclick = () => openWordListModal('50+ point words', st.wordsOver50List || []);
+  const hundredRow = $('statsList').querySelector('[data-hundred-plus]');
+  if (hundredRow) hundredRow.onclick = () => openWordListModal('100+ point words', st.wordsOver100List || []);
   // v291: the 2/3-letter rows open the played-words list for that
   // length, in the current scope. They look like every other stat
   // line, not links — same as the 10-letter row.
@@ -11156,7 +11324,15 @@ function renderStatsList() {
 }
 // The 10-letter words list: a plain modal reusing the person-modal
 // shell. The row that opens it looks like any other stat line.
-function openTenLetterModal(words) {
+function openTenLetterModal(words) { openWordListModal('10 letter words', words); }
+// v295 (Jeff, Dec 14, 2026): the same modal now serves the 50+ and
+// 100+ point-word lists too — same shell, same row style, same tap
+// to open the move in review. The title is set per list; everything
+// else (clickable rows with data-game/data-move, prefetch of the
+// first 10, plain text for entries with no stored game/move) is
+// exactly the 10-letter behaviour.
+function openWordListModal(title, words) {
+  $('tenLetterTitle').textContent = title;
   // Each word is clickable when it carries its game/move (v128,
   // item 6): tapping it opens that game's board at that move, the
   // same as the Highest/Longest rows. Entries may be plain strings

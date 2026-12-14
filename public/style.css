@@ -594,6 +594,24 @@ same 52px column, right-aligned, on every row including your own
    long leaderboard name ellipsizes in .lb-name-text instead of
    pushing the crown out of view. */
 .pro-crown{display:inline-block;width:.8em;height:.8em;flex:none;margin-left:2px;vertical-align:-.12em}
+/* v297 (Jeff, Dec 14, 2026): on the leaderboard and profile tab the
+   gold tile rests on the same text line as the name — same height as
+   a capital letter, top flush with the cap top, bottom flush with
+   the baseline. The visible gold rect is only 64/68 of the SVG box,
+   so the SVG is sized .83em (gold = .83 * 64/68 = .781em = the
+   Comfortaa cap height, sCapHeight 781/1000, measured from the real
+   font file). Leaderboard .lb-name is flex, which centers the tile
+   on the 1.115em line box — .067em below the cap-band center — so
+   the tile shifts up .067em (transform; vertical-align is ignored
+   on a flex item). Profile .profile-name is inline, so the base
+   vertical-align:-.12em is replaced with -.024em, which puts the
+   gold bottom on the baseline. Em-based, so the 22px profile and
+   25px iPad sizes scale automatically. 2px gap kept. Every other
+   spot (player card, scoreboards, Settings, home, share card)
+   keeps the base .8em rule. */
+.lb-name .pro-crown,.profile-name .pro-crown{width:.83em;height:.83em}
+.lb-name .pro-crown{transform:translateY(-.067em)}
+.profile-name .pro-crown{vertical-align:-.024em}
 /* v255 (Jeff, Dec 6, 2026): the incoming friend-request row uses
    the same name/handle styling as a leaderboard row — larger blue
    name, smaller grey handle — instead of inheriting plain white.

@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 290;
+const APP_VERSION = 291;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2233,7 +2233,7 @@ function show(id) {
   if (id !== 'searchingScreen') cancelSearch();
   // v142: puzzleBoardScreen is a full screen like gameScreen — it hides
   // the tab bar (it has its own Exit button) and is not a menu screen.
-  ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'authScreen', 'gameScreen', 'searchingScreen', 'puzzleBoardScreen', 'puzzleLogScreen', 'profileFieldScreen', 'profilePhotoScreen', 'profilePasswordScreen', 'profileProScreen', 'profilePrivacyScreen', 'profileRulesScreen', 'profileDictionaryScreen', 'profileDictionaryListScreen', 'profilePushScreen'].forEach(s => { const el = $(s); if (el) el.classList.toggle('hidden', s !== id); });
+  ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'authScreen', 'gameScreen', 'searchingScreen', 'puzzleBoardScreen', 'puzzleLogScreen', 'profileFieldScreen', 'profilePhotoScreen', 'profilePasswordScreen', 'profileProScreen', 'profilePrivacyScreen', 'profileRulesScreen', 'profileDictionaryScreen', 'profileDictionaryListScreen', 'profilePushScreen', 'playedWordsScreen', 'uniqueWordsScreen'].forEach(s => { const el = $(s); if (el) el.classList.toggle('hidden', s !== id); });
   // v232: botScreen, pastGamesScreen and puzzleLogScreen hide the
   // tab-bar dock like the Dictionary screens — each has its own
   // fixed bottom Back pill + fade as the way back, and the pill
@@ -7328,18 +7328,20 @@ function localElo() {
 // Nov 27, 2026 — the same rule as the server); every other stat
 // stays excluded for Fishstick, and vsHumans stays persona +
 // real-player only (local games are bots, so it gets nothing).
-// Two fields can never be merged locally and keep the server value
+// One field can never be merged locally and keeps the server value
 // until sync: avgGameScore (its denominator is "games where your own
-// clock expired, excluding forfeits" — a server-only count) and
-// uniqueWords (a server-side word set the client cannot union
-// against). avgWordScore merges approximately: the server stores it
+// clock expired, excluding forfeits" — a server-only count).
+// v291: two/three-letter words AND unique words CAN merge now — the
+// server returns the sets (see profileStatsFor), so the merge unions
+// them like ten-letter words and the counts are the union sizes.
+// avgWordScore merges approximately: the server stores it
 // rounded to 1 decimal, so the merged value can be off by <0.05 and
 // corrects itself on sync.
 let localProfileStats = null; // {aggregate, vsBots, vsHumans} | null
 
 function localScopeStats(records) {
   function empty() {
-    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueTwoLetter: 0, uniqueThreeLetter: 0, wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
+    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
   }
   function scope(mode) {
     const st = empty();
@@ -7426,6 +7428,12 @@ function localScopeStats(records) {
     st.avgWordScore = st.totalMoves ? Math.round(st.wordScoreSum / st.totalMoves * 10) / 10 : 0;
     st.optimalPct = st.totalMoves ? Math.round(st.optimalMoves / st.totalMoves * 1000) / 10 : 0;
     st.uniqueWords = uniq.size;
+    // v291: the played unique-words SET — same population as the
+    // count above (non-Fishstick outbox games only, no dictionary
+    // filter — uniqueWords counts every word ever played), so the
+    // merge can union it against the server set (ten-letter
+    // precedent).
+    st.uniqueWordsList = [...uniq].filter((w) => typeof w === 'string').sort();
     // v271 (Jeff, Dec 9, 2026): unique 2- and 3-letter words, derived
     // from the same uniq set — no second word scan.
     // v272 (Jeff, Dec 9, 2026): only count words still in the current
@@ -7435,6 +7443,12 @@ function localScopeStats(records) {
     let two = 0, three = 0;
     for (const w of uniq) { if (localWords && !localWords.has(w)) continue; if (w.length === 2) two++; else if (w.length === 3) three++; }
     st.uniqueTwoLetter = two; st.uniqueThreeLetter = three;
+    // v291: the played 2/3-letter SETS — same population as the
+    // counts above (non-Fishstick outbox games only, current
+    // dictionary when localWords has loaded), so the merge can union
+    // them against the server sets (ten-letter precedent).
+    st.twoLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 2 && (!localWords || localWords.has(w))).sort();
+    st.threeLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 3 && (!localWords || localWords.has(w))).sort();
     st.tenLetterWords = [...tenLetter.values()].sort((a, b) => a.word.localeCompare(b.word));
     st.tenLetterWordCount = tenLetter.size;
     st.record = `${st.wins}W-${st.losses}L` + (st.draws ? `-${st.draws}D` : '');
@@ -7485,10 +7499,27 @@ function mergeProfileStats(server, local) {
     const sCount = server.totalMoves || 0;
     st.avgWordScore = Math.round(((server.avgWordScore || 0) * sCount + (local.wordScoreSum || 0)) / (sCount + local.totalMoves) * 10) / 10;
   }
-  // avgGameScore and uniqueWords keep the server value: their
-  // denominators/sets live server-side only (see the header note).
-  // uniqueTwoLetter/uniqueThreeLetter keep the server value too —
-  // the client's local set is a subset, never summed or unioned in.
+  // avgGameScore keeps the server value: its denominator lives
+  // server-side only (see the header note).
+  // v291 (Jeff, Dec 14, 2026): two/three-letter words union like
+  // ten-letter words now that the server returns the sets — the old
+  // "keep the server value" rule existed because the client had no
+  // server set to union against. The local sets are already
+  // dictionary-filtered where they were built, so the union needs
+  // no second filter; the counts below are the union sizes, so the
+  // profile row and the played-words list subheading always agree.
+  // Unique words union the same way now that the server returns the
+  // set — the old "cannot union against" rule is gone for them too;
+  // only avgGameScore still keeps the server value.
+  const uniqSet = new Set([...(server.uniqueWordsList || []), ...(local.uniqueWordsList || [])]);
+  st.uniqueWordsList = [...uniqSet].sort();
+  st.uniqueWords = uniqSet.size;
+  const twoSet = new Set([...(server.twoLetterWords || []), ...(local.twoLetterWords || [])]);
+  const threeSet = new Set([...(server.threeLetterWords || []), ...(local.threeLetterWords || [])]);
+  st.twoLetterWords = [...twoSet].sort();
+  st.threeLetterWords = [...threeSet].sort();
+  st.uniqueTwoLetter = twoSet.size;
+  st.uniqueThreeLetter = threeSet.size;
   st.record = `${st.wins}W-${st.losses}L` + (st.draws ? `-${st.draws}D` : '');
   return st;
 }
@@ -10884,16 +10915,24 @@ async function refreshProfileStats() {
   try { drawEloChart(); } catch {}
 }
 function fmt1(v) { return (Number(v) || 0).toFixed(1); }
-function renderStatsList() {
-  if (!profileData || !profileData.profileStats) return;
+// v291: the merged (server + local-unsynced) stats for the current
+// profile scope — the one renderStatsList displays and the played
+// 2/3-letter lists open from, so the row count and the list
+// subheading always come from the same object.
+function mergedStatsForScope() {
+  if (!profileData || !profileData.profileStats) return null;
   const server = profileData.profileStats[statsScope] || profileData.profileStats.aggregate;
   // v210: layer the local outbox stats (finished games only —
   // rejected games are terminal and never merge) over the server
-  // stats at display time only.
-  // The merge is never cached or written back, so a server refresh
-  // after sync replaces it — never adds to it, never double-counts.
-  // Offline it works from local data alone (no fetch here at all).
-  const st = mergeProfileStats(server, localProfileStats ? localProfileStats[statsScope] : null);
+  // stats at display time only. The merge is never cached or written
+  // back, so a server refresh after sync replaces it — never adds to
+  // it, never double-counts. Offline it works from local data alone
+  // (no fetch here at all).
+  return mergeProfileStats(server, localProfileStats ? localProfileStats[statsScope] : null);
+}
+function renderStatsList() {
+  if (!profileData || !profileData.profileStats) return;
+  const st = mergedStatsForScope();
   if (!st) return;
   // Once you have played a 10-letter word (the longest a word can
   // be on a 10-wide board), the longest-word stat becomes a count
@@ -10925,9 +10964,20 @@ function renderStatsList() {
   // the background when they don't; the stats above already count
   // unsynced games through the local merge, so the user sees no
   // difference either way.
-  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10 letter words' ? ' data-ten-letter="1"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
+  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10 letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
   const tenRow = $('statsList').querySelector('[data-ten-letter]');
   if (tenRow) tenRow.onclick = () => openTenLetterModal(st.tenLetterWords || []);
+  // v291: the 2/3-letter rows open the played-words list for that
+  // length, in the current scope. They look like every other stat
+  // line, not links — same as the 10-letter row.
+  const twoRow = $('statsList').querySelector('[data-two-letter]');
+  if (twoRow) twoRow.onclick = () => openPlayedWords(2);
+  const threeRow = $('statsList').querySelector('[data-three-letter]');
+  if (threeRow) threeRow.onclick = () => openPlayedWords(3);
+  // v291: the Unique words row opens the Unique Words list, same
+  // shape as the rows above.
+  const uniqRow = $('statsList').querySelector('[data-unique-words]');
+  if (uniqRow) uniqRow.onclick = () => openUniqueWords();
   // Click a record word to open its board (v128, item 6): the stats
   // know which game and move each record word came from, so the row
   // opens the board at that move with the same arrows as a Game
@@ -11533,7 +11583,10 @@ document.querySelectorAll('.history-tab').forEach(x => { x.onclick = () => setHi
 // the next 25 when the history screen is showing and the scroll
 // reaches near the bottom (maybeLoadMoreHistory guards the rest).
 window.addEventListener('scroll', maybeLoadMoreHistory, { passive: true });
-document.querySelectorAll('.stats-tab').forEach(b => b.onclick = () => { statsScope = b.dataset.scope; document.querySelectorAll('.stats-tab').forEach(x => x.classList.toggle('active', x === b)); renderStatsList(); });
+// v291: scoped to #profileScreen — the played-words list reuses
+// .stats-tab for its own All/Played/Unplayed pills, and those must
+// not switch the profile scope.
+document.querySelectorAll('#profileScreen .stats-tab').forEach(b => b.onclick = () => { statsScope = b.dataset.scope; document.querySelectorAll('#profileScreen .stats-tab').forEach(x => x.classList.toggle('active', x === b)); renderStatsList(); });
 document.querySelectorAll('.chart-toggle').forEach(b => b.onclick = () => { chartRange = b.dataset.range; document.querySelectorAll('.chart-toggle').forEach(x => x.classList.toggle('active', x === b)); drawEloChart(); });
 $('gearBtn').onclick = async () => {
   if (!token) return;
@@ -12367,6 +12420,213 @@ async function openDictList(len) {
   const pill = $('dictListBackBtn');
   if (pill) $('profileDictionaryListScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
 }
+// v291 (Jeff, Dec 14, 2026): Played 2/3-letter words — opened from
+// the Profile tab's "2-letter words X/109" / "3-letter words X/1095"
+// rows. A SEPARATE screen from the Dictionary list (untouched): the
+// same .dict-row rows and fixed Back + .dict-mask, plus a ✅ column
+// for words this user has played in the CURRENT scope, a subheading
+// with the played count, and All/Played/Unplayed filter pills on
+// the grey .stats-board card, like the profile stats tabs. The ✅
+// set is the merged server + local-unsynced set (same derivation as
+// the profile row counts — see mergeProfileStats), so the subheading
+// X always equals the tapped row's count. Tapping a row does
+// nothing — the definition is already visible, same as the
+// Dictionary list. The full list renders at once, same as the
+// Dictionary list (1095 rows max).
+let playedWordsFilter = 'all', playedWordsList = [], playedWordsSet = null;
+function playedWordsRow(word, played) {
+  const row = document.createElement('div');
+  row.className = 'dict-row';
+  const w = document.createElement('span');
+  w.className = 'played-words-word'; // NOT .dict-word: that column
+  // is a fixed 52px, which left a much bigger gap left of the check
+  // than right of it (Jeff, Dec 14, 2026). This column hugs the
+  // word, so both gaps are the same 12px .dict-row gap; the columns
+  // still line up because every word on the screen is one length.
+  w.textContent = displayWord(word); // v241: masked for Category A
+  const c = document.createElement('span');
+  c.className = 'played-words-check';
+  c.textContent = played ? '✅' : '';
+  const d = document.createElement('span');
+  d.className = 'dict-def';
+  d.textContent = dictDefText(word);
+  row.appendChild(w);
+  row.appendChild(c);
+  row.appendChild(d);
+  return row;
+}
+function playedWordsMeasureRowHeight() {
+  // Same uniform-height rule as the Dictionary list, measured on
+  // this screen's own rows (see dictMeasureRowHeight).
+  const el = document.getElementById('playedWordsRows');
+  el.style.removeProperty('--dict-row-h');
+  let h = 0;
+  document.querySelectorAll('#playedWordsRows .dict-row').forEach(r => { h = Math.max(h, r.offsetHeight); });
+  return Math.max(28, h + 8);
+}
+function playedWordsRenderRows() {
+  const el = $('playedWordsRows');
+  el.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  for (const w of playedWordsList) {
+    const played = playedWordsSet ? playedWordsSet.has(w) : false;
+    if (playedWordsFilter === 'played' && !played) continue;
+    if (playedWordsFilter === 'unplayed' && played) continue;
+    frag.appendChild(playedWordsRow(w, played));
+  }
+  el.appendChild(frag);
+  el.style.setProperty('--dict-row-h', playedWordsMeasureRowHeight() + 'px');
+}
+async function openPlayedWords(len) {
+  const words = await ensureDictWords();
+  if (!words) return;
+  // Definitions come from the bundled chunks (offline-first) — wait
+  // for the preload so every row's sync lookup hits.
+  await preloadDefinitions();
+  const st = mergedStatsForScope();
+  const playedArr = len === 2 ? (st && st.twoLetterWords) || [] : (st && st.threeLetterWords) || [];
+  playedWordsList = len === 2 ? dictTwoLetter : dictThreeLetter;
+  // Intersect with the list on screen: the server set is filtered
+  // by the server dictionary and the list by the local one — a
+  // dictionary update landing between the two must not inflate X.
+  playedWordsSet = new Set(playedArr.filter((w) => playedWordsList.includes(w)));
+  const total = playedWordsList.length;
+  const count = playedWordsSet.size;
+  const pct = total ? (count / total * 100).toFixed(1) : '0.0';
+  $('playedWordsHeading').textContent = len === 2 ? '2-Letter Words' : '3-Letter Words';
+  $('playedWordsSubhead').textContent = `${count} of ${total} played (${pct}%)`;
+  playedWordsFilter = 'all';
+  document.querySelectorAll('#playedWordsScreen .stats-tab').forEach((b) => b.classList.toggle('active', b.dataset.playedFilter === 'all'));
+  show('playedWordsScreen');
+  playedWordsRenderRows();
+  const pill = $('playedWordsBackBtn');
+  if (pill) $('playedWordsScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
+}
+document.querySelectorAll('#playedWordsScreen .stats-tab').forEach((b) => { b.onclick = () => { playedWordsFilter = b.dataset.playedFilter; document.querySelectorAll('#playedWordsScreen .stats-tab').forEach((x) => x.classList.toggle('active', x === b)); playedWordsRenderRows(); }; });
+$('playedWordsBackBtn').onclick = () => show('profileScreen');
+// v291 (Jeff, Dec 14, 2026): Unique Words — opened from the Profile
+// tab's "Unique words" row. Same data as the profile count (merged
+// server + local-unsynced set, Fishstick excluded — see
+// mergeProfileStats), so the subheading count always equals the
+// tapped row's count. Search mirrors the Dictionary search (250ms
+// debounce, prefix match, first 5); empty shows the full played
+// list with definitions, paged 100 at a time with the Game History
+// endless scroll (window scroll — the document scrolls; the
+// Dictionary list renders all its rows at once, so this screen
+// follows the history pattern instead — the played list can be
+// thousands of words). Rows ARE the Dictionary rows (dictListRow):
+// word in the .dict-word column sized to the widest visible word
+// via --dict-word-w, definition "(pos) — def". Tapping a row does
+// nothing, like the Dictionary list. Back is the standard back
+// path — show('profileScreen'), same as the Game History and
+// Dictionary list backs.
+let uniqueWordsList = [], uniqueWordsShown = 0, uniqueWordsQuery = '', uniqueWordsTimer = null, uniqueWordsSeq = 0;
+const UNIQUE_WORDS_PAGE = 100;
+function playedPrefixMatches(list, q, limit) {
+  // Prefix match over a sorted list — the same binary search as
+  // dictPrefixMatches, but over the played set (the Dictionary
+  // searcher stays untouched).
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid] < q) lo = mid + 1; else hi = mid; }
+  const out = [];
+  for (let i = lo; i < list.length && out.length < limit; i++) {
+    if (!list[i].startsWith(q)) break;
+    out.push(list[i]);
+  }
+  return out;
+}
+function uniqueWordsMeasure() {
+  // Word column sized to the widest VISIBLE word (Range over the
+  // rendered .dict-word contents, like runDictSearch) and uniform
+  // row height over the rendered rows (like the lists) — re-run
+  // after every batch and every search, since the visible set
+  // changes. Floor 44 in search mode (search results), 28 in list
+  // mode (lists).
+  const el = $('uniqueWordsRows');
+  el.style.removeProperty('--dict-word-w');
+  let widest = 0;
+  const range = document.createRange();
+  el.querySelectorAll('.dict-word').forEach(w => {
+    range.selectNodeContents(w);
+    widest = Math.max(widest, range.getBoundingClientRect().width);
+  });
+  el.style.setProperty('--dict-word-w', Math.max(52, Math.ceil(widest) + 4) + 'px');
+  el.style.removeProperty('--dict-row-h');
+  let h = 0;
+  el.querySelectorAll('.dict-row').forEach(r => { h = Math.max(h, r.offsetHeight); });
+  el.style.setProperty('--dict-row-h', Math.max(uniqueWordsQuery ? 44 : 28, h + 8) + 'px');
+}
+function uniqueWordsRenderList() {
+  // Full-list mode: append the next page of played words.
+  const el = $('uniqueWordsRows');
+  const frag = document.createDocumentFragment();
+  const end = Math.min(uniqueWordsList.length, uniqueWordsShown + UNIQUE_WORDS_PAGE);
+  for (let i = uniqueWordsShown; i < end; i++) frag.appendChild(dictListRow(uniqueWordsList[i]));
+  el.appendChild(frag);
+  uniqueWordsShown = end;
+  uniqueWordsMeasure();
+  // Fill check: the page is still short — load the next batch at once.
+  if (uniqueWordsShown < uniqueWordsList.length) maybeLoadMoreUniqueWords();
+}
+function maybeLoadMoreUniqueWords() {
+  if ($('uniqueWordsScreen').classList.contains('hidden')) return;
+  if (uniqueWordsQuery) return; // searching: only 5, nothing more to load
+  if (uniqueWordsShown >= uniqueWordsList.length) return;
+  if (!historyNearBottom()) return;
+  uniqueWordsRenderList();
+}
+window.addEventListener('scroll', maybeLoadMoreUniqueWords, { passive: true });
+async function runUniqueWordsSearch() {
+  const q = $('uniqueWordsSearch').value.trim().toUpperCase();
+  const mySearch = ++uniqueWordsSeq;
+  // Definitions come from the bundled chunks (offline-first) — wait
+  // for the preload so every row's sync lookup hits.
+  await preloadDefinitions();
+  if (mySearch !== uniqueWordsSeq) return;
+  uniqueWordsQuery = q;
+  const el = $('uniqueWordsRows');
+  if (!q) {
+    // Empty: back to the full list, first page.
+    el.innerHTML = '';
+    uniqueWordsShown = 0;
+    uniqueWordsRenderList();
+    return;
+  }
+  const matches = playedPrefixMatches(uniqueWordsList, q, 5);
+  const frag = document.createDocumentFragment();
+  if (!matches.length) {
+    const none = document.createElement('div');
+    none.className = 'dict-count';
+    none.textContent = `No words start with ${q}.`;
+    frag.appendChild(none);
+  } else {
+    matches.forEach(w => frag.appendChild(dictListRow(w)));
+  }
+  el.innerHTML = '';
+  el.appendChild(frag);
+  uniqueWordsMeasure();
+}
+async function openUniqueWords() {
+  // Definitions come from the bundled chunks (offline-first).
+  await preloadDefinitions();
+  const st = mergedStatsForScope();
+  uniqueWordsList = (st && st.uniqueWordsList) || [];
+  $('uniqueWordsHeading').textContent = 'Unique Words';
+  $('uniqueWordsSubhead').textContent = `${uniqueWordsList.length.toLocaleString('en-US')} words played`;
+  $('uniqueWordsSearch').value = '';
+  uniqueWordsQuery = '';
+  uniqueWordsShown = 0;
+  show('uniqueWordsScreen');
+  $('uniqueWordsRows').innerHTML = '';
+  uniqueWordsRenderList();
+  const pill = $('uniqueWordsBackBtn');
+  if (pill) $('uniqueWordsScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
+}
+$('uniqueWordsSearch').addEventListener('input', () => {
+  clearTimeout(uniqueWordsTimer);
+  uniqueWordsTimer = setTimeout(runUniqueWordsSearch, 250);
+});
+$('uniqueWordsBackBtn').onclick = () => show('profileScreen');
 let dictSearchTimer = null, dictSearchSeq = 0;
 async function runDictSearch() {
   const q = $('dictSearch').value.trim().toUpperCase();

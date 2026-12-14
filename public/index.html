@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="https://duellogame.com/assets/app-icon.png"><meta property="og:image:width" content="1024"><meta property="og:image:height" content="1024"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=290"></head>
+<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="https://duellogame.com/assets/app-icon.png"><meta property="og:image:width" content="1024"><meta property="og:image:height" content="1024"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=291"></head>
 <body><div id="introOverlay"><div id="introFlicker"></div><div id="introInner"><div id="introLogoZoom"><img id="introLogo" src="/assets/logo.png?v=2" alt="DUELLO"></div></div></div><div id="bootError" style="display:none;position:fixed;top:12px;left:12px;right:12px;z-index:9999;background:#ffd166;color:#1a1d24;padding:12px;border-radius:10px;font-size:14px;line-height:1.4" onclick="this.style.display='none'"></div><div id="app">
   <noscript><p style="color:#e8ecf1;text-align:center;padding:40px 20px">Duello needs JavaScript enabled to run. Turn JavaScript on in your browser settings and reload.</p></noscript>
 
@@ -389,6 +389,47 @@
     <button class="back-pill dict-list-back" id="dictListBackBtn" type="button">← Back</button>
   </section>
 
+  <!-- v291 (Jeff, Dec 14, 2026): Played 2/3-letter words — opened
+       from the Profile tab's "2-letter words X/109" / "3-letter
+       words X/1095" rows. A SEPARATE screen from the Dictionary
+       list above (untouched): same .dict-row rows and fixed Back +
+       .dict-mask, plus a ✅ column for words this user has played
+       (current scope), a subheading with the played count, and
+       All/Played/Unplayed filter pills on the grey .stats-board
+       card, like the profile stats tabs. -->
+  <section id="playedWordsScreen" class="screen hidden">
+    <h1 class="auth-heading" id="playedWordsHeading">2-Letter Words</h1>
+    <p class="played-words-subhead" id="playedWordsSubhead"></p>
+    <div class="stats-board">
+      <div class="stats-tabs">
+        <button class="stats-tab active" data-played-filter="all" type="button">All</button>
+        <button class="stats-tab" data-played-filter="played" type="button">Played</button>
+        <button class="stats-tab" data-played-filter="unplayed" type="button">Unplayed</button>
+      </div>
+    </div>
+    <div id="playedWordsRows"></div>
+    <div class="dict-mask" id="playedWordsMask" aria-hidden="true"></div>
+    <button class="back-pill dict-list-back" id="playedWordsBackBtn" type="button">← Back</button>
+  </section>
+
+  <!-- v291 (Jeff, Dec 14, 2026): Unique Words — opened from the
+       Profile tab's "Unique words" row. Search bar identical to the
+       Dictionary search; empty shows the full played-words list
+       with definitions, typing shows the first 5 prefix matches.
+       Rows ARE the Dictionary rows (.dict-row via dictListRow). A
+       SEPARATE screen from the Dictionary screens (untouched). -->
+  <section id="uniqueWordsScreen" class="screen hidden">
+    <h1 class="auth-heading" id="uniqueWordsHeading">Unique Words</h1>
+    <p class="played-words-subhead" id="uniqueWordsSubhead"></p>
+    <div class="search-wrap">
+      <span class="search-icon"><svg viewBox="0 0 24 24" width="18" height="18"><circle cx="11" cy="11" r="7" fill="none" stroke="#b3b2b1" stroke-width="2"/><path d="M16 16 L21 21" stroke="#b3b2b1" stroke-width="2" stroke-linecap="round"/></svg></span>
+      <input id="uniqueWordsSearch" type="text" placeholder="Search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <div id="uniqueWordsRows" class="search-results"></div>
+    <div class="dict-mask" id="uniqueWordsMask" aria-hidden="true"></div>
+    <button class="back-pill dict-list-back" id="uniqueWordsBackBtn" type="button">← Back</button>
+  </section>
+
   <section id="authScreen" class="screen hidden">
     <div class="auth-main">
     <img class="logo-img auth-logo" src="/assets/logo.png?v=2" alt="DUELLO">
@@ -583,7 +624,7 @@
   } catch (e) {}
 })();
 </script>
-<script src="/engine.js?v=290" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
+<script src="/engine.js?v=291" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
   <!-- v227 Phase 3 fix: the definition popover used to live inside
        #gameScreen, so it rendered 0x0 on the Dictionary screen (its
        ancestor was display:none) — the word-tap definition was set in
@@ -591,4 +632,4 @@
        so living at top level changes nothing about its placement in
        the game; it is now visible from every screen. -->
   <div id="defPopover" class="def-popover hidden"></div>
-<script src="/app.js?v=290" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>
+<script src="/app.js?v=291" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>

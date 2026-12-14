@@ -773,6 +773,38 @@ same 52px column, right-aligned, on every row including your own
 #profileDictionaryListScreen,#profilePrivacyScreen,#profileRulesScreen,#profilePushScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#botScreen,#pastGamesScreen,#puzzleLogScreen,#profileDictionaryScreen{padding-bottom:calc(71px + env(safe-area-inset-bottom) * 2 / 3 + var(--dict-pill-h,33px) / 2)}
 .dict-mask{position:fixed;left:0;right:0;bottom:0;height:calc(71px + env(safe-area-inset-bottom) * 2 / 3 + var(--dict-pill-h,33px) / 2);background-color:transparent;background-image:radial-gradient(rgba(3,234,255,.07) 1px,transparent 1.4px),linear-gradient(to bottom,rgba(26,29,36,0) 0,#1a1d24 28px);background-size:16px 16px,100% 100%;background-position:0 calc(-100vh + 71px + env(safe-area-inset-bottom) * 2 / 3 + var(--dict-pill-h,33px) / 2),0 0;pointer-events:none;z-index:40}
 .dict-list-back{position:fixed;left:50%;transform:translateX(-50%) translateY(50%);bottom:calc(43px + env(safe-area-inset-bottom) * 2 / 3);width:max-content;margin:0;z-index:41}
+/* v291: Played 2/3-letter words list (Profile tab rows) — a
+   SEPARATE screen from the Dictionary list. It REUSES .dict-row,
+   .dict-def, .dict-mask and .dict-list-back unchanged; every rule
+   below is new and scoped to #playedWordsScreen (or to the new
+   row/cell classes), so the Dictionary screen is untouched.
+   - The screen gets the Dictionary list's own top/bottom padding
+     (4px+sat top, pill-clearance bottom) via its own rule, not by
+     joining the shared selector lists.
+   - .played-words-word hugs the word instead of the dictionary's
+     fixed 52px .dict-word column, so the gap either side of the
+     check is the same 12px .dict-row gap.
+   - The filter pills reuse .stats-tab as-is; only their row's
+     bottom margin is zeroed inside this screen's card (the board
+     holds nothing below the pills here). */
+#playedWordsScreen{padding-top:calc(4px + var(--sat));padding-bottom:calc(71px + env(safe-area-inset-bottom) * 2 / 3 + var(--dict-pill-h,33px) / 2)}
+#playedWordsScreen .auth-heading{margin-top:0}
+#playedWordsScreen .stats-tabs{margin-bottom:0}
+.played-words-subhead{text-align:center;color:#b3b2b1;font-size:13px;margin:-8px 0 12px}
+#playedWordsRows{text-align:left}
+.played-words-word{flex:none;font-size:16px;font-weight:800}
+.played-words-check{flex:none;width:20px;text-align:center;font-size:15px}
+.stats-list .stat-line[data-two-letter],.stats-list .stat-line[data-three-letter],.stats-list .stat-line[data-unique-words]{cursor:pointer}
+/* v291: Unique Words list (Profile tab row) — same separate-screen
+   treatment as the played-words screen above: it REUSES
+   .search-wrap, .dict-row, .dict-def, .dict-mask and
+   .dict-list-back unchanged, and every rule below is new and scoped
+   to #uniqueWordsScreen, so the Dictionary screens are untouched.
+   The screen gets the Dictionary list's own top/bottom padding via
+   its own rule, not by joining the shared selector lists. */
+#uniqueWordsScreen{padding-top:calc(4px + var(--sat));padding-bottom:calc(71px + env(safe-area-inset-bottom) * 2 / 3 + var(--dict-pill-h,33px) / 2)}
+#uniqueWordsScreen .auth-heading{margin-top:0}
+#uniqueWordsRows{text-align:left}
 /* A 10-letter word with a stored game/move (v128, item 6): tappable,
    normal text colour (v170, Jeff: not blue), opens that game's board at that move. */
 .ten-letter-word-clickable{cursor:pointer}
@@ -1873,6 +1905,10 @@ body.duo #friendsScreen.ct-visible{padding-bottom:calc(152.1px + env(safe-area-i
    6px lower, and the gear/share buttons move down with them. */
 body.duo .screen{padding-top:calc(34px + var(--sat))}
 body.duo #friendsScreen,body.duo #profileScreen,body.duo #pastGamesScreen,body.duo #puzzleLogScreen,body.duo #profileEditScreen,body.duo #profileFieldScreen,body.duo #profilePhotoScreen,body.duo #profilePasswordScreen,body.duo #profileProScreen,body.duo #profilePrivacyScreen,body.duo #profileRulesScreen,body.duo #profileDictionaryScreen,body.duo #profileDictionaryListScreen,body.duo #profilePushScreen,body.duo #authScreen{padding-top:calc(10px + var(--sat))}
+/* v291: played-words screen, same Duo top padding (own rule). */
+body.duo #playedWordsScreen{padding-top:calc(10px + var(--sat))}
+/* v291: Unique Words screen, same Duo top padding (own rule). */
+body.duo #uniqueWordsScreen{padding-top:calc(10px + var(--sat))}
 body.duo .gear-btn,body.duo .share-btn{top:calc(10px + var(--sat))}
 
 /* ================================================================
@@ -2381,6 +2417,10 @@ body.duo-open-l{--hs:1px}
    (screen top padding is the gap now). */
 body.duo-open-l #homeScreen,body.duo-open-l #botScreen{padding-left:28px;padding-right:28px}
 body.duo-open-l #friendsScreen,body.duo-open-l #profileScreen,body.duo-open-l #pastGamesScreen,body.duo-open-l #puzzleLogScreen,body.duo-open-l #profileEditScreen,body.duo-open-l #profileFieldScreen,body.duo-open-l #profilePhotoScreen,body.duo-open-l #profilePasswordScreen,body.duo-open-l #profileProScreen,body.duo-open-l #profilePrivacyScreen,body.duo-open-l #profileRulesScreen,body.duo-open-l #profileDictionaryScreen,body.duo-open-l #profileDictionaryListScreen,body.duo-open-l #profilePushScreen{padding-left:28px;padding-right:28px}
+/* v291: played-words screen, same Duo-open side padding (own rule; top comes from the generic .screen rule above). */
+body.duo-open-l #playedWordsScreen{padding-left:28px;padding-right:28px}
+/* v291: Unique Words screen, same Duo-open side padding (own rule). */
+body.duo-open-l #uniqueWordsScreen{padding-left:28px;padding-right:28px}
 body.duo-open-l .screen{padding-top:calc(28px + var(--sat))}
 body.duo-open-l #friendsScreen,body.duo-open-l #profileScreen,body.duo-open-l #pastGamesScreen,body.duo-open-l #puzzleLogScreen,body.duo-open-l #profileEditScreen,body.duo-open-l #profileFieldScreen,body.duo-open-l #profilePhotoScreen,body.duo-open-l #profilePasswordScreen,body.duo-open-l #profileProScreen,body.duo-open-l #profilePrivacyScreen,body.duo-open-l #profileRulesScreen,body.duo-open-l #profileDictionaryScreen,body.duo-open-l #profileDictionaryListScreen,body.duo-open-l #profilePushScreen{padding-top:calc(28px + var(--sat))}
 body.duo-open-l #homeScreen .logo-img.home-logo,body.duo-open-l #botScreen .logo-img.home-logo{margin-top:0}
@@ -2420,6 +2460,10 @@ body.duo-open-l .share-btn{left:28px}
    + 47 bottom pad = 827.3 of 951, spacers ~41.2px (was 23.3). */
 body.duo-open-p #homeScreen,body.duo-open-p #botScreen{padding-left:28px;padding-right:28px}
 body.duo-open-p #friendsScreen,body.duo-open-p #profileScreen,body.duo-open-p #pastGamesScreen,body.duo-open-p #puzzleLogScreen,body.duo-open-p #profileEditScreen,body.duo-open-p #profileFieldScreen,body.duo-open-p #profilePhotoScreen,body.duo-open-p #profilePasswordScreen,body.duo-open-p #profileProScreen,body.duo-open-p #profilePrivacyScreen,body.duo-open-p #profileRulesScreen,body.duo-open-p #profileDictionaryScreen,body.duo-open-p #profileDictionaryListScreen,body.duo-open-p #profilePushScreen{padding-left:28px;padding-right:28px}
+/* v291: played-words screen, same Duo-open side padding (own rule; top comes from the generic .screen rule above). */
+body.duo-open-p #playedWordsScreen{padding-left:28px;padding-right:28px}
+/* v291: Unique Words screen, same Duo-open side padding (own rule). */
+body.duo-open-p #uniqueWordsScreen{padding-left:28px;padding-right:28px}
 body.duo-open-p .screen{padding-top:calc(28px + var(--sat))}
 body.duo-open-p #friendsScreen,body.duo-open-p #profileScreen,body.duo-open-p #pastGamesScreen,body.duo-open-p #puzzleLogScreen,body.duo-open-p #profileEditScreen,body.duo-open-p #profileFieldScreen,body.duo-open-p #profilePhotoScreen,body.duo-open-p #profilePasswordScreen,body.duo-open-p #profileProScreen,body.duo-open-p #profilePrivacyScreen,body.duo-open-p #profileRulesScreen,body.duo-open-p #profileDictionaryScreen,body.duo-open-p #profileDictionaryListScreen,body.duo-open-p #profilePushScreen{padding-top:calc(28px + var(--sat))}
 body.duo-open-p #homeScreen .logo-img.home-logo,body.duo-open-p #botScreen .logo-img.home-logo{margin-top:0}
@@ -2475,6 +2519,10 @@ body.duo-open-p #friendsScreen.ct-visible{padding-bottom:calc(171px + env(safe-a
   #homeScreen,#botScreen{padding-left:28px;padding-right:28px}
   #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen,#profileDictionaryScreen,#profileDictionaryListScreen,#profilePushScreen{padding-left:28px;padding-right:28px}
   #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen,#profileDictionaryScreen,#profileDictionaryListScreen,#profilePushScreen{padding-top:calc(28px + var(--sat))}
+  /* v291: played-words screen, same iPad-landscape side/top padding (own rules). */
+  #playedWordsScreen{padding-left:28px;padding-right:28px;padding-top:calc(28px + var(--sat))}
+  /* v291: Unique Words screen, same iPad-landscape side/top padding (own rule). */
+  #uniqueWordsScreen{padding-left:28px;padding-right:28px;padding-top:calc(28px + var(--sat))}
   #homeScreen .logo-img.home-logo,#botScreen .logo-img.home-logo{margin-top:0}
   /* Search logo = home logo (0.40*cw, top 28+sat). */
   #searchingScreen .logo-img.home-logo{width:calc(var(--cw) * 0.40);margin-top:0}
@@ -2548,6 +2596,10 @@ body.duo-open-p #friendsScreen.ct-visible{padding-bottom:calc(171px + env(safe-a
   #homeScreen,#botScreen{padding-left:36px;padding-right:36px}
   #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen,#profileDictionaryScreen,#profileDictionaryListScreen,#profilePushScreen{padding-left:36px;padding-right:36px}
   #friendsScreen,#profileScreen,#pastGamesScreen,#puzzleLogScreen,#profileEditScreen,#profileFieldScreen,#profilePhotoScreen,#profilePasswordScreen,#profileProScreen,#profilePrivacyScreen,#profileRulesScreen,#profileDictionaryScreen,#profileDictionaryListScreen,#profilePushScreen{padding-top:calc(36px + var(--sat))}
+  /* v291: played-words screen, same iPad-portrait side/top padding (own rule). */
+  #playedWordsScreen{padding-left:36px;padding-right:36px;padding-top:calc(36px + var(--sat))}
+  /* v291: Unique Words screen, same iPad-portrait side/top padding (own rule). */
+  #uniqueWordsScreen{padding-left:36px;padding-right:36px;padding-top:calc(36px + var(--sat))}
   #homeScreen .logo-img.home-logo,#botScreen .logo-img.home-logo{width:calc(var(--cw) * 0.60);margin-top:8px}
   /* Search logo = home logo (0.60*cw, top 36+sat). */
   #searchingScreen .logo-img.home-logo{width:calc(var(--cw) * 0.60);margin-top:8px}

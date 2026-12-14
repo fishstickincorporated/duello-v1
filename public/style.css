@@ -787,9 +787,12 @@ same 52px column, right-aligned, on every row including your own
    - The screen gets the Dictionary list's own top/bottom padding
      (4px+sat top, pill-clearance bottom) via its own rule, not by
      joining the shared selector lists.
-   - .played-words-word hugs the word instead of the dictionary's
-     fixed 52px .dict-word column, so the gap either side of the
-     check is the same 12px .dict-row gap.
+   - .played-words-word is a FIXED 52px column, like the
+     dictionary's .dict-word (v293, Jeff Dec 14, 2026) — the v291
+     hug-the-word column let the ✅ x-position wander with the
+     word's width, so neither the checks nor the definitions lined
+     up. Fixed word + fixed 20px check columns put every ✅ and
+     every definition in one invisible vertical column each.
    - The filter pills reuse .stats-tab as-is; only their row's
      bottom margin is zeroed inside this screen's card (the board
      holds nothing below the pills here). */
@@ -798,7 +801,7 @@ same 52px column, right-aligned, on every row including your own
 #playedWordsScreen .stats-tabs{margin-bottom:0}
 .played-words-subhead{text-align:center;color:#b3b2b1;font-size:13px;margin:-8px 0 12px}
 #playedWordsRows{text-align:left}
-.played-words-word{flex:none;font-size:16px;font-weight:800}
+.played-words-word{flex:none;width:52px;font-size:16px;font-weight:800}
 .played-words-check{flex:none;width:20px;text-align:center;font-size:15px}
 .stats-list .stat-line[data-two-letter],.stats-list .stat-line[data-three-letter],.stats-list .stat-line[data-unique-words]{cursor:pointer}
 /* v291: Unique Words list (Profile tab row) — same separate-screen
@@ -811,6 +814,18 @@ same 52px column, right-aligned, on every row including your own
 #uniqueWordsScreen{padding-top:calc(4px + var(--sat));padding-bottom:calc(71px + env(safe-area-inset-bottom) * 2 / 3 + var(--dict-pill-h,33px) / 2)}
 #uniqueWordsScreen .auth-heading{margin-top:0}
 #uniqueWordsRows{text-align:left}
+/* v293: A–Z jump rail (Jeff, Dec 14, 2026) — Contacts-style index
+   down the right edge of the word lists (Dictionary 2/3-letter,
+   played-words, Unique Words). Anchored to the 390px column's
+   right edge (4px outside it), vertically centered, above the
+   back mask/pill so it stays tappable. Letters with no words in
+   the current list are dimmed; tapping one jumps to the next
+   letter that has words. The three rows containers carry right
+   padding so the rail never covers row text. */
+.az-rail{position:fixed;top:50%;transform:translateY(-50%);right:4px;right:max(4px,calc(50vw - 195px + 4px));display:flex;flex-direction:column;align-items:center;z-index:45;font-size:11px;font-weight:700;line-height:1.45;touch-action:manipulation}
+.az-letter{color:#03eaff;padding:0 4px;cursor:pointer}
+.az-letter.az-dim{color:#555}
+#dictListRows,#playedWordsRows,#uniqueWordsRows{padding-right:20px}
 /* v292: Performance Charts page (Profile tab average rows) — a
    SEPARATE screen. It REUSES .elo-label, .elo-big, .chart-toggle,
    .dict-mask and .dict-list-back unchanged; every rule below is
@@ -1076,7 +1091,7 @@ squares are the premium colours, spread out across the whole screen. */
    (gold tile + crown + "Duello / Pro" text, inline SVG, 220:68) —
    height-driven: 40px tall, width auto (~130px), so the lockup
    scales by height everywhere and never gets a hardcoded width. */
-.home-pro{margin-left:auto;flex:0 0 auto;width:auto;height:40px;display:flex;align-items:center;justify-content:center}
+.home-pro{margin-left:auto;flex:0 0 auto;width:40px;height:40px;display:flex;align-items:center;justify-content:center}
 .home-pro svg{display:block;height:100%;width:auto}
 /* v149: when the account is on Free, the badge gives way to a blue
    pill that opens the Duello Pro screen. The fill is a translucent

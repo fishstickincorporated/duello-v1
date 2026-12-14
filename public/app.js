@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 292;
+const APP_VERSION = 293;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2183,10 +2183,14 @@ async function drawShareCardCanvas() {
     ctx.fillStyle = '#b3b2b1'; ctx.font = '400 38px Comfortaa, sans-serif';
     ctx.fillText('@' + me.username, 600, 388);
     if (me.pro) {
-      // v292: Pro crown tile after the handle on the rendered share
-      // image, same .8x ratio as the DOM badge (38px handle -> 30px
-      // tile, 5px gap at canvas scale). The card re-renders on every
-      // share tap, so a Pro change flows into the next shared card.
+      // v293: the crown-only badge on the rendered share image —
+      // gold tile with the black crown CENTERED in it (Jeff, Dec
+      // 14, 2026 — the picked crown-only icon), same .8x ratio as
+      // the DOM badge (38px handle -> 30px tile, 5px gap at canvas
+      // scale). No PRO text: the share card uses the crown-only
+      // badge like every surface except the home indicator. The
+      // card re-renders on every share tap, so a Pro change flows
+      // into the next shared card.
       const handleW = ctx.measureText('@' + me.username).width;
       const cs = 30, cx0 = 600 + handleW / 2 + 5, cy0 = 388 - cs / 2;
       ctx.save();
@@ -2203,8 +2207,8 @@ async function drawShareCardCanvas() {
       ctx.arcTo(cx0, cy0, cx0 + cr, cy0, cr);
       ctx.closePath();
       ctx.fillStyle = '#ffd166'; ctx.fill();
-      ctx.translate(cx0 + 11 * cs / 68, cy0 + 19 * cs / 68);
-      ctx.scale(0.95 * cs / 68, 0.95 * cs / 68);
+      ctx.translate(cx0 + 8.8 * cs / 68, cy0 + 18.25 * cs / 68);
+      ctx.scale(1.05 * cs / 68, 1.05 * cs / 68);
       ctx.fillStyle = '#000';
       ctx.fill(new Path2D('M4 28 L9 8 L16 17 L24 5 L32 17 L39 8 L44 28 Z'));
       ctx.beginPath(); ctx.arc(9, 7, 2, 0, Math.PI * 2); ctx.arc(24, 4, 2, 0, Math.PI * 2); ctx.arc(39, 7, 2, 0, Math.PI * 2); ctx.fill();
@@ -2249,7 +2253,25 @@ async function shareProfileCard() {
   setTimeout(() => { shareText(msg); }, 80);
 }
 $('profileShareBtn').onclick = shareProfileCard;
+// v293 (Jeff, Dec 14, 2026): Back restores the exact scroll
+// position. show() saves every screen's window scrollY on
+// leaving; a back navigation (goBackTo) restores the saved
+// position for the screen you return to, and every other
+// navigation opens at the top (the v124 tab rule). The restore
+// runs on the next animation frame, so screens whose content
+// renders just after show() have their height back before the
+// scroll lands — a synchronous scrollTo would clamp to 0 while
+// the content is still short.
+let currentScreenId = null;
+const screenScrollTops = {};
+let restoreScrollOnShow = false;
+function goBackTo(id) { restoreScrollOnShow = true; show(id); }
 function show(id) {
+  // v293: save the leaving screen's scroll position BEFORE the
+  // toggle — hiding it shrinks the document and the browser
+  // clamps scrollY, so reading it after would lose the position.
+  if (currentScreenId && currentScreenId !== id) { try { screenScrollTops[currentScreenId] = window.scrollY || 0; } catch {} }
+  currentScreenId = id;
   // Leaving the board closes the live game stream (a new game opens
   // its own in enterGameScreen); the stat window is an overlay on
   // the game screen, so it never closes the stream.
@@ -2303,11 +2325,12 @@ function show(id) {
   // tab return lands here, so one hook covers all of them. Guarded
   // and idempotent inside preloadDefinitions; fire and forget.
   if (id === 'homeScreen') { preloadHomeTabs(); refreshOnlineButtons(); renderHomeHeader(); try { preloadDefinitions(); } catch {} }
-  // A tab always opens at the top (v124): the window scroll position
-  // used to carry over from the tab you came from, so the new tab
-  // opened halfway down.
-  try { window.scrollTo(0, 0); } catch {}
-  const shown = $(id); if (shown) shown.scrollTop = 0;
+  // v293: Back restores the saved scroll position for the screen
+  // you return to; every other navigation opens at the top (the
+  // v124 tab rule — a fresh tab never opens halfway down).
+  const targetScrollY = restoreScrollOnShow ? (screenScrollTops[id] || 0) : 0;
+  restoreScrollOnShow = false;
+  try { requestAnimationFrame(() => { try { window.scrollTo(0, targetScrollY); } catch {} const shownEl = $(id); if (shownEl) shownEl.scrollTop = 0; }); } catch { try { window.scrollTo(0, targetScrollY); } catch {} }
   // v203: every Settings entry paints the photo thumbnail (photo
   // only — the text values are untouched here). The drill-in Back
   // buttons reach Settings without renderEditList, which left the
@@ -2333,12 +2356,15 @@ function show(id) {
 // up 0.5, equalising both gaps at 3.5. Every pfp-less avatar goes
 // through this one helper, so the fix lands everywhere at once.
 function silhouetteSVG(size) { return `<svg viewBox="0 0.5 24 24" width="${size}" height="${size}"><circle cx="12" cy="8" r="4" fill="#b3b2b1"/><path d="M4 21 C4 16 7 13 12 13 C17 13 20 16 20 21 Z" fill="#b3b2b1"/></svg>`; }
-// v292: Pro crown badge — the gold crown tile from the Duello Pro
-// lockup, as an inline SVG sized .8em (see .pro-crown in style.css)
-// so it tracks each surface's real text size: 11px at the 14px
-// leaderboard/modal handle, 13px at the 16px profile handle, 8px
-// at the 10px scoreboard name. Non-Pro users get nothing.
-function proCrownSVG() { return `<svg class="pro-crown" viewBox="0 0 68 68" aria-hidden="true"><rect x="2" y="2" width="64" height="64" rx="12" fill="#ffd166"/><g transform="translate(11,19) scale(0.95)" fill="#000"><path d="M4 28 L9 8 L16 17 L24 5 L32 17 L39 8 L44 28 Z"/><circle cx="9" cy="7" r="2"/><circle cx="24" cy="4" r="2"/><circle cx="39" cy="7" r="2"/></g></svg>`; }
+// v293: Pro badge — the crown-only gold tile (Jeff, Dec 14, 2026:
+// the crown-only badge, crown scale 1.05 CENTERED in the tile —
+// the v292 crown sat high at scale 0.95. This badge is used on
+// the leaderboard, player card, share card, profile tab and
+// in-game scoreboards. The HOME indicator is the DIFFERENT text
+// symbol (crown + "PRO" inside, index.html:20) — home only.
+// Inline SVG sized .8em (see .pro-crown in style.css) so it
+// tracks each surface's real text size. Non-Pro users get nothing.
+function proCrownSVG() { return `<svg class="pro-crown" viewBox="0 0 68 68" aria-hidden="true"><rect x="2" y="2" width="64" height="64" rx="12" fill="#ffd166"/><g transform="translate(8.8,18.25) scale(1.05)" fill="#000"><path d="M4 28 L9 8 L16 17 L24 5 L32 17 L39 8 L44 28 Z"/><circle cx="9" cy="7" r="2"/><circle cx="24" cy="4" r="2"/><circle cx="39" cy="7" r="2"/></g></svg>`; }
 // Idempotent: a name element re-rendered every tick keeps one crown
 // (or none for Free) without rebuilding the node each time.
 function appendProCrown(el, isPro) {
@@ -3129,6 +3155,13 @@ function toLbRow(u) {
     lastName: u.lastName || '',
     username: u.username, elo: u.elo, photoData: u.photoData || null,
     isYou: !!(me && u.username === me.username),
+    // v293 (Jeff, Dec 14, 2026): the badge never showed on build
+    // 234 because this rebuild dropped `pro` — the server returns
+    // it on /api/leaderboard, /api/friends and /api/users/search,
+    // but every row flows through here, so lbRowHTML's crown was
+    // always falsy and the modal opened from a row had no pro
+    // either. Carry it through, like every other row field.
+    pro: !!u.pro,
   };
 }
 // Leaderboards and search show first name + last initial only
@@ -3214,7 +3247,7 @@ async function renderFriendsUI() {
     // here start at 1 — your Global rank is a different number,
     // shown on your profile.
     const realRows = (serverFriends.friends || []).map(u => toLbRow(u));
-    const selfRow = me ? toLbRow({ id: me.id, username: me.username, firstName: me.firstName, lastName: me.lastName, elo: localElo(), photoData: me.photoData || null, isPersona: false }) : null;
+    const selfRow = me ? toLbRow({ id: me.id, username: me.username, firstName: me.firstName, lastName: me.lastName, elo: localElo(), photoData: me.photoData || null, isPersona: false, pro: !!(me && me.pro) }) : null;
     rows = [...realRows, ...(selfRow ? [selfRow] : [])].sort((a, b) => b.elo - a.elo);
     // Ties share a rank, and the next rank skips ahead: two players
     // tied at 19 are both 19, and the next player is 21.
@@ -4077,7 +4110,7 @@ $('dailyPuzzleBtn').onclick = () => {
 // the 4 home buttons, the 2 bot buttons, Invite Friends.
 // (enablePress is defined near hapticLight, above.)
 ['playOnlineBtn', 'playFriendsBtn', 'playBotsBtn', 'dailyPuzzleBtn', 'competitiveBtn', 'fishstickBtn', 'challengeTextBtn', 'profileShareBtn'].forEach((id) => enablePress($(id)));
-$('puzzleLogBackBtn').onclick = () => show('homeScreen');
+$('puzzleLogBackBtn').onclick = () => goBackTo('homeScreen');
 // v231 item 10b: endless scroll — the window scroll listener shows
 // the next 7 log rows when the log screen is showing and the scroll
 // reaches near the bottom (the count resets every time the log
@@ -4594,7 +4627,7 @@ $('searchCancelBtn').onclick = () => {
   else show('homeScreen');
 };
 $('playOnlineBtn').onclick = () => { hapticLight(); startSearching(); };
-$('botBackBtn').onclick = () => show('homeScreen');
+$('botBackBtn').onclick = () => goBackTo('homeScreen');
 $('competitiveBtn').onclick = () => { hapticLight(); startGame('competitive'); };
 $('fishstickBtn').onclick = () => { hapticLight(); startGame('fishstick'); };
 async function startGame(bot, personaId) {
@@ -10212,7 +10245,7 @@ $('reviewHintBtn').onclick = () => reviewBoardHint();
 // v218 (Jeff, Nov 30, 2026): Exit from a POST-GAME review goes
 // HOME — the old end screen it used to return to is gone, and
 // starting a new game happens from Home.
-$('reviewExitBtn').onclick = () => { reviewMode = false; clearReplay(); if (reviewOrigin === 'profile') { show('profileScreen'); if (!profileData) renderProfileUI(); else drawEloChart(); } else if (reviewOrigin === 'game') { goHome(); } else showPastGamesCached(); };
+$('reviewExitBtn').onclick = () => { reviewMode = false; clearReplay(); if (reviewOrigin === 'profile') { goBackTo('profileScreen'); if (!profileData) renderProfileUI(); else drawEloChart(); } else if (reviewOrigin === 'game') { goHome(); } else { restoreScrollOnShow = true; showPastGamesCached(); } };
 $('reviewStatsBtn').onclick = () => { if (game && game.stats) showStatWindow(game.stats); };
 const defCache = new Map();
 // Local definitions bundle (v115): the client copy of every bundled
@@ -11012,6 +11045,8 @@ async function refreshProfileStats() {
   try { drawEloChart(); } catch {}
 }
 function fmt1(v) { return (Number(v) || 0).toFixed(1); }
+// v293: profile 2/3-letter row text — "## of 109 (##%)", whole-number %.
+function letterRowText(n, total) { const c = n || 0; return c + ' of ' + total + ' (' + Math.round(c / total * 100) + '%)'; }
 // v291: the merged (server + local-unsynced) stats for the current
 // profile scope — the one renderStatsList displays and the played
 // 2/3-letter lists open from, so the row count and the list
@@ -11051,8 +11086,12 @@ function renderStatsList() {
     ['Optimal word %', fmt1(st.optimalPct) + '%'],
     ['Games played', st.gamesPlayed], ['Lifetime record', st.record || '0W-0L'],
     ['Unique words', st.uniqueWords],
-    ['2-letter words', (st.uniqueTwoLetter || 0) + '/109'],
-    ['3-letter words', (st.uniqueThreeLetter || 0) + '/1095'],
+    // v293 (Jeff, Dec 14, 2026): "## of 109 (##%)" / "## of 1095
+    // (##%)", percentage rounded with no decimal places. The list
+    // screens' subheadings keep their own "X of N played (#.#%)"
+    // format — this is the profile rows only.
+    ['2-letter words', letterRowText(st.uniqueTwoLetter || 0, 109)],
+    ['3-letter words', letterRowText(st.uniqueThreeLetter || 0, 1095)],
     ['Average puzzle score', fmt1(st.avgPuzzleScore) + '%'],
   ];
   // v209: no sync state in the profile at all — the "Games waiting
@@ -11282,15 +11321,20 @@ function drawEloChart() {
   // changes: same toggles, headers, colors, geometry.
   pts.forEach((v, i) => { const x = 36 + i * (w - 46) / (pts.length - 1); const y = h - 10 - ((v - min) / (max - min)) * (h - 20); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
   ctx.stroke();
-  drawYAxisLabels(ctx, h, min, max, (v) => String(Math.round(v)));
+  // v293: labels are the DATA high/low/mid for the period — the
+  // ±20 buffer above stays in the line's scale only, so the top
+  // label never reads 20 above the highest point.
+  drawYAxisLabels(ctx, h, Math.min(...pts), Math.max(...pts), (v) => String(Math.round(v)));
 }
-// v292 (Jeff, Dec 14, 2026): the three small y-axis values down
-// the left side of a chart — top / middle / bottom of the axis
-// shown. 10px Arial, muted #b3b2b1, like the Performance Charts
-// preview Jeff approved Dec 14, 2026. Dec 14 refinement: the top
-// label sits 4px lower and the bottom 4px higher than the canvas
-// edges (baselines 17 and h-14 on a 110px canvas), so neither
-// touches the edge; the middle is unchanged.
+// v293 (Jeff, Dec 14, 2026): the three small y-axis values down
+// the left side of a chart — the HIGHEST data value, the LOWEST
+// data value, and the middle point between them, for the shown
+// period. The labels sit at fixed top / middle / bottom positions
+// (baselines 17 and h-14 on a 110px canvas, so neither touches the
+// edge); only the VALUES are data min/mid/max — the line itself
+// keeps its visual buffer (Elo ±20, perf charts chartAxisScale's
+// 10% pad), so the top/bottom labels never sit on the line's
+// extremes. Pass the DATA min/max here, never the padded scale.
 function drawYAxisLabels(ctx, h, lo, hi, fmt) {
   ctx.fillStyle = '#b3b2b1';
   ctx.font = '10px Arial, Helvetica, sans-serif';
@@ -11317,6 +11361,36 @@ function chartAxisScale(vals, pct) {
   hi = hi + pad;
   if (pct) hi = Math.min(100, hi);
   return { lo: lo, hi: hi };
+}
+// v293 (Jeff, Dec 14, 2026): rolling 30-game daily averages for
+// the Performance Charts page — one point per calendar day (local
+// day), whose value is the mean of the last 30 per-game points
+// played up to and including that day (fewer than 30 when the
+// account is young: the mean of however many exist). The point's
+// timestamp is the last game of that day, so the line's x
+// positions still match the games. Pure, so verify-v293.js can
+// eval it against fixtures. This runs on the MERGED per-game
+// series (server + local unsynced) in drawPerfChart, BEFORE the
+// 1m/1y range filter — a day near the window's start needs the
+// games before the window for its 30-game mean, and the anchor is
+// then the last rolling value before the window, like the Elo
+// chart's. The Elo chart is NOT rolled (not a Performance Chart).
+function rolling30Daily(series) {
+  const pts = (series || []).filter((p) => Array.isArray(p) && typeof p[0] === 'number' && typeof p[1] === 'number' && isFinite(p[1])).sort((a, b) => a[0] - b[0]);
+  const out = [];
+  const dayKey = (t) => { const d = new Date(t); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+  let i = 0;
+  while (i < pts.length) {
+    let j = i;
+    const day = dayKey(pts[i][0]);
+    while (j + 1 < pts.length && dayKey(pts[j + 1][0]) === day) j++;
+    const start = Math.max(0, j - 29);
+    let sum = 0;
+    for (let k = start; k <= j; k++) sum += pts[k][1];
+    out.push([pts[j][0], Math.round(sum / (j - start + 1) * 10) / 10]);
+    i = j + 1;
+  }
+  return out;
 }
 // v292 (Jeff, Dec 14, 2026): Performance Charts page — opened
 // from the Profile tab's Average game score / Average word score /
@@ -11351,7 +11425,12 @@ function drawPerfChart(def) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   const st = mergedStatsForScope();
-  const series = (st && st.chartSeries && st.chartSeries[def.seriesKey]) || [];
+  // v293: plot the ROLLING 30-game daily average, not per-game
+  // values — per-game points are jumpy; one point per day, the
+  // mean of the last 30 games as of that day (puzzle chart: last
+  // 30 solves). The header "current average" is still the last-30
+  // average from the stats, so it agrees with the line's end.
+  const series = rolling30Daily((st && st.chartSeries && st.chartSeries[def.seriesKey]) || []);
   const now = Date.now();
   const range = perfChartRanges[def.id] || '1m';
   // Mirror the Elo chart's anchor (v262): the 1-month view starts
@@ -11377,9 +11456,15 @@ function drawPerfChart(def) {
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   });
   ctx.stroke();
-  drawYAxisLabels(ctx, h, scale.lo, scale.hi, def.fmt);
+  // v293: labels are the DATA high/low/mid of the plotted rolling
+  // values for the period — the chartAxisScale pad stays in the
+  // line's scale only.
+  drawYAxisLabels(ctx, h, Math.min(...vals), Math.max(...vals), def.fmt);
 }
 function openPerfCharts() {
+  // v293 (Jeff, Dec 14, 2026): every visit starts all four charts on
+  // 1 month — ranges do not carry over from the last visit.
+  perfChartRanges = { game: '1m', word: '1m', opt: '1m', puzzle: '1m' };
   const st = mergedStatsForScope();
   for (const def of PERF_CHARTS) {
     const avg = st ? st[def.avgKey] : 0;
@@ -11397,7 +11482,7 @@ document.querySelectorAll('#perfChartsScreen .chart-toggle').forEach((b) => { b.
   document.querySelectorAll('#perfChart' + def.card + ' .chart-toggle').forEach((x) => x.classList.toggle('active', x === b));
   drawPerfChart(def);
 }; });
-$('perfChartsBackBtn').onclick = () => show('profileScreen');
+$('perfChartsBackBtn').onclick = () => goBackTo('profileScreen');
 // v195: draw synchronously from the cached profile, so the chart is
 // there the moment the tab opens — no blank frame, no fetch wait.
 // (When profileData is null the fetch-then-render path runs instead.)
@@ -11797,7 +11882,7 @@ function enterReviewScreen() {
   renderGame();
 }
 $('pastGamesBtn').onclick = openPastGames;
-$('pastGamesBackBtn').onclick = () => show('profileScreen');
+$('pastGamesBackBtn').onclick = () => goBackTo('profileScreen');
 document.querySelectorAll('.history-tab').forEach(x => { x.onclick = () => setHistoryScope(x.dataset.scope); });
 // v231 item 10a: endless scroll — the window scroll listener loads
 // the next 25 when the history screen is showing and the scroll
@@ -11807,7 +11892,7 @@ window.addEventListener('scroll', maybeLoadMoreHistory, { passive: true });
 // .stats-tab for its own All/Played/Unplayed pills, and those must
 // not switch the profile scope.
 document.querySelectorAll('#profileScreen .stats-tab').forEach(b => b.onclick = () => { statsScope = b.dataset.scope; document.querySelectorAll('#profileScreen .stats-tab').forEach(x => x.classList.toggle('active', x === b)); renderStatsList(); });
-document.querySelectorAll('.chart-toggle').forEach(b => b.onclick = () => { chartRange = b.dataset.range; document.querySelectorAll('.chart-toggle').forEach(x => x.classList.toggle('active', x === b)); drawEloChart(); });
+document.querySelectorAll('.elo-box .chart-toggle').forEach(b => b.onclick = () => { chartRange = b.dataset.range; document.querySelectorAll('.elo-box .chart-toggle').forEach(x => x.classList.toggle('active', x === b)); drawEloChart(); });
 $('gearBtn').onclick = async () => {
   if (!token) return;
   // v227: open Settings AT ONCE — the old order awaited
@@ -11893,7 +11978,7 @@ $('pushRetryBtn').onclick = async () => {
   else if (recv === 'prompt') maybeRequestPushAtSetup();
   refreshPushStatusRow();
 };
-$('pushBackBtn').onclick = () => show('profileEditScreen');
+$('pushBackBtn').onclick = () => goBackTo('profileEditScreen');
 $('pushPrefChallenges').onclick = () => setPushPref('challenges', !$('pushPrefChallenges').classList.contains('on'));
 $('pushPrefFriendRequests').onclick = () => setPushPref('friendRequests', !$('pushPrefFriendRequests').classList.contains('on'));
 $('pushPrefPuzzleReminders').onclick = () => setPushPref('puzzleReminders', !$('pushPrefPuzzleReminders').classList.contains('on'));
@@ -11921,7 +12006,7 @@ async function openPrivacyScreen() {
   } catch { box.innerHTML = '<p>Could not load the Privacy Policy. Check your connection and try again.</p>'; }
 }
 $('privacyRow').onclick = () => openPrivacyScreen();
-$('privacyBackBtn').onclick = () => show('profileEditScreen');
+$('privacyBackBtn').onclick = () => goBackTo('profileEditScreen');
 // v218 (Jeff, Nov 30, 2026): Rules — the same construction as the
 // Privacy Policy above: the bundled /rules.html stays the single
 // source of truth, its <main> is fetched once and injected here,
@@ -11944,7 +12029,7 @@ async function openRulesScreen() {
   } catch { box.innerHTML = '<p>Could not load the Rules. Check your connection and try again.</p>'; }
 }
 $('rulesRow').onclick = () => openRulesScreen();
-$('rulesBackBtn').onclick = () => show('profileEditScreen');
+$('rulesBackBtn').onclick = () => goBackTo('profileEditScreen');
 // v227 (Jeff, Dec 2, 2026): Dictionary browser — the same bundled
 // word list + definitions the game uses (ensureLocalWords + the
 // definitions bundle), so the 15,153 new words are in here too.
@@ -12618,6 +12703,65 @@ function dictMeasureRowHeight() {
   document.querySelectorAll('#dictListRows .dict-row').forEach(r => { h = Math.max(h, r.offsetHeight); });
   return Math.max(28, h + 8);
 }
+// v293 (Jeff, Dec 14, 2026): A–Z jump rail for the word lists —
+// Apple's Contacts pattern: a vertical A–Z (+ #) strip down the
+// right edge; tapping a letter jumps to the first word starting
+// with it. Letters with no words in the CURRENT list are dimmed;
+// tapping a dimmed letter jumps to the NEXT letter that has words
+// (documented choice — a dead tap would read as broken). '#' never
+// has words in these lists and is always dimmed. The rail never
+// covers row content: the three rows containers carry right
+// padding (see .az-rail in style.css).
+const AZ_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('');
+function azLettersPresent(words) {
+  const present = new Set();
+  for (const w of (words || [])) { if (typeof w === 'string' && w) present.add(w[0].toUpperCase()); }
+  return present;
+}
+function azNextLetter(letter, present) {
+  const order = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  let i = order.indexOf(letter);
+  if (i < 0) return null;
+  for (; i < order.length; i++) if (present.has(order[i])) return order[i];
+  return null;
+}
+function renderAzRail(railEl, present) {
+  if (!railEl) return;
+  railEl.innerHTML = AZ_LETTERS.map((L) => `<span class="az-letter${present.has(L) ? '' : ' az-dim'}" data-az="${L}">${L}</span>`).join('');
+}
+function azJumpToRow(rowsEl, wordOfRow, letter) {
+  // Rows are in list order in the DOM: scroll the first row whose
+  // word starts with `letter` to the top of the viewport.
+  if (!rowsEl || !letter) return false;
+  const rows = rowsEl.querySelectorAll('.dict-row');
+  for (const row of rows) {
+    const w = wordOfRow(row);
+    if (typeof w === 'string' && w.toUpperCase().startsWith(letter)) {
+      row.scrollIntoView({ block: 'start', behavior: 'auto' });
+      return true;
+    }
+  }
+  return false;
+}
+function bindAzRail(railEl, getContext) {
+  // getContext() -> { present: Set, rowsEl: Element, wordOfRow: fn,
+  //   jump?: (letter) => boolean } | null. Bound once per rail; the
+  // context is read fresh on every tap, so filter changes and
+  // re-opens need no re-binding.
+  if (!railEl || railEl._azBound) return;
+  railEl._azBound = true;
+  railEl.addEventListener('click', (e) => {
+    const t = e.target && e.target.closest ? e.target.closest('[data-az]') : null;
+    if (!t) return;
+    const ctx = getContext();
+    if (!ctx) return;
+    const target = azNextLetter(t.dataset.az, ctx.present);
+    if (!target) return;
+    if (typeof ctx.jump === 'function') ctx.jump(target);
+    else if (ctx.rowsEl) azJumpToRow(ctx.rowsEl, ctx.wordOfRow, target);
+  });
+}
+let dictListAzPresent = new Set();
 async function openDictList(len) {
   const words = await ensureDictWords();
   if (!words) return;
@@ -12632,6 +12776,9 @@ async function openDictList(len) {
   const frag = document.createDocumentFragment();
   list.forEach(w => frag.appendChild(dictListRow(w)));
   el.appendChild(frag);
+  // v293: A–Z rail for this list.
+  dictListAzPresent = azLettersPresent(list);
+  renderAzRail($('dictListAzRail'), dictListAzPresent);
   // Uniform row height, then the pill-height var the mask math uses
   // (the fixed Back button's rendered height, which varies by
   // viewport — the mask height and the section's bottom padding
@@ -12640,6 +12787,15 @@ async function openDictList(len) {
   const pill = $('dictListBackBtn');
   if (pill) $('profileDictionaryListScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
 }
+// v293: A–Z rails — one binding per list screen; the context is
+// read fresh on every tap, so a filter change or re-open needs no
+// re-binding. The dict list and played-words lists render all
+// rows at once, so the jump scans the DOM; Unique Words pages
+// 100 at a time, so its jump renders batches up to the target
+// first (see uniqueWordsJumpTo).
+bindAzRail($('dictListAzRail'), () => ({ present: dictListAzPresent, rowsEl: $('dictListRows'), wordOfRow: (row) => { const el = row.querySelector('.dict-word'); return el ? el.textContent : ''; } }));
+bindAzRail($('playedWordsAzRail'), () => ({ present: playedWordsAzPresent, rowsEl: $('playedWordsRows'), wordOfRow: (row) => { const el = row.querySelector('.played-words-word'); return el ? el.textContent : ''; } }));
+bindAzRail($('uniqueWordsAzRail'), () => ({ present: uniqueWordsAzPresent, rowsEl: $('uniqueWordsRows'), wordOfRow: (row) => { const el = row.querySelector('.dict-word'); return el ? el.textContent : ''; }, jump: (letter) => uniqueWordsJumpTo(letter) }));
 // v291 (Jeff, Dec 14, 2026): Played 2/3-letter words — opened from
 // the Profile tab's "2-letter words X/109" / "3-letter words X/1095"
 // rows. A SEPARATE screen from the Dictionary list (untouched): the
@@ -12658,11 +12814,13 @@ function playedWordsRow(word, played) {
   const row = document.createElement('div');
   row.className = 'dict-row';
   const w = document.createElement('span');
-  w.className = 'played-words-word'; // NOT .dict-word: that column
-  // is a fixed 52px, which left a much bigger gap left of the check
-  // than right of it (Jeff, Dec 14, 2026). This column hugs the
-  // word, so both gaps are the same 12px .dict-row gap; the columns
-  // still line up because every word on the screen is one length.
+  w.className = 'played-words-word'; // v293: FIXED 52px, like the
+  // Dictionary's .dict-word column (Jeff, Dec 14, 2026) — the v291
+  // hug-the-word column let the ✅ x-position wander with the
+  // word's width (AA vs AI in Comfortaa), so neither the checks
+  // nor the definitions lined up. Fixed word + fixed 20px check
+  // columns put every ✅ and every definition in one invisible
+  // vertical column each, like the Dictionary page.
   w.textContent = displayWord(word); // v241: masked for Category A
   const c = document.createElement('span');
   c.className = 'played-words-check';
@@ -12684,18 +12842,25 @@ function playedWordsMeasureRowHeight() {
   document.querySelectorAll('#playedWordsRows .dict-row').forEach(r => { h = Math.max(h, r.offsetHeight); });
   return Math.max(28, h + 8);
 }
+let playedWordsAzPresent = new Set();
 function playedWordsRenderRows() {
   const el = $('playedWordsRows');
   el.innerHTML = '';
   const frag = document.createDocumentFragment();
+  const visible = [];
   for (const w of playedWordsList) {
     const played = playedWordsSet ? playedWordsSet.has(w) : false;
     if (playedWordsFilter === 'played' && !played) continue;
     if (playedWordsFilter === 'unplayed' && played) continue;
+    visible.push(w);
     frag.appendChild(playedWordsRow(w, played));
   }
   el.appendChild(frag);
   el.style.setProperty('--dict-row-h', playedWordsMeasureRowHeight() + 'px');
+  // v293: A–Z rail from the VISIBLE words, so the Played /
+  // Unplayed filters dim the letters they hide.
+  playedWordsAzPresent = azLettersPresent(visible);
+  renderAzRail($('playedWordsAzRail'), playedWordsAzPresent);
 }
 async function openPlayedWords(len) {
   const words = await ensureDictWords();
@@ -12723,7 +12888,7 @@ async function openPlayedWords(len) {
   if (pill) $('playedWordsScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
 }
 document.querySelectorAll('#playedWordsScreen .stats-tab').forEach((b) => { b.onclick = () => { playedWordsFilter = b.dataset.playedFilter; document.querySelectorAll('#playedWordsScreen .stats-tab').forEach((x) => x.classList.toggle('active', x === b)); playedWordsRenderRows(); }; });
-$('playedWordsBackBtn').onclick = () => show('profileScreen');
+$('playedWordsBackBtn').onclick = () => goBackTo('profileScreen');
 // v291 (Jeff, Dec 14, 2026): Unique Words — opened from the Profile
 // tab's "Unique words" row. Same data as the profile count (merged
 // server + local-unsynced set, Fishstick excluded — see
@@ -12788,6 +12953,19 @@ function uniqueWordsRenderList() {
   // Fill check: the page is still short — load the next batch at once.
   if (uniqueWordsShown < uniqueWordsList.length) maybeLoadMoreUniqueWords();
 }
+let uniqueWordsAzPresent = new Set();
+function uniqueWordsJumpTo(letter) {
+  // v293: A–Z jump on an endless-scroll list — only the first
+  // batches are in the DOM, so render batches until the target
+  // row exists, then scroll to it.
+  const idx = uniqueWordsList.findIndex((w) => typeof w === 'string' && w.toUpperCase().startsWith(letter));
+  if (idx < 0) return false;
+  while (uniqueWordsShown <= idx && uniqueWordsShown < uniqueWordsList.length) uniqueWordsRenderList();
+  const row = $('uniqueWordsRows').children[idx];
+  if (!row) return false;
+  row.scrollIntoView({ block: 'start', behavior: 'auto' });
+  return true;
+}
 function maybeLoadMoreUniqueWords() {
   if ($('uniqueWordsScreen').classList.contains('hidden')) return;
   if (uniqueWordsQuery) return; // searching: only 5, nothing more to load
@@ -12804,6 +12982,10 @@ async function runUniqueWordsSearch() {
   await preloadDefinitions();
   if (mySearch !== uniqueWordsSeq) return;
   uniqueWordsQuery = q;
+  // v293: the A–Z rail only makes sense in full-list mode — while
+  // searching there are 5 rows at most, so hide it until the query
+  // clears.
+  $('uniqueWordsAzRail').classList.toggle('hidden', !!q);
   const el = $('uniqueWordsRows');
   if (!q) {
     // Empty: back to the full list, first page.
@@ -12838,6 +13020,10 @@ async function openUniqueWords() {
   uniqueWordsShown = 0;
   show('uniqueWordsScreen');
   $('uniqueWordsRows').innerHTML = '';
+  // v293: A–Z rail for the full played list.
+  uniqueWordsAzPresent = azLettersPresent(uniqueWordsList);
+  renderAzRail($('uniqueWordsAzRail'), uniqueWordsAzPresent);
+  $('uniqueWordsAzRail').classList.remove('hidden');
   uniqueWordsRenderList();
   const pill = $('uniqueWordsBackBtn');
   if (pill) $('uniqueWordsScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
@@ -12846,7 +13032,7 @@ $('uniqueWordsSearch').addEventListener('input', () => {
   clearTimeout(uniqueWordsTimer);
   uniqueWordsTimer = setTimeout(runUniqueWordsSearch, 250);
 });
-$('uniqueWordsBackBtn').onclick = () => show('profileScreen');
+$('uniqueWordsBackBtn').onclick = () => goBackTo('profileScreen');
 let dictSearchTimer = null, dictSearchSeq = 0;
 async function runDictSearch() {
   const q = $('dictSearch').value.trim().toUpperCase();
@@ -12961,8 +13147,8 @@ async function showWordDefinition(word) {
   }
 }
 $('dictionaryRow').onclick = () => openDictionaryScreen();
-$('dictBackBtn').onclick = () => show('profileEditScreen');
-$('dictListBackBtn').onclick = () => show('profileDictionaryScreen');
+$('dictBackBtn').onclick = () => goBackTo('profileEditScreen');
+$('dictListBackBtn').onclick = () => goBackTo('profileDictionaryScreen');
 $('dictSearch').addEventListener('input', () => {
   clearTimeout(dictSearchTimer);
   dictSearchTimer = setTimeout(runDictSearch, 250);
@@ -12973,10 +13159,10 @@ $('dictThreeBtn').onclick = () => openDictList(3);
 // button (the grey .back-pill, same as the bot selector's) sits below
 // each Save, and in the Cancel spot on the photo screen (which has
 // no Save). All of them go back to Settings without saving.
-$('fieldBackBtn').onclick = () => show('profileEditScreen');
-$('editPhotoBackBtn').onclick = () => show('profileEditScreen');
-$('editPasswordBackBtn').onclick = () => show('profileEditScreen');
-$('proBackBtn').onclick = () => show(proScreenReturnTo);
+$('fieldBackBtn').onclick = () => goBackTo('profileEditScreen');
+$('editPhotoBackBtn').onclick = () => goBackTo('profileEditScreen');
+$('editPasswordBackBtn').onclick = () => goBackTo('profileEditScreen');
+$('proBackBtn').onclick = () => goBackTo(proScreenReturnTo);
 // v147: one field at a time. Each editor saves that field alone via
 // /api/me/update (the endpoint always sets first/last/username, so
 // the untouched ones are sent back unchanged; email is only sent

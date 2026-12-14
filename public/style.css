@@ -787,12 +787,15 @@ same 52px column, right-aligned, on every row including your own
    - The screen gets the Dictionary list's own top/bottom padding
      (4px+sat top, pill-clearance bottom) via its own rule, not by
      joining the shared selector lists.
-   - .played-words-word is a FIXED 52px column, like the
-     dictionary's .dict-word (v293, Jeff Dec 14, 2026) — the v291
-     hug-the-word column let the ✅ x-position wander with the
-     word's width, so neither the checks nor the definitions lined
-     up. Fixed word + fixed 20px check columns put every ✅ and
-     every definition in one invisible vertical column each.
+   - .played-words-word is sized by --played-word-w, measured
+     ONCE from the widest word in the FULL list when the list
+     opens (v294, Jeff Dec 14, 2026) — the v293 fixed 52px left a
+     ~24px dead gap between the word text and the ✅ while the
+     ✅-to-definition gap was 12px. Fixed word + fixed 20px check
+     columns put every ✅ and every definition in one invisible
+     vertical column each, and the width is never re-measured per
+     filter, so those column starts are identical across All /
+     Played / Unplayed.
    - The filter pills reuse .stats-tab as-is; only their row's
      bottom margin is zeroed inside this screen's card (the board
      holds nothing below the pills here). */
@@ -801,7 +804,7 @@ same 52px column, right-aligned, on every row including your own
 #playedWordsScreen .stats-tabs{margin-bottom:0}
 .played-words-subhead{text-align:center;color:#b3b2b1;font-size:13px;margin:-8px 0 12px}
 #playedWordsRows{text-align:left}
-.played-words-word{flex:none;width:52px;font-size:16px;font-weight:800}
+.played-words-word{flex:none;width:var(--played-word-w,52px);font-size:16px;font-weight:800}
 .played-words-check{flex:none;width:20px;text-align:center;font-size:15px}
 .stats-list .stat-line[data-two-letter],.stats-list .stat-line[data-three-letter],.stats-list .stat-line[data-unique-words]{cursor:pointer}
 /* v291: Unique Words list (Profile tab row) — same separate-screen
@@ -818,13 +821,14 @@ same 52px column, right-aligned, on every row including your own
    down the right edge of the word lists (Dictionary 2/3-letter,
    played-words, Unique Words). Anchored to the 390px column's
    right edge (4px outside it), vertically centered, above the
-   back mask/pill so it stays tappable. Letters with no words in
-   the current list are dimmed; tapping one jumps to the next
-   letter that has words. The three rows containers carry right
-   padding so the rail never covers row text. */
-.az-rail{position:fixed;top:50%;transform:translateY(-50%);right:4px;right:max(4px,calc(50vw - 195px + 4px));display:flex;flex-direction:column;align-items:center;z-index:45;font-size:11px;font-weight:700;line-height:1.45;touch-action:manipulation}
+   back mask/pill so it stays tappable. v294: every letter is the
+   rail blue whether or not words start with it (no dimmed state,
+   no '#'); touch-action:none so a press-and-drag scrubs the
+   alphabet instead of scrolling the page (Pointer Events in
+   bindAzRail do the jumping). The three rows containers carry
+   right padding so the rail never covers row text. */
+.az-rail{position:fixed;top:50%;transform:translateY(-50%);right:4px;right:max(4px,calc(50vw - 195px + 4px));display:flex;flex-direction:column;align-items:center;z-index:45;font-size:11px;font-weight:700;line-height:1.45;touch-action:none}
 .az-letter{color:#03eaff;padding:0 4px;cursor:pointer}
-.az-letter.az-dim{color:#555}
 #dictListRows,#playedWordsRows,#uniqueWordsRows{padding-right:20px}
 /* v292: Performance Charts page (Profile tab average rows) — a
    SEPARATE screen. It REUSES .elo-label, .elo-big, .chart-toggle,

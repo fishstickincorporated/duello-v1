@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 293;
+const APP_VERSION = 294;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -11946,6 +11946,11 @@ function renderEditList() {
   $('editRowLastName').textContent = u.lastName || '';
   $('editRowUsername').textContent = '@' + (u.username || '');
   $('editRowPro').textContent = u.pro ? 'Duello Pro' : 'Duello Free';
+  // v294 (Jeff, Dec 14, 2026): crown-only badge tight against the
+  // value text (2px gap via .pro-crown), shown ONLY on Duello Pro
+  // — appendProCrown removes it for Free. Must run AFTER the
+  // textContent assignment above, which wipes the span's children.
+  appendProCrown($('editRowPro'), !!u.pro);
   // v203: the photo paints via paintSettingsPhoto (same call show()
   // makes on every Settings entry — broader fallback chain).
   paintSettingsPhoto();
@@ -12704,15 +12709,15 @@ function dictMeasureRowHeight() {
   return Math.max(28, h + 8);
 }
 // v293 (Jeff, Dec 14, 2026): A–Z jump rail for the word lists —
-// Apple's Contacts pattern: a vertical A–Z (+ #) strip down the
+// Apple's Contacts pattern: a vertical A–Z strip down the
 // right edge; tapping a letter jumps to the first word starting
-// with it. Letters with no words in the CURRENT list are dimmed;
-// tapping a dimmed letter jumps to the NEXT letter that has words
-// (documented choice — a dead tap would read as broken). '#' never
-// has words in these lists and is always dimmed. The rail never
+// with it. v294: the '#' entry is gone, and every letter is the
+// rail blue (#03eaff) whether or not words start with it —
+// tapping a letter with no words jumps to the NEXT letter that
+// has words (a dead tap would read as broken). The rail never
 // covers row content: the three rows containers carry right
 // padding (see .az-rail in style.css).
-const AZ_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('');
+const AZ_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 function azLettersPresent(words) {
   const present = new Set();
   for (const w of (words || [])) { if (typeof w === 'string' && w) present.add(w[0].toUpperCase()); }
@@ -12726,8 +12731,11 @@ function azNextLetter(letter, present) {
   return null;
 }
 function renderAzRail(railEl, present) {
+  // v294: every letter renders in the rail blue — no dimmed state
+  // (Jeff, Dec 14, 2026). `present` is still passed (the jump
+  // target resolves through it) but no longer affects the color.
   if (!railEl) return;
-  railEl.innerHTML = AZ_LETTERS.map((L) => `<span class="az-letter${present.has(L) ? '' : ' az-dim'}" data-az="${L}">${L}</span>`).join('');
+  railEl.innerHTML = AZ_LETTERS.map((L) => `<span class="az-letter" data-az="${L}">${L}</span>`).join('');
 }
 function azJumpToRow(rowsEl, wordOfRow, letter) {
   // Rows are in list order in the DOM: scroll the first row whose
@@ -12746,20 +12754,63 @@ function azJumpToRow(rowsEl, wordOfRow, letter) {
 function bindAzRail(railEl, getContext) {
   // getContext() -> { present: Set, rowsEl: Element, wordOfRow: fn,
   //   jump?: (letter) => boolean } | null. Bound once per rail; the
-  // context is read fresh on every tap, so filter changes and
+  // context is read fresh on every gesture, so filter changes and
   // re-opens need no re-binding.
+  // v294 (Jeff, Dec 14, 2026): Pointer Events, not click. The v293
+  // rail listened for `click` only — on Jeff's iPhone a tap on a
+  // 16px-tall span on a window-scrolling page only synthesizes a
+  // click for a perfectly still tap, so taps were silently lost
+  // (verified: no overlay intercepts the rail — the .dict-mask is
+  // pointer-events:none, the back pill sits bottom-center, the
+  // rail is z-45 above the mask's z-40 — and no global touch
+  // handler prevents anything; the binding itself was the defect).
+  // pointerdown jumps at once; pointermove scrubs the alphabet
+  // (hit-test under the finger, jump on each letter change);
+  // touch-action:none in CSS keeps the page from scrolling under
+  // the finger. A light haptic fires on each letter change only,
+  // never on every move event.
   if (!railEl || railEl._azBound) return;
   railEl._azBound = true;
-  railEl.addEventListener('click', (e) => {
-    const t = e.target && e.target.closest ? e.target.closest('[data-az]') : null;
-    if (!t) return;
+  let azActiveLetter = null;
+  function azLetterAt(clientX, clientY) {
+    const el = (typeof document !== 'undefined' && document.elementFromPoint) ? document.elementFromPoint(clientX, clientY) : null;
+    const t = el && el.closest ? el.closest('[data-az]') : null;
+    if (t) return t.dataset.az;
+    // Finger drifted off the rail: fall back to rail geometry.
+    const r = railEl.getBoundingClientRect();
+    if (!r || !r.height) return null;
+    const i = Math.floor(((clientY - r.top) / r.height) * AZ_LETTERS.length);
+    if (i < 0 || i >= AZ_LETTERS.length) return null;
+    return AZ_LETTERS[i];
+  }
+  function azJumpTo(letter) {
+    if (!letter) return false;
     const ctx = getContext();
-    if (!ctx) return;
-    const target = azNextLetter(t.dataset.az, ctx.present);
-    if (!target) return;
-    if (typeof ctx.jump === 'function') ctx.jump(target);
-    else if (ctx.rowsEl) azJumpToRow(ctx.rowsEl, ctx.wordOfRow, target);
+    if (!ctx) return false;
+    const target = azNextLetter(letter, ctx.present);
+    if (!target) return false;
+    if (typeof ctx.jump === 'function') return ctx.jump(target) !== false;
+    if (ctx.rowsEl) return azJumpToRow(ctx.rowsEl, ctx.wordOfRow, target);
+    return false;
+  }
+  function azHandleLetter(letter) {
+    if (!letter || letter === azActiveLetter) return;
+    azActiveLetter = letter;
+    if (azJumpTo(letter)) hapticLight();
+  }
+  railEl.addEventListener('pointerdown', (e) => {
+    try { e.preventDefault(); } catch {}
+    try { if (railEl.setPointerCapture) railEl.setPointerCapture(e.pointerId); } catch {}
+    azActiveLetter = null;
+    azHandleLetter(azLetterAt(e.clientX, e.clientY));
   });
+  railEl.addEventListener('pointermove', (e) => {
+    if (azActiveLetter === null) return; // not scrubbing (no pointerdown yet)
+    azHandleLetter(azLetterAt(e.clientX, e.clientY));
+  });
+  const azEndScrub = () => { azActiveLetter = null; };
+  railEl.addEventListener('pointerup', azEndScrub);
+  railEl.addEventListener('pointercancel', azEndScrub);
 }
 let dictListAzPresent = new Set();
 async function openDictList(len) {
@@ -12814,13 +12865,15 @@ function playedWordsRow(word, played) {
   const row = document.createElement('div');
   row.className = 'dict-row';
   const w = document.createElement('span');
-  w.className = 'played-words-word'; // v293: FIXED 52px, like the
-  // Dictionary's .dict-word column (Jeff, Dec 14, 2026) — the v291
-  // hug-the-word column let the ✅ x-position wander with the
-  // word's width (AA vs AI in Comfortaa), so neither the checks
-  // nor the definitions lined up. Fixed word + fixed 20px check
-  // columns put every ✅ and every definition in one invisible
-  // vertical column each, like the Dictionary page.
+  w.className = 'played-words-word'; // v294: width comes from
+  // --played-word-w (measured once from the FULL list at open —
+  // see playedWordsMeasureWordColumn), default 52px. The v293
+  // fixed 52px left a ~24px dead gap between the word text and
+  // the ✅ while the ✅-to-definition gap was 12px; the measured
+  // column shrinks that left gap to ~16px for the widest word.
+  // The width is NEVER re-measured per filter, so the ✅ and
+  // definition column starts are identical across All / Played /
+  // Unplayed (Jeff, Dec 14, 2026, 2:50 PM).
   w.textContent = displayWord(word); // v241: masked for Category A
   const c = document.createElement('span');
   c.className = 'played-words-check';
@@ -12832,6 +12885,25 @@ function playedWordsRow(word, played) {
   row.appendChild(c);
   row.appendChild(d);
   return row;
+}
+function playedWordsMeasureWordColumn() {
+  // v294 (Jeff, Dec 14, 2026): size the word column ONCE from the
+  // widest word in the FULL list when the list opens — never per
+  // filter. Called from openPlayedWords right after the first
+  // render (filter is 'all' there, so every row is in the DOM);
+  // filter toggles re-render rows but never touch this var, so
+  // the ✅ and definition column starts cannot move when toggling
+  // All / Played / Unplayed. Same Range measurement as
+  // uniqueWordsMeasure; the +4px keeps the widest word clear of
+  // the ✅, so its left gap is ~16px against the 12px right gap.
+  const el = $('playedWordsRows');
+  if (!el) return;
+  const range = document.createRange();
+  let widest = 0;
+  el.querySelectorAll('.played-words-word').forEach((w) => {
+    try { range.selectNodeContents(w); widest = Math.max(widest, range.getBoundingClientRect().width); } catch {}
+  });
+  el.style.setProperty('--played-word-w', Math.ceil(widest) + 4 + 'px');
 }
 function playedWordsMeasureRowHeight() {
   // Same uniform-height rule as the Dictionary list, measured on
@@ -12884,6 +12956,7 @@ async function openPlayedWords(len) {
   document.querySelectorAll('#playedWordsScreen .stats-tab').forEach((b) => b.classList.toggle('active', b.dataset.playedFilter === 'all'));
   show('playedWordsScreen');
   playedWordsRenderRows();
+  playedWordsMeasureWordColumn(); // v294: once, over the full list — never per filter
   const pill = $('playedWordsBackBtn');
   if (pill) $('playedWordsScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
 }
@@ -13366,6 +13439,13 @@ function renderProScreen() {
   // checks on the two options say which tier you are on.
   $('proFreeCheck').textContent = on ? '' : '✓';
   $('proProCheck').textContent = on ? '✓' : '';
+  // v294 (Jeff, Dec 14, 2026): crown-only badge tight against the
+  // "Duello Pro" label (2px gap via .pro-crown, no extra space).
+  // It marks the Pro tier itself, so it shows on this row whether
+  // or not the user is currently Pro — the checkmark still says
+  // which tier is selected. Idempotent across re-renders.
+  const proLabel = $('proProRow') && $('proProRow').querySelector('.settings-label');
+  appendProCrown(proLabel, true);
   $('proError').textContent = '';
 }
 // v218 (Jeff, Nov 30, 2026): the Subscription page's Back button

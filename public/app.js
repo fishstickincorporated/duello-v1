@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 295;
+const APP_VERSION = 296;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -3170,7 +3170,7 @@ function toLbRow(u) {
 function shortName(r) {
   const f = r.firstName || (r.name || '').split(' ')[0] || r.username;
   const ln = r.lastName || (r.name || '').split(' ').slice(1).join(' ');
-  return ln ? `${f} ${ln[0]}.` : f;
+  return ln ? `${f} ${ln[0]}` : f;
 }
 async function renderFriendsUI() {
   // v176: the roster-version check runs on every Friends visit —

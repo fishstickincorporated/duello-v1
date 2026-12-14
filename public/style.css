@@ -584,6 +584,12 @@ same 52px column, right-aligned, on every row including your own
 .lb-pfp{flex:0 0 36px}.lb-pfp svg{display:block}
 .lb-row .lb-name{color:#03eaff;font-weight:800;font-size:18px}
 .lb-row .lb-user{color:#b3b2b1;font-size:14px}
+/* v292: Pro crown badge — gold crown tile after a Pro user's
+   handle/name. Sized in em (.8x the surrounding text) so it tracks
+   each surface's real size and its Duo/iPad scaling: 11px at the
+   14px leaderboard/modal handle, 13px at the 16px profile handle,
+   8px at the 10px scoreboard name. 2px gap; sits on the text line. */
+.pro-crown{display:inline-block;width:.8em;height:.8em;flex:none;margin-left:2px;vertical-align:-.12em}
 /* v255 (Jeff, Dec 6, 2026): the incoming friend-request row uses
    the same name/handle styling as a leaderboard row — larger blue
    name, smaller grey handle — instead of inheriting plain white.
@@ -805,6 +811,21 @@ same 52px column, right-aligned, on every row including your own
 #uniqueWordsScreen{padding-top:calc(4px + var(--sat));padding-bottom:calc(71px + env(safe-area-inset-bottom) * 2 / 3 + var(--dict-pill-h,33px) / 2)}
 #uniqueWordsScreen .auth-heading{margin-top:0}
 #uniqueWordsRows{text-align:left}
+/* v292: Performance Charts page (Profile tab average rows) — a
+   SEPARATE screen. It REUSES .elo-label, .elo-big, .chart-toggle,
+   .dict-mask and .dict-list-back unchanged; every rule below is
+   new and scoped to #perfChartsScreen (or the new .perf-chart
+   classes), so the Dictionary screens and the Elo chart are
+   untouched. The card is the .stats-board grey (#262a33, 16px
+   radius, 14px padding); the header is centered where "All-time
+   high" sits on the Elo chart; the canvas is the Elo chart's
+   340x110 geometry. */
+#perfChartsScreen{padding-top:calc(4px + var(--sat));padding-bottom:calc(71px + env(safe-area-inset-bottom) * 2 / 3 + var(--dict-pill-h,33px) / 2)}
+#perfChartsScreen .auth-heading{margin-top:0}
+.perf-chart{background:#262a33;border-radius:16px;padding:14px;margin-bottom:10px}
+.perf-chart-head{text-align:center}
+.perf-chart-canvas{width:100%;background:#1a1d24;border-radius:10px}
+.stats-list .stat-line[data-perf-chart]{cursor:pointer}
 /* A 10-letter word with a stored game/move (v128, item 6): tappable,
    normal text colour (v170, Jeff: not blue), opens that game's board at that move. */
 .ten-letter-word-clickable{cursor:pointer}
@@ -1050,9 +1071,13 @@ squares are the premium colours, spread out across the whole screen. */
    rules above. v142 supersedes the row layout: the stats are a
    column now, so the star is directly above the flame. */
 .home-stat-icon{display:flex;width:18px;flex:0 0 18px;justify-content:center}
-/* v142: the Duello Pro badge, right-justified in line with the pfp. */
-.home-pro{margin-left:auto;flex:0 0 40px;width:40px;height:40px;display:flex;align-items:center;justify-content:center}
-.home-pro svg{display:block}
+/* v142: the Duello Pro badge, right-justified in line with the pfp.
+   v292 (Jeff, Dec 14, 2026): the badge is the Duello Pro lockup
+   (gold tile + crown + "Duello / Pro" text, inline SVG, 220:68) —
+   height-driven: 40px tall, width auto (~130px), so the lockup
+   scales by height everywhere and never gets a hardcoded width. */
+.home-pro{margin-left:auto;flex:0 0 auto;width:auto;height:40px;display:flex;align-items:center;justify-content:center}
+.home-pro svg{display:block;height:100%;width:auto}
 /* v149: when the account is on Free, the badge gives way to a blue
    pill that opens the Duello Pro screen. The fill is a translucent
    Duello blue over the dark background with a solid blue border, so
@@ -2138,18 +2163,20 @@ body.duo-open-l #homeScreen .home-head-stats{flex:0 0 auto}
 body.duo-open-l #homeScreen .home-pro{margin-left:0}
 body.duo-open-l #homeScreen .home-upgrade-pill{margin-left:0}
 /* Header slightly larger: pfp 41 -> 47.4, stat value 15.8 -> 18.2,
-   label 9.5 -> 11.1, pill text 9.5 -> 11.9, Pro badge 40 -> 45.8.
+   label 9.5 -> 11.1, pill text 9.5 -> 11.9, Pro lockup height
+   40 -> 45.8 (width auto).
    v213 item 3: bigger again to match the buttons — pfp 47.4 ->
    66.4, stat value 18.2 -> 23.7, label 11.1 -> 13.4, pill text
-   11.9 -> 15.0, Pro badge 45.8 -> 63.2, star/flame 18 -> 19px. */
+   11.9 -> 15.0, Pro lockup height 45.8 -> 63.2, star/flame
+   18 -> 19px. */
 body.duo-open-l .home-pfp{width:calc(var(--hs) * 84);height:calc(var(--hs) * 84);flex:0 0 calc(var(--hs) * 84);font-size:calc(var(--hs) * 42)}
 body.duo-open-l .home-pfp svg{width:calc(var(--hs) * 84);height:calc(var(--hs) * 84)}
 body.duo-open-l .home-stat-value{font-size:calc(var(--hs) * 30)}
 body.duo-open-l .home-stat-label{font-size:calc(var(--hs) * 17)}
 body.duo-open-l .home-stat-icon{width:calc(var(--hs) * 24);flex:0 0 calc(var(--hs) * 24)}
 body.duo-open-l .home-stat-icon svg{width:calc(var(--hs) * 24);height:calc(var(--hs) * 24)}
-body.duo-open-l .home-pro{flex-basis:calc(var(--hs) * 80);width:calc(var(--hs) * 80);height:calc(var(--hs) * 80)}
-body.duo-open-l .home-pro svg{width:calc(var(--hs) * 80);height:calc(var(--hs) * 80)}
+body.duo-open-l .home-pro{flex-basis:auto;width:auto;height:calc(var(--hs) * 80)}
+body.duo-open-l .home-pro svg{height:100%;width:auto}
 body.duo-open-l .home-upgrade-pill{padding:12px 20px;font-size:calc(var(--hs) * 19)}
 /* Home buttons: two columns, same 28px gaps, taller (65.2 -> 114.6)
    and narrower (931 -> 451.5). 145hs is the tallest that keeps the
@@ -2236,15 +2263,15 @@ body.duo-open-l{--pbw:min(var(--cw), calc((100svh - 16px - var(--sat)) / 1.82))}
   /* Header slightly larger (same --hs proportions as Duo open-l).
      v213 item 3: bigger again — pfp 81.4 -> 114.0, stat value
      31.2 -> 40.7, label 19.0 -> 23.1, pill text 20.4 -> 25.8,
-     Pro badge 78.7 -> 108.5, star/flame 18 -> 32.5px. */
+     Pro lockup height 78.7 -> 108.5, star/flame 18 -> 32.5px. */
   .home-pfp{width:calc(var(--hs) * 84);height:calc(var(--hs) * 84);flex:0 0 calc(var(--hs) * 84);font-size:calc(var(--hs) * 42)}
   .home-pfp svg{width:calc(var(--hs) * 84);height:calc(var(--hs) * 84)}
   .home-stat-value{font-size:calc(var(--hs) * 30)}
   .home-stat-label{font-size:calc(var(--hs) * 17)}
   .home-stat-icon{width:calc(var(--hs) * 24);flex:0 0 calc(var(--hs) * 24)}
   .home-stat-icon svg{width:calc(var(--hs) * 24);height:calc(var(--hs) * 24)}
-  .home-pro{flex-basis:calc(var(--hs) * 80);width:calc(var(--hs) * 80);height:calc(var(--hs) * 80)}
-  .home-pro svg{width:calc(var(--hs) * 80);height:calc(var(--hs) * 80)}
+  .home-pro{flex-basis:auto;width:auto;height:calc(var(--hs) * 80)}
+  .home-pro svg{height:100%;width:auto}
   .home-upgrade-pill{padding:12px 20px;font-size:calc(var(--hs) * 19)}
   /* Home buttons: two columns, same 28px gaps, taller + narrower. */
   #homeScreen .modes{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(2, auto);grid-auto-flow:column;gap:28px;min-height:0;justify-content:normal}
@@ -2295,7 +2322,7 @@ body.duo-open-l{--pbw:min(var(--cw), calc((100svh - 16px - var(--sat)) / 1.82))}
      gap 28 -> 36px, so the buttons render ~164px (was 174.4, the
      92hs basis flex-shrank) with visibly more space between them;
      pfp 52hs -> 47hs, stat value 20hs -> 18hs, label 12hs -> 11hs;
-     Pro badge 40px -> 40hs with its svg, Upgrade pill 12px ->
+     Pro lockup height 40px -> 40hs, width auto, Upgrade pill 12px ->
      12hs with 8hs/13hs padding, star/flame 18px -> 18hs — all
      back in proportion with the scaled header. */
   #homeScreen .mode{flex:0 1 calc(var(--hs) * 76)}
@@ -2304,8 +2331,8 @@ body.duo-open-l{--pbw:min(var(--cw), calc((100svh - 16px - var(--sat)) / 1.82))}
   .home-pfp svg{width:calc(var(--hs) * 47);height:calc(var(--hs) * 47)}
   .home-stat-value{font-size:calc(var(--hs) * 18)}
   .home-stat-label{font-size:calc(var(--hs) * 11)}
-  .home-pro{flex:0 0 calc(var(--hs) * 40);width:calc(var(--hs) * 40);height:calc(var(--hs) * 40)}
-  .home-pro svg{width:calc(var(--hs) * 40);height:calc(var(--hs) * 40)}
+  .home-pro{flex:0 0 auto;width:auto;height:calc(var(--hs) * 40)}
+  .home-pro svg{height:100%;width:auto}
   .home-upgrade-pill{padding:calc(var(--hs) * 8) calc(var(--hs) * 13);font-size:calc(var(--hs) * 12)}
   .home-stat-icon{width:calc(var(--hs) * 18);flex:0 0 calc(var(--hs) * 18)}
   .home-stat-icon svg{width:calc(var(--hs) * 18);height:calc(var(--hs) * 18)}
@@ -2529,16 +2556,16 @@ body.duo-open-p #friendsScreen.ct-visible{padding-bottom:calc(171px + env(safe-a
   /* Cancel a bit narrower: 60% -> 50%. */
   #searchCancelBtn{width:50%}
   /* Header shrink "a bit": pfp 84hs -> 72hs, stat value 30hs ->
-     26hs, label 17hs -> 15hs, stat icons 24hs -> 21hs, Pro badge
-     80hs -> 68hs, pill text 19hs -> 17hs. */
+     26hs, label 17hs -> 15hs, stat icons 24hs -> 21hs, Pro lockup
+     height 80hs -> 68hs, pill text 19hs -> 17hs. */
   .home-pfp{width:calc(var(--hs) * 72);height:calc(var(--hs) * 72);flex:0 0 calc(var(--hs) * 72);font-size:calc(var(--hs) * 36)}
   .home-pfp svg{width:calc(var(--hs) * 72);height:calc(var(--hs) * 72)}
   .home-stat-value{font-size:calc(var(--hs) * 26)}
   .home-stat-label{font-size:calc(var(--hs) * 15)}
   .home-stat-icon{width:calc(var(--hs) * 21);flex:0 0 calc(var(--hs) * 21)}
   .home-stat-icon svg{width:calc(var(--hs) * 21);height:calc(var(--hs) * 21)}
-  .home-pro{flex-basis:calc(var(--hs) * 68);width:calc(var(--hs) * 68);height:calc(var(--hs) * 68)}
-  .home-pro svg{width:calc(var(--hs) * 68);height:calc(var(--hs) * 68)}
+  .home-pro{flex-basis:auto;width:auto;height:calc(var(--hs) * 68)}
+  .home-pro svg{height:100%;width:auto}
   .home-upgrade-pill{font-size:calc(var(--hs) * 17)}
   /* Home + bot buttons 145hs -> 132hs (196.6 -> 179px). */
   #homeScreen .mode{height:calc(var(--hs) * 132)}

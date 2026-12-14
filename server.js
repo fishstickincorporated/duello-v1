@@ -776,6 +776,11 @@ async function initDb() {
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`);
   await seedPersonas();
+  // v292: persona Pro distribution — deterministic, one-time
+  // (see ensurePersonaPro): 80% of the top half by Elo + 50% of
+  // the bottom half = 65% overall. Runs after the seed so a
+  // re-seed (which wipes pro) is re-assigned on next boot.
+  await ensurePersonaPro();
   // v194: void any games stranded by the old crashes on boot — the
   // same sweep as the 60s interval, so the four rows Jeff saw (two
   // never-started 0–0s and two started-but-abandoned scored games)
@@ -906,6 +911,34 @@ async function seedPersonas() {
   await q(`INSERT INTO personas (username, first_name, last_name, gender, elo, photo_url) VALUES ${values.join(',')}`, params);
   await q('INSERT INTO persona_seed (version) VALUES (11)');
   console.log(`Personas refreshed to seed v11 (${rows.length})`);
+}
+// v292: persona Pro distribution (Jeff, Dec 14, 2026) — 80% Pro
+// in the top half by Elo + 50% Pro in the bottom half = 65%
+// overall (325/500). Assignment is DETERMINISTIC: halves split on
+// Elo (ties by id), and within each half the Pro set is the first N
+// by md5('duello-pro-v1:' + id), so the same personas hold Pro on
+// every deploy — never a runtime coin flip, never reshuffled.
+// Exact counts by construction: floor(250 * 0.8) = 200 top,
+// floor(250 * 0.5) = 125 bottom.
+function assignPersonaPro(personas) {
+  const sorted = [...personas].sort((a, b) => b.elo - a.elo || a.id - b.id);
+  const topN = Math.ceil(sorted.length / 2);
+  const top = sorted.slice(0, topN), bottom = sorted.slice(topN);
+  const hashRank = (p) => crypto.createHash('md5').update('duello-pro-v1:' + p.id).digest('hex');
+  const take = (half, frac) => [...half].sort((a, b) => hashRank(a) < hashRank(b) ? -1 : hashRank(a) > hashRank(b) ? 1 : a.id - b.id).slice(0, Math.floor(half.length * frac)).map((p) => p.id);
+  return [...take(top, 0.8), ...take(bottom, 0.5)];
+}
+async function ensurePersonaPro() {
+  await q('ALTER TABLE personas ADD COLUMN IF NOT EXISTS pro BOOLEAN NOT NULL DEFAULT FALSE');
+  // Already assigned: only run when no persona holds Pro yet, so
+  // later deploys never reshuffle as Elos drift. A re-seed wipes
+  // pro (full delete + re-insert), so the first boot after one
+  // re-assigns by the then-current Elo ranking.
+  const counted = await q('SELECT COUNT(*)::int AS n FROM personas WHERE pro');
+  if (Number(counted.rows[0] && counted.rows[0].n) > 0) return;
+  const rows = await q('SELECT id, elo FROM personas');
+  const proIds = assignPersonaPro(rows.rows);
+  if (proIds.length) await q('UPDATE personas SET pro=TRUE WHERE id = ANY($1::int[])', [proIds]);
 }
 async function q(text, params) { return pool.query(text, params); }
 function hashPassword(password, salt) { return crypto.scryptSync(password, salt, 64).toString('hex'); }
@@ -1309,8 +1342,9 @@ async function profileStatsFor(userId) {
   // v227: ORDER BY updated_at DESC — saveGameRow bumps updated_at on
   // every save, so this is most-recently-finished first (the same
   // order the finished-dates endpoint already reads as finishedAt).
-  // The three averages below window over the most recent 100 games
-  // in that order; every other stat stays all-time.
+  // The three averages below window over the most recent 30 games
+  // in that order (v292, Jeff Dec 14, 2026: was 100); every other
+  // stat stays all-time.
   const rows = (await q("SELECT id, state, bot_type, updated_at FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='finished' ORDER BY updated_at DESC", [userId])).rows;
   function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, bingos: 0, tenLetterWords: [], tenLetterWordCount: 0 }; }
   // Record-word provenance (v128, item 6): which game and which move
@@ -1357,16 +1391,19 @@ async function profileStatsFor(userId) {
       // not. (The old `if (!g.id)` only fired when state.id was
       // missing entirely, which never happens for synced games.)
       g.id = r.id;
+      // v292: finish time (ms) for the Performance Charts series —
+      // updated_at is the most-recently-finished order above.
+      g.finishedAtMs = r.updated_at ? new Date(r.updated_at).getTime() : 0;
       gs.push(g);
     }
-    // v227: the 100-window for the averages. gs is newest-first
-    // (ORDER BY updated_at DESC above), so the first 100
-    // non-Fishstick games in this scope are the most recent 100.
+    // v227: the 30-window for the averages (v292: was 100). gs is
+    // newest-first (ORDER BY updated_at DESC above), so the first
+    // 30 non-Fishstick games in this scope are the most recent 30.
     // Only the averages use this set — gamesPlayed, W-L, bingos,
     // wordsOver50/100, uniqueWords, longest/best word and the
     // ten-letter list still accumulate over every game below.
     const windowIds = new Set();
-    for (const g of gs) { if (skip(g)) continue; if (g.botType === 'fishstick') continue; if (windowIds.size >= 100) break; windowIds.add(g.id); }
+    for (const g of gs) { if (skip(g)) continue; if (g.botType === 'fishstick') continue; if (windowIds.size >= 30) break; windowIds.add(g.id); }
     for (const g of gs) {
       if (skip(g)) continue;
       // v205/v206: Fishstick games reach here now, but only for the
@@ -1402,8 +1439,8 @@ async function profileStatsFor(userId) {
         if (!isFish) {
           // v227: only the averages window — totalMoves,
           // optimalMoves and the word-score sum/count accumulate from
-          // the most recent 100 games in this scope (windowIds).
-          // Bingos and wordsOver50/100 stay all-time.
+          // the most recent 30 games in this scope (windowIds, v292:
+          // was 100). Bingos and wordsOver50/100 stay all-time.
           if (windowIds.has(g.id)) {
             st.totalMoves++;
             if (m.isOptimal) st.optimalMoves++;
@@ -1446,6 +1483,35 @@ async function profileStatsFor(userId) {
         }
       }
     }
+    // v292 (Jeff, Dec 14, 2026): per-game series for the
+    // Performance Charts page — one [finishedAtMs, value] point
+    // per game in this scope, oldest first, so the chart draws
+    // left-to-right in time. The populations mirror the averages
+    // exactly: non-Fishstick only (the !isFish gate — FS4/FS5
+    // prove a Fishstick game adds no point, since they compare
+    // the whole scope object), gameScore only clock-expired,
+    // non-forfeit games (the avgGameScore population),
+    // wordScore/optimalPct any game with a move. Unlike the
+    // averages, the series are NOT windowed — the 1-month /
+    // 1-year / all-time range filter on the chart does the
+    // windowing at draw time.
+    const series = { gameScore: [], wordScore: [], optimalPct: [] };
+    for (const g of gs) {
+      if (skip(g)) continue;
+      if (g.botType === 'fishstick') continue;
+      const mySide = (g.userId === userId) ? 'human' : 'bot';
+      const t = g.finishedAtMs || 0;
+      if (g.reason !== 'By forfeit' && g.reason !== 'By abandonment.' && g.clocks && g.clocks[mySide] <= 0) series.gameScore.push([t, (g.scores && g.scores[mySide]) || 0]);
+      const moves = (g.moves && g.moves[mySide]) || [];
+      if (moves.length) {
+        let sum = 0, opt = 0;
+        for (const m of moves) { sum += m.score || 0; if (m.isOptimal) opt++; }
+        series.wordScore.push([t, Math.round(sum / moves.length * 10) / 10]);
+        series.optimalPct.push([t, Math.round(opt / moves.length * 1000) / 10]);
+      }
+    }
+    for (const k of Object.keys(series)) series[k].sort((a, b) => a[0] - b[0]);
+    st.chartSeries = series;
     let totalScore = 0, played = 0;
     // Average game score counts only games where the player's own clock
     // fully expired — games ended early (forfeit, stalls) are excluded.
@@ -1453,10 +1519,10 @@ async function profileStatsFor(userId) {
     // it counts as a game played, but never toward the average.
     // Fishstick games are excluded here too (v205): their clocks do
     // expire, but their scores never count toward any average.
-    // v227: most recent 100 qualifying games only — gs is
-    // newest-first, so stop once 100 clock-expired, non-forfeit,
+    // v227: most recent 30 qualifying games only (v292: was 100) —
+    // gs is newest-first, so stop once 30 clock-expired, non-forfeit,
     // non-Fishstick games have been counted.
-    for (const g of gs) { if (played >= 100) break; if (skip(g)) continue; if (g.botType === 'fishstick') continue; if (g.reason === 'By forfeit' || g.reason === 'By abandonment.') continue; const mySide = (g.userId === userId) ? 'human' : 'bot'; if (!(g.clocks && g.clocks[mySide] <= 0)) continue; totalScore += (g.scores && g.scores[mySide]) || 0; played++; }
+    for (const g of gs) { if (played >= 30) break; if (skip(g)) continue; if (g.botType === 'fishstick') continue; if (g.reason === 'By forfeit' || g.reason === 'By abandonment.') continue; const mySide = (g.userId === userId) ? 'human' : 'bot'; if (!(g.clocks && g.clocks[mySide] <= 0)) continue; totalScore += (g.scores && g.scores[mySide]) || 0; played++; }
     st.avgGameScore = played ? Math.round(totalScore / played) : 0;
     st.avgWordScore = wordCount ? Math.round(wordScoreSum / wordCount * 10) / 10 : 0;
     st.optimalPct = st.totalMoves ? Math.round(st.optimalMoves / st.totalMoves * 1000) / 10 : 0;
@@ -1494,8 +1560,8 @@ async function profileStatsFor(userId) {
     st.record = `${st.wins}W-${st.losses}L` + (st.draws ? `-${st.draws}D` : '');
     return st;
   }
-  // v227: Average puzzle score — most recent 100 solved puzzles
-  // only. Same SELECT shape as the puzzle-history endpoint, so the
+  // v227: Average puzzle score — most recent 30 solved puzzles
+  // only (v292, Jeff Dec 14, 2026: was 100). Same SELECT shape as
   // harness FakePool serves it; solved_at is the first-solve time.
   // Rows with no scored word (best_score null) are excluded, and so
   // are rows with best_score 0 — a 0 means the puzzle was opened
@@ -1514,19 +1580,35 @@ async function profileStatsFor(userId) {
   // same value.
   let avgPuzzleScore = 0;
   const solves = (await q('SELECT date, placements, solved_at, best_score FROM daily_puzzle_solves WHERE user_id=$1 ORDER BY date', [userId])).rows || [];
-  const scored = solves.filter((s) => s && typeof s.best_score === 'number' && s.best_score > 0).sort((a, b) => {
+  const scoredAll = solves.filter((s) => s && typeof s.best_score === 'number' && s.best_score > 0).sort((a, b) => {
     const ta = a.solved_at ? new Date(a.solved_at).getTime() : 0;
     const tb = b.solved_at ? new Date(b.solved_at).getTime() : 0;
     return (tb - ta) || String(b.date || '').localeCompare(String(a.date || ''));
-  }).slice(0, 100);
+  });
+  const scored = scoredAll.slice(0, 30);
   const pcts = [];
   for (const s of scored) {
     const opt = PUZZLE_OPTIMAL.get(String(s.date || ''));
     if (typeof opt === 'number' && opt > 0) pcts.push(Math.min(100, s.best_score / opt * 100));
   }
   if (pcts.length) avgPuzzleScore = Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length * 10) / 10;
+  // v292 (Jeff, Dec 14, 2026): per-puzzle series for the
+  // Performance Charts page — one [solvedAtMs, pct] point per
+  // scored solve, oldest first, all history (the last-30 average
+  // above windows only the average). Same population and %
+  // formula as the average: best_score > 0, known optimal,
+  // clamped to 100. Puzzles have no scope, so all three scopes
+  // carry the same series (like avgPuzzleScore).
+  const puzzleSeries = [];
+  for (const s of scoredAll) {
+    const opt = PUZZLE_OPTIMAL.get(String(s.date || ''));
+    if (typeof opt !== 'number' || opt <= 0) continue;
+    const t = s.solved_at ? new Date(s.solved_at).getTime() : (s.date ? Date.parse(String(s.date)) : 0);
+    puzzleSeries.push([t, Math.round(Math.min(100, s.best_score / opt * 100) * 10) / 10]);
+  }
+  puzzleSeries.sort((a, b) => a[0] - b[0]);
   const out = { aggregate: scope('aggregate'), vsBots: scope('vsBots'), vsHumans: scope('vsHumans') };
-  for (const s of [out.aggregate, out.vsBots, out.vsHumans]) s.avgPuzzleScore = avgPuzzleScore;
+  for (const s of [out.aggregate, out.vsBots, out.vsHumans]) { s.avgPuzzleScore = avgPuzzleScore; s.chartSeries.puzzleScore = puzzleSeries; }
   return out;
 }
 
@@ -1544,7 +1626,7 @@ function newGame(user, botType, persona, opponent) {
   const firstTurnSide = Math.random() < 0.5 ? 'human' : 'bot';
   const game = {
     userId: user.id, botType, botElo, version: 1,
-    persona: persona ? { id: persona.id, username: persona.username, firstName: persona.first_name, lastName: persona.last_name, photoData: persona.photo_url } : null,
+    persona: persona ? { id: persona.id, username: persona.username, firstName: persona.first_name, lastName: persona.last_name, photoData: persona.photo_url, pro: !!persona.pro } : null,
     // Real-player games: the recipient is the 'bot' side of the
     // stored state (their rack, score, clock, and moves all live
     // there), and the viewer flip in serializeGame shows each player
@@ -1552,8 +1634,8 @@ function newGame(user, botType, persona, opponent) {
     // side needs to name the other; humanElo is the challenger's Elo
     // at creation, so the recipient sees it as the opponent's Elo.
     opponentId: botType === 'human' ? opponent.id : null,
-    opponent: botType === 'human' ? { username: opponent.username, firstName: opponent.first_name, lastName: opponent.last_name, photoData: opponent.photo_data || null } : null,
-    challenger: botType === 'human' ? { username: user.username, firstName: user.first_name, lastName: user.last_name, photoData: user.photo_data || null } : null,
+    opponent: botType === 'human' ? { username: opponent.username, firstName: opponent.first_name, lastName: opponent.last_name, photoData: opponent.photo_data || null, pro: !!opponent.pro } : null,
+    challenger: botType === 'human' ? { username: user.username, firstName: user.first_name, lastName: user.last_name, photoData: user.photo_data || null, pro: !!user.pro } : null,
     humanElo: botType === 'human' ? user.elo : null,
     personaFinalMoveDone: false, personaFinalMovePending: false,
     board, premiums,
@@ -4110,9 +4192,9 @@ const server = http.createServer(async (req, res) => {
       // a second lookup. The signed-in user is included even outside
       // the top 25, with their true rank, so they always see themself.
       const r = await q(`WITH allrows AS (
-        SELECT id, username, first_name, last_name, elo, photo_data, created_at, 0 AS is_persona FROM users WHERE email NOT LIKE '%@guest.local'
+        SELECT id, username, first_name, last_name, elo, photo_data, created_at, pro, 0 AS is_persona FROM users WHERE email NOT LIKE '%@guest.local'
         UNION ALL
-        SELECT id, username, first_name, last_name, elo, photo_url AS photo_data, created_at, 1 AS is_persona FROM personas
+        SELECT id, username, first_name, last_name, elo, photo_url AS photo_data, created_at, pro, 1 AS is_persona FROM personas
       ), ranked AS (
         SELECT *, RANK() OVER (ORDER BY elo DESC) AS rank FROM allrows
       )
@@ -4123,7 +4205,7 @@ const server = http.createServer(async (req, res) => {
       // is the single number the persona_seed table already stores.
       const pv = await q('SELECT MAX(version) AS v FROM persona_seed');
       const personasVersion = Number(pv.rows[0] && pv.rows[0].v) || 0;
-      return sendJson(res, 200, { users: r.rows.map(u => ({ id: u.id, username: u.username, firstName: u.first_name, lastName: u.last_name, elo: u.elo, photoData: u.photo_data || null, isPersona: u.is_persona === 1, rank: Number(u.rank) })), personasVersion });
+      return sendJson(res, 200, { users: r.rows.map(u => ({ id: u.id, username: u.username, firstName: u.first_name, lastName: u.last_name, elo: u.elo, photoData: u.photo_data || null, isPersona: u.is_persona === 1, rank: Number(u.rank), pro: !!u.pro })), personasVersion });
     }
     // v176: the cheap roster-version check. GET /api/leaderboard
     // carries the same number, but a client that only wants to know
@@ -4189,14 +4271,14 @@ const server = http.createServer(async (req, res) => {
       // top-25 fallback. Ordering outside the subquery, the
       // parameter is fine.
       const r = await q(`SELECT * FROM (
-        SELECT id, username, first_name, last_name, elo, photo_data, 0 AS is_persona FROM users
+        SELECT id, username, first_name, last_name, elo, photo_data, pro, 0 AS is_persona FROM users
         WHERE email NOT LIKE '%@guest.local' AND (LOWER(username) LIKE $1 OR LOWER(first_name || ' ' || last_name) LIKE $1)
         UNION ALL
-        SELECT id, username, first_name, last_name, elo, photo_url AS photo_data, 1 AS is_persona FROM personas
+        SELECT id, username, first_name, last_name, elo, photo_url AS photo_data, pro, 1 AS is_persona FROM personas
         WHERE LOWER(username) LIKE $1 OR LOWER(first_name || ' ' || last_name) LIKE $1
       ) s
         ORDER BY CASE WHEN LOWER(username) = $2 THEN 0 WHEN LOWER(username) LIKE $2 || '%' THEN 1 WHEN LOWER(first_name || ' ' || last_name) LIKE $2 || '%' THEN 2 ELSE 3 END, elo DESC LIMIT 5`, [like, qstr]);
-      return sendJson(res, 200, { users: r.rows.map(u => ({ id: u.id, username: u.username, firstName: u.first_name, lastName: u.last_name, elo: u.elo, photoData: u.photo_data || null, isPersona: u.is_persona === 1, rank: null })) });
+      return sendJson(res, 200, { users: r.rows.map(u => ({ id: u.id, username: u.username, firstName: u.first_name, lastName: u.last_name, elo: u.elo, photoData: u.photo_data || null, isPersona: u.is_persona === 1, rank: null, pro: !!u.pro })) });
     }
     if (pathname === '/api/users/rank' && req.method === 'GET') {
       const user = await authUser(req);
@@ -4253,7 +4335,7 @@ const server = http.createServer(async (req, res) => {
     // server owns requests: sending one makes it appear at the top
     // of the recipient's Friends page, and your own row can never
     // be a friend or a request (self-requests are rejected here).
-    function friendRow(u) { return { id: u.id, username: u.username, firstName: u.first_name, lastName: u.last_name, elo: u.elo, photoData: u.photo_data || null, isPersona: false }; }
+    function friendRow(u) { return { id: u.id, username: u.username, firstName: u.first_name, lastName: u.last_name, elo: u.elo, photoData: u.photo_data || null, isPersona: false, pro: !!u.pro }; }
     if (pathname === '/api/friends' && req.method === 'GET') {
       const user = await authUser(req);
       if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
@@ -4712,11 +4794,16 @@ const server = http.createServer(async (req, res) => {
         const opponentUsername = g.botType === 'persona' && g.persona ? '@' + g.persona.username : g.botType === 'competitive' ? '@doppelganger' : g.botType === 'fishstick' ? '@fishstick' : (oppUser && oppUser.username ? '@' + oppUser.username : oppName);
         const opponentPhoto = g.botType === 'persona' && g.persona ? (g.persona.photoData || null) : g.botType === 'human' ? ((oppUser && oppUser.photoData) || null) : null;
         const opponentKind = g.botType === 'persona' ? 'persona' : g.botType === 'competitive' ? 'competitive' : g.botType === 'fishstick' ? 'fishstick' : 'human';
+        // v292: Pro for the history-opened player card — from the
+        // stored snapshot (persona games) or the opponent snapshot
+        // (human games, already viewer-flipped via oppUser). Bots
+        // never have Pro. Old games carry no pro and read as false.
+        const opponentPro = g.botType === 'persona' ? !!(g.persona && g.persona.pro) : g.botType === 'human' ? !!((oppUser && oppUser.pro)) : false;
         const result = g.winner === 'draw' ? 'draw' : g.winner === mySide ? 'win' : g.winner === oppSide ? 'loss' : 'loss';
         // v193: the row carries its status + started flag so the
         // client can tell an active game (Resume) from a finished
         // one (review) without a second fetch.
-        return { id: g.id, botType: g.botType, opponentName: oppName, opponentUsername, opponentPhoto, opponentKind, myScore: g.scores[mySide], oppScore: g.scores[oppSide], result, reason: g.reason || null, createdAt: row.created_at, finishedAt: row.updated_at, status: g.status, started: !!g.started };
+        return { id: g.id, botType: g.botType, opponentName: oppName, opponentUsername, opponentPhoto, opponentKind, opponentPro, myScore: g.scores[mySide], oppScore: g.scores[oppSide], result, reason: g.reason || null, createdAt: row.created_at, finishedAt: row.updated_at, status: g.status, started: !!g.started };
       });
       return sendJson(res, 200, { games, hasMore });
     }

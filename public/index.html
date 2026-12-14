@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="https://duellogame.com/assets/app-icon.png"><meta property="og:image:width" content="1024"><meta property="og:image:height" content="1024"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=291"></head>
+<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="https://duellogame.com/assets/app-icon.png"><meta property="og:image:width" content="1024"><meta property="og:image:height" content="1024"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=292"></head>
 <body><div id="introOverlay"><div id="introFlicker"></div><div id="introInner"><div id="introLogoZoom"><img id="introLogo" src="/assets/logo.png?v=2" alt="DUELLO"></div></div></div><div id="bootError" style="display:none;position:fixed;top:12px;left:12px;right:12px;z-index:9999;background:#ffd166;color:#1a1d24;padding:12px;border-radius:10px;font-size:14px;line-height:1.4" onclick="this.style.display='none'"></div><div id="app">
   <noscript><p style="color:#e8ecf1;text-align:center;padding:40px 20px">Duello needs JavaScript enabled to run. Turn JavaScript on in your browser settings and reload.</p></noscript>
 
@@ -17,7 +17,7 @@
       </div>
       </div>
       <div class="home-head-group home-head-right">
-      <div class="home-pro" aria-label="Duello Pro" title="Duello Pro"><svg viewBox="0 0 100 100" width="40" height="40"><path d="M94.0 50.0L98.1 54.2L97.6 58.4L92.5 61.4L87.3 63.6L86.0 66.8L88.1 72.0L89.6 77.7L87.0 81.1L81.1 81.1L75.5 80.4L72.8 82.5L72.0 88.1L70.4 93.8L66.5 95.4L61.4 92.5L56.9 89.1L53.5 89.5L50.0 94.0L45.8 98.1L41.6 97.6L38.6 92.5L36.4 87.3L33.2 86.0L28.0 88.1L22.3 89.6L18.9 87.0L18.9 81.1L19.6 75.5L17.5 72.8L11.9 72.0L6.2 70.4L4.6 66.5L7.5 61.4L10.9 56.9L10.5 53.5L6.0 50.0L1.9 45.8L2.4 41.6L7.5 38.6L12.7 36.4L14.0 33.2L11.9 28.0L10.4 22.3L13.0 18.9L18.9 18.9L24.5 19.6L27.2 17.5L28.0 11.9L29.6 6.2L33.5 4.6L38.6 7.5L43.1 10.9L46.5 10.5L50.0 6.0L54.2 1.9L58.4 2.4L61.4 7.5L63.6 12.7L66.8 14.0L72.0 11.9L77.7 10.4L81.1 13.0L81.1 18.9L80.4 24.5L82.5 27.2L88.1 28.0L93.8 29.6L95.4 33.5L92.5 38.6L89.1 43.1L89.5 46.5L94.0 50.0Z" fill="none" stroke="#ffd166" stroke-width="5" stroke-linejoin="round"/><text x="50" y="56" text-anchor="middle" font-size="19" font-weight="700" fill="#ffd166" font-family="Comfortaa, sans-serif">PRO</text></svg></div>
+      <div class="home-pro" aria-label="Duello Pro" title="Duello Pro"><svg viewBox="0 0 220 68"><rect x="2" y="2" width="64" height="64" rx="12" fill="#ffd166"/><g transform="translate(11,19) scale(0.95)"><path d="M4 28 L9 8 L16 17 L24 5 L32 17 L39 8 L44 28 Z" fill="#000000"/><circle cx="9" cy="7" r="2" fill="#000000"/><circle cx="24" cy="4" r="2" fill="#000000"/><circle cx="39" cy="7" r="2" fill="#000000"/></g><text x="74" y="28.6" font-family="Comfortaa,sans-serif" font-size="34" font-weight="800" fill="#ffffff">Duello</text><text x="74" y="66" font-family="Comfortaa,sans-serif" font-size="34" font-weight="800" fill="#ffd166">Pro</text></svg></div>
       <button class="home-upgrade-pill hidden" id="homeUpgradePill">Upgrade to Pro</button>
       </div>
     </div>
@@ -430,6 +430,56 @@
     <button class="back-pill dict-list-back" id="uniqueWordsBackBtn" type="button">← Back</button>
   </section>
 
+  <!-- v292 (Jeff, Dec 14, 2026): Performance Charts — opened
+       from the Profile tab's Average game score / Average word
+       score / Optimal word % / Average puzzle score rows. One
+       page, four Elo-style charts stacked in that order, identical
+       heights, each with its own 1 month / 1 year / All time
+       toggles and a centered header (stat title + current
+       average). Y-axis labels are drawn on the canvases by
+       drawPerfChart. -->
+  <section id="perfChartsScreen" class="screen hidden">
+    <h1 class="auth-heading" id="perfChartsHeading">Performance Charts</h1>
+    <div class="perf-chart" id="perfChartGame">
+      <div class="perf-chart-head"><span class="elo-label">Average Game Score</span><div class="elo-big" id="perfAvgGame"></div></div>
+      <div class="chart-toggles">
+        <button class="chart-toggle active" data-perf-chart="game" data-perf-range="1m" type="button">1 month</button>
+        <button class="chart-toggle" data-perf-chart="game" data-perf-range="1y" type="button">1 year</button>
+        <button class="chart-toggle" data-perf-chart="game" data-perf-range="all" type="button">All time</button>
+      </div>
+      <canvas class="perf-chart-canvas" id="perfChartGameCv" width="340" height="110"></canvas>
+    </div>
+    <div class="perf-chart" id="perfChartWord">
+      <div class="perf-chart-head"><span class="elo-label">Average Word Score</span><div class="elo-big" id="perfAvgWord"></div></div>
+      <div class="chart-toggles">
+        <button class="chart-toggle active" data-perf-chart="word" data-perf-range="1m" type="button">1 month</button>
+        <button class="chart-toggle" data-perf-chart="word" data-perf-range="1y" type="button">1 year</button>
+        <button class="chart-toggle" data-perf-chart="word" data-perf-range="all" type="button">All time</button>
+      </div>
+      <canvas class="perf-chart-canvas" id="perfChartWordCv" width="340" height="110"></canvas>
+    </div>
+    <div class="perf-chart" id="perfChartOpt">
+      <div class="perf-chart-head"><span class="elo-label">Optimal Word %</span><div class="elo-big" id="perfAvgOpt"></div></div>
+      <div class="chart-toggles">
+        <button class="chart-toggle active" data-perf-chart="opt" data-perf-range="1m" type="button">1 month</button>
+        <button class="chart-toggle" data-perf-chart="opt" data-perf-range="1y" type="button">1 year</button>
+        <button class="chart-toggle" data-perf-chart="opt" data-perf-range="all" type="button">All time</button>
+      </div>
+      <canvas class="perf-chart-canvas" id="perfChartOptCv" width="340" height="110"></canvas>
+    </div>
+    <div class="perf-chart" id="perfChartPuzzle">
+      <div class="perf-chart-head"><span class="elo-label">Average Puzzle Score</span><div class="elo-big" id="perfAvgPuzzle"></div></div>
+      <div class="chart-toggles">
+        <button class="chart-toggle active" data-perf-chart="puzzle" data-perf-range="1m" type="button">1 month</button>
+        <button class="chart-toggle" data-perf-chart="puzzle" data-perf-range="1y" type="button">1 year</button>
+        <button class="chart-toggle" data-perf-chart="puzzle" data-perf-range="all" type="button">All time</button>
+      </div>
+      <canvas class="perf-chart-canvas" id="perfChartPuzzleCv" width="340" height="110"></canvas>
+    </div>
+    <div class="dict-mask" id="perfChartsMask" aria-hidden="true"></div>
+    <button class="back-pill dict-list-back" id="perfChartsBackBtn" type="button">← Back</button>
+  </section>
+
   <section id="authScreen" class="screen hidden">
     <div class="auth-main">
     <img class="logo-img auth-logo" src="/assets/logo.png?v=2" alt="DUELLO">
@@ -624,7 +674,7 @@
   } catch (e) {}
 })();
 </script>
-<script src="/engine.js?v=291" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
+<script src="/engine.js?v=292" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
   <!-- v227 Phase 3 fix: the definition popover used to live inside
        #gameScreen, so it rendered 0x0 on the Dictionary screen (its
        ancestor was display:none) — the word-tap definition was set in
@@ -632,4 +682,4 @@
        so living at top level changes nothing about its placement in
        the game; it is now visible from every screen. -->
   <div id="defPopover" class="def-popover hidden"></div>
-<script src="/app.js?v=291" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>
+<script src="/app.js?v=292" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>

@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 291;
+const APP_VERSION = 292;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2182,6 +2182,34 @@ async function drawShareCardCanvas() {
     ctx.fillText(name, 600, 330);
     ctx.fillStyle = '#b3b2b1'; ctx.font = '400 38px Comfortaa, sans-serif';
     ctx.fillText('@' + me.username, 600, 388);
+    if (me.pro) {
+      // v292: Pro crown tile after the handle on the rendered share
+      // image, same .8x ratio as the DOM badge (38px handle -> 30px
+      // tile, 5px gap at canvas scale). The card re-renders on every
+      // share tap, so a Pro change flows into the next shared card.
+      const handleW = ctx.measureText('@' + me.username).width;
+      const cs = 30, cx0 = 600 + handleW / 2 + 5, cy0 = 388 - cs / 2;
+      ctx.save();
+      ctx.beginPath();
+      const cr = cs * 12 / 64;
+      ctx.moveTo(cx0 + cr, cy0);
+      ctx.lineTo(cx0 + cs - cr, cy0);
+      ctx.arcTo(cx0 + cs, cy0, cx0 + cs, cy0 + cr, cr);
+      ctx.lineTo(cx0 + cs, cy0 + cs - cr);
+      ctx.arcTo(cx0 + cs, cy0 + cs, cx0 + cs - cr, cy0 + cs, cr);
+      ctx.lineTo(cx0 + cr, cy0 + cs);
+      ctx.arcTo(cx0, cy0 + cs, cx0, cy0 + cs - cr, cr);
+      ctx.lineTo(cx0, cy0 + cr);
+      ctx.arcTo(cx0, cy0, cx0 + cr, cy0, cr);
+      ctx.closePath();
+      ctx.fillStyle = '#ffd166'; ctx.fill();
+      ctx.translate(cx0 + 11 * cs / 68, cy0 + 19 * cs / 68);
+      ctx.scale(0.95 * cs / 68, 0.95 * cs / 68);
+      ctx.fillStyle = '#000';
+      ctx.fill(new Path2D('M4 28 L9 8 L16 17 L24 5 L32 17 L39 8 L44 28 Z'));
+      ctx.beginPath(); ctx.arc(9, 7, 2, 0, Math.PI * 2); ctx.arc(24, 4, 2, 0, Math.PI * 2); ctx.arc(39, 7, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
     const elo = (typeof localElo === 'function' ? localElo() : me.elo);
     const rank = await myGlobalRank();
     drawShareCardStat(ctx, 'Elo', String(elo), 600, 462);
@@ -2233,7 +2261,7 @@ function show(id) {
   if (id !== 'searchingScreen') cancelSearch();
   // v142: puzzleBoardScreen is a full screen like gameScreen — it hides
   // the tab bar (it has its own Exit button) and is not a menu screen.
-  ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'authScreen', 'gameScreen', 'searchingScreen', 'puzzleBoardScreen', 'puzzleLogScreen', 'profileFieldScreen', 'profilePhotoScreen', 'profilePasswordScreen', 'profileProScreen', 'profilePrivacyScreen', 'profileRulesScreen', 'profileDictionaryScreen', 'profileDictionaryListScreen', 'profilePushScreen', 'playedWordsScreen', 'uniqueWordsScreen'].forEach(s => { const el = $(s); if (el) el.classList.toggle('hidden', s !== id); });
+  ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'authScreen', 'gameScreen', 'searchingScreen', 'puzzleBoardScreen', 'puzzleLogScreen', 'profileFieldScreen', 'profilePhotoScreen', 'profilePasswordScreen', 'profileProScreen', 'profilePrivacyScreen', 'profileRulesScreen', 'profileDictionaryScreen', 'profileDictionaryListScreen', 'profilePushScreen', 'playedWordsScreen', 'uniqueWordsScreen', 'perfChartsScreen'].forEach(s => { const el = $(s); if (el) el.classList.toggle('hidden', s !== id); });
   // v232: botScreen, pastGamesScreen and puzzleLogScreen hide the
   // tab-bar dock like the Dictionary screens — each has its own
   // fixed bottom Back pill + fade as the way back, and the pill
@@ -2305,6 +2333,20 @@ function show(id) {
 // up 0.5, equalising both gaps at 3.5. Every pfp-less avatar goes
 // through this one helper, so the fix lands everywhere at once.
 function silhouetteSVG(size) { return `<svg viewBox="0 0.5 24 24" width="${size}" height="${size}"><circle cx="12" cy="8" r="4" fill="#b3b2b1"/><path d="M4 21 C4 16 7 13 12 13 C17 13 20 16 20 21 Z" fill="#b3b2b1"/></svg>`; }
+// v292: Pro crown badge — the gold crown tile from the Duello Pro
+// lockup, as an inline SVG sized .8em (see .pro-crown in style.css)
+// so it tracks each surface's real text size: 11px at the 14px
+// leaderboard/modal handle, 13px at the 16px profile handle, 8px
+// at the 10px scoreboard name. Non-Pro users get nothing.
+function proCrownSVG() { return `<svg class="pro-crown" viewBox="0 0 68 68" aria-hidden="true"><rect x="2" y="2" width="64" height="64" rx="12" fill="#ffd166"/><g transform="translate(11,19) scale(0.95)" fill="#000"><path d="M4 28 L9 8 L16 17 L24 5 L32 17 L39 8 L44 28 Z"/><circle cx="9" cy="7" r="2"/><circle cx="24" cy="4" r="2"/><circle cx="39" cy="7" r="2"/></g></svg>`; }
+// Idempotent: a name element re-rendered every tick keeps one crown
+// (or none for Free) without rebuilding the node each time.
+function appendProCrown(el, isPro) {
+  if (!el) return;
+  const old = el.querySelector('.pro-crown');
+  if (isPro) { if (!old) el.insertAdjacentHTML('beforeend', proCrownSVG()); }
+  else if (old) old.remove();
+}
 function pfpHTML(userLike) {
   if (usablePhoto(userLike)) return `<img src="${userLike.photoData}" alt="">`;
   return silhouetteSVG(36);
@@ -2918,7 +2960,7 @@ function lbRowHTML(r, actionHTML, opts) {
   // is left out and the row uses the no-rank grid, so nothing
   // shifts — pfp, name, action and Elo keep their columns.
   const rank = opts && opts.hideRank ? '' : `<span class="rank${(r.rank || 0) >= 100 ? ' small' : ''}">${r.rank ?? ''}</span>`;
-  return `${rank}<span class="lb-pfp${usablePhoto(r) ? '' : ' no-photo'}">${pfpHTML(r)}</span><span class="lb-identity"><div class="lb-name">${shortName(r)}</div><div class="lb-user">@${r.username}</div></span>${actionHTML}<span class="lb-elo">${r.elo}</span>`;
+  return `${rank}<span class="lb-pfp${usablePhoto(r) ? '' : ' no-photo'}">${pfpHTML(r)}</span><span class="lb-identity"><div class="lb-name">${shortName(r)}</div><div class="lb-user">@${r.username}${r.pro ? proCrownSVG() : ''}</div></span>${actionHTML}<span class="lb-elo">${r.elo}</span>`;
 }
 function youBadgeHTML(r) {
   return r.isYou ? '<span class="lb-action"><span class="you-badge">YOU</span></span>' : '';
@@ -2994,6 +3036,7 @@ async function openPersonModal(person) {
   pfp.classList.toggle('no-photo', !usablePhoto(person));
   $('personName').textContent = person.name;
   $('personUser').textContent = '@' + person.username;
+  appendProCrown($('personUser'), !!person.pro);
   $('personElo').textContent = person.elo;
   // Global Rank, below Elo. Show it at once when it is already
   // known — a Global row carries the server's true rank, and any
@@ -5633,6 +5676,7 @@ function renderGame() {
     pending = []; selectedRack = null;
   }
   $('playerName').textContent = me && me.firstName ? me.firstName : 'You';
+  appendProCrown($('playerName'), !!(me && me.pro));
   try { const pp = document.querySelector('.player-panel .pfp'); pp.innerHTML = pfpHTML(me); pp.classList.toggle('no-photo', !usablePhoto(me)); const sp = document.querySelector('.stat-pfp .pfp'); sp.innerHTML = pfpHTML(me); sp.classList.toggle('no-photo', !usablePhoto(me)); } catch {}
   // v207: in a review (a finished game opened from Game History) the
   // scoreboard shows each player's Elo as of that game — the snapshot
@@ -5643,6 +5687,11 @@ function renderGame() {
   const isPersonaGame = game.botType === 'persona';
   const isHumanGame = game.botType === 'human';
   $('botName').textContent = isFish ? 'Fishstick' : isPersonaGame ? (game.persona?.firstName || 'Player') : isHumanGame ? (game.opponent?.firstName || 'Player') : 'Doppelgänger';
+  // v292: Pro crown on both scoreboard panels — persona Pro from
+  // the persona snapshot, human opponent Pro from the opponent
+  // snapshot (viewer-flipped, so the challenger's flag rides along
+  // for the recipient). Bots never have Pro.
+  appendProCrown($('botName'), isPersonaGame ? !!(game.persona && game.persona.pro) : isHumanGame ? !!(game.opponent && game.opponent.pro) : false);
   $('botElo').textContent = isFish ? '∞' : ((reviewMode && game.eloBeforeBot != null) ? game.eloBeforeBot : game.botElo);
   $('botElo').classList.toggle('inf', isFish);
   if (isFish) $('botPfp').innerHTML = '<img src="/assets/fishstick.png?v=1" alt="Fishstick">';
@@ -7347,10 +7396,14 @@ function localScopeStats(records) {
     const st = empty();
     const tenLetter = new Map();
     const uniq = new Set();
-    // v227: same 100-window as the server averages — the most recent
-    // 100 non-Fishstick finished games in this scope (by finishedAt),
-    // for totalMoves/optimalMoves/wordScoreSum only. Every other
-    // local stat stays all-time, like the server's.
+    // v292: per-game series for the Performance Charts page (see
+    // the per-record loop below) — oldest first at the end.
+    const series = { gameScore: [], wordScore: [], optimalPct: [] };
+    // v227: same 30-window as the server averages (v292: was 100) —
+    // the most recent 30 non-Fishstick finished games in this scope
+    // (by finishedAt), for totalMoves/optimalMoves/wordScoreSum
+    // only. Every other local stat stays all-time, like the
+    // server's.
     const windowSet = new Set(records.filter((rec) => {
       const g = rec && rec.game;
       if (!g || g.status !== 'finished') return false;
@@ -7363,7 +7416,7 @@ function localScopeStats(records) {
       const ta = a.finishedAt ? new Date(a.finishedAt).getTime() : 0;
       const tb = b.finishedAt ? new Date(b.finishedAt).getTime() : 0;
       return tb - ta;
-    }).slice(0, 100));
+    }).slice(0, 30));
     for (const rec of records) {
       const g = rec && rec.game;
       if (!g || g.status !== 'finished') continue;
@@ -7424,6 +7477,19 @@ function localScopeStats(records) {
           if (!isFish) uniq.add(w.word);
         }
       }
+      // v292: per-game series for the Performance Charts page —
+      // wordScore/optimalPct only. gameScore stays server-only
+      // (its average keeps the server value until sync — see the
+      // header note — so the chart's gameScore line is server-only
+      // too, and the two agree). Fishstick excluded, like the
+      // averages; vsHumans gets nothing (local games are bots).
+      if (!isFish && moves.length) {
+        const t = rec.finishedAt ? new Date(rec.finishedAt).getTime() : 0;
+        let sum = 0, opt = 0;
+        for (const m of moves) { sum += m.score || 0; if (m.isOptimal) opt++; }
+        series.wordScore.push([t, Math.round(sum / moves.length * 10) / 10]);
+        series.optimalPct.push([t, Math.round(opt / moves.length * 1000) / 10]);
+      }
     }
     st.avgWordScore = st.totalMoves ? Math.round(st.wordScoreSum / st.totalMoves * 10) / 10 : 0;
     st.optimalPct = st.totalMoves ? Math.round(st.optimalMoves / st.totalMoves * 1000) / 10 : 0;
@@ -7452,6 +7518,10 @@ function localScopeStats(records) {
     st.tenLetterWords = [...tenLetter.values()].sort((a, b) => a.word.localeCompare(b.word));
     st.tenLetterWordCount = tenLetter.size;
     st.record = `${st.wins}W-${st.losses}L` + (st.draws ? `-${st.draws}D` : '');
+    // v292: chart series, oldest first. gameScore is always empty
+    // locally (server-only — see above).
+    for (const k of Object.keys(series)) series[k].sort((a, b) => a[0] - b[0]);
+    st.chartSeries = series;
     return st;
   }
   const agg = scope('aggregate'), bots = scope('vsBots'), humans = scope('vsHumans');
@@ -7520,6 +7590,32 @@ function mergeProfileStats(server, local) {
   st.threeLetterWords = [...threeSet].sort();
   st.uniqueTwoLetter = twoSet.size;
   st.uniqueThreeLetter = threeSet.size;
+  // v292: chart series merge — server + local-unsynced points,
+  // oldest first. gameScore is server-only (local carries none —
+  // its average keeps the server value); wordScore/optimalPct
+  // union the local points the same way the averages union the
+  // local moves. puzzleScore is server-only (no local puzzles).
+  // A synced game leaves the outbox, so server and local never
+  // hold the same game — the exact-(t,v) dedupe is belt and
+  // braces against a double-counted point.
+  const mergeSeries = (a, b) => {
+    const seen = new Set(); const out = [];
+    for (const p of [...(a || []), ...(b || [])]) {
+      if (!Array.isArray(p) || typeof p[0] !== 'number' || typeof p[1] !== 'number') continue;
+      const k = p[0] + ':' + p[1];
+      if (seen.has(k)) continue;
+      seen.add(k); out.push(p);
+    }
+    out.sort((x, y) => x[0] - y[0]);
+    return out;
+  };
+  const srvSeries = server.chartSeries || {}, locSeries = local.chartSeries || {};
+  st.chartSeries = {
+    gameScore: mergeSeries(srvSeries.gameScore, locSeries.gameScore),
+    wordScore: mergeSeries(srvSeries.wordScore, locSeries.wordScore),
+    optimalPct: mergeSeries(srvSeries.optimalPct, locSeries.optimalPct),
+    puzzleScore: (srvSeries.puzzleScore || []).slice(),
+  };
   st.record = `${st.wins}W-${st.losses}L` + (st.draws ? `-${st.draws}D` : '');
   return st;
 }
@@ -9899,13 +9995,13 @@ function showStatWindow(stats, opts) {
   if (humanNameEl && me) {
     humanNameEl.style.cursor = 'pointer';
     const humanFullName = [me.firstName, me.lastName].filter(Boolean).join(' ') || humanLabel;
-    humanNameEl.onclick = () => openPersonModal({ name: humanFullName, username: me.username, elo: (reviewMode && game.eloBeforeHuman != null) ? game.eloBeforeHuman : (game.player ? game.player.elo : me.elo), photoData: me.photoData || null, isYou: true, isPersona: false });
+    humanNameEl.onclick = () => openPersonModal({ name: humanFullName, username: me.username, elo: (reviewMode && game.eloBeforeHuman != null) ? game.eloBeforeHuman : (game.player ? game.player.elo : me.elo), photoData: me.photoData || null, isYou: true, isPersona: false, pro: !!(me && me.pro) });
   }
   const botUsername = isPersonaGame ? game.persona?.username : isHumanGame ? game.opponent?.username : null;
   if (botUsername) {
     const oppInfo = isHumanGame ? game.opponent : game.persona;
     const botFullName = [oppInfo.firstName, oppInfo.lastName].filter(Boolean).join(' ') || botLabel;
-    const oppPerson = { name: botFullName, username: botUsername, elo: (reviewMode && game.eloBeforeBot != null) ? game.eloBeforeBot : game.botElo, photoData: oppInfo?.photoData || null, isYou: false, isPersona: isPersonaGame };
+    const oppPerson = { name: botFullName, username: botUsername, elo: (reviewMode && game.eloBeforeBot != null) ? game.eloBeforeBot : game.botElo, photoData: oppInfo?.photoData || null, isYou: false, isPersona: isPersonaGame, pro: !!(oppInfo && oppInfo.pro) };
     const oppNameEl = boxes[1] && boxes[1].querySelector('.stat-box-name');
     if (oppNameEl) {
       oppNameEl.style.cursor = 'pointer';
@@ -10844,6 +10940,7 @@ async function renderProfileUI(prefetched) {
   $('profilePfp').innerHTML = usablePhoto(u) ? `<img src="${u.photoData}" alt="">` : silhouetteSVG(44); $('profilePfp').classList.toggle('no-photo', !usablePhoto(u));
   $('profileName').textContent = [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username;
   $('profileUsername').textContent = '@' + u.username;
+  appendProCrown($('profileUsername'), !!u.pro);
   $('profileElo').textContent = localElo(); // instant offline: includes unsynced deltas (v111), not just the last synced Elo
   // v210: displayed best is the max of the server's all-time high
   // and the displayed Elo — pending deltas can legitimately push
@@ -10964,7 +11061,7 @@ function renderStatsList() {
   // the background when they don't; the stats above already count
   // unsynced games through the local merge, so the user sees no
   // difference either way.
-  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10 letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
+  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10 letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average puzzle score' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
   const tenRow = $('statsList').querySelector('[data-ten-letter]');
   if (tenRow) tenRow.onclick = () => openTenLetterModal(st.tenLetterWords || []);
   // v291: the 2/3-letter rows open the played-words list for that
@@ -10978,6 +11075,10 @@ function renderStatsList() {
   // shape as the rows above.
   const uniqRow = $('statsList').querySelector('[data-unique-words]');
   if (uniqRow) uniqRow.onclick = () => openUniqueWords();
+  // v292: the four average rows open the Performance Charts page.
+  // They look like every other stat line, not links — same as the
+  // 10-letter row.
+  document.querySelectorAll('#statsList [data-perf-chart]').forEach((row) => { row.onclick = () => openPerfCharts(); });
   // Click a record word to open its board (v128, item 6): the stats
   // know which game and move each record word came from, so the row
   // opens the board at that move with the same arrows as a Game
@@ -11175,9 +11276,128 @@ function drawEloChart() {
   if (pts.length < 2) pts.push(anchor);
   const min = Math.min(...pts) - 20, max = Math.max(...pts) + 20;
   ctx.strokeStyle = '#03eaff'; ctx.lineWidth = 2; ctx.beginPath();
-  pts.forEach((v, i) => { const x = 10 + i * (w - 20) / (pts.length - 1); const y = h - 10 - ((v - min) / (max - min)) * (h - 20); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  // v292 (Jeff, Dec 14, 2026): the line starts at x=36, not 10 —
+  // the left 36px is the gutter for the y-axis labels below (same
+  // as the Performance Charts). Nothing else about the Elo chart
+  // changes: same toggles, headers, colors, geometry.
+  pts.forEach((v, i) => { const x = 36 + i * (w - 46) / (pts.length - 1); const y = h - 10 - ((v - min) / (max - min)) * (h - 20); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
   ctx.stroke();
+  drawYAxisLabels(ctx, h, min, max, (v) => String(Math.round(v)));
 }
+// v292 (Jeff, Dec 14, 2026): the three small y-axis values down
+// the left side of a chart — top / middle / bottom of the axis
+// shown. 10px Arial, muted #b3b2b1, like the Performance Charts
+// preview Jeff approved Dec 14, 2026. Dec 14 refinement: the top
+// label sits 4px lower and the bottom 4px higher than the canvas
+// edges (baselines 17 and h-14 on a 110px canvas), so neither
+// touches the edge; the middle is unchanged.
+function drawYAxisLabels(ctx, h, lo, hi, fmt) {
+  ctx.fillStyle = '#b3b2b1';
+  ctx.font = '10px Arial, Helvetica, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  const mid = (lo + hi) / 2;
+  ctx.fillText(fmt(hi), 4, 17);
+  ctx.fillText(fmt(mid), 4, h / 2 + 3);
+  ctx.fillText(fmt(lo), 4, h - 14);
+}
+// v292: axis bounds for a chart from its values — pure, so
+// verify-v292.js can eval it against fixtures. Percentage charts
+// cap the top at 100 (Jeff, Dec 14, 2026) — the top label never
+// reads above 100%; score charts have no cap. The bottom never
+// goes below 0 (no metric here can).
+function chartAxisScale(vals, pct) {
+  let lo = Infinity, hi = -Infinity;
+  for (const v of vals) { if (typeof v === 'number' && isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }
+  if (!isFinite(lo)) { lo = 0; hi = 0; }
+  const span = hi - lo || 1;
+  let pad = span * 0.1;
+  if (pad < 0.5) pad = 0.5;
+  lo = Math.max(0, lo - pad);
+  hi = hi + pad;
+  if (pct) hi = Math.min(100, hi);
+  return { lo: lo, hi: hi };
+}
+// v292 (Jeff, Dec 14, 2026): Performance Charts page — opened
+// from the Profile tab's Average game score / Average word score /
+// Optimal word % / Average puzzle score rows. One page, four
+// Elo-style charts stacked in that order, identical heights
+// (340x110 canvases, like #eloChart), each with its own 1 month /
+// 1 year / All time toggles (default 1 month, like the Elo chart)
+// and a centered header — the stat title where "All-time high"
+// sits on the Elo chart, with the current average below it. The
+// header average is the merged last-30 average, so it always
+// equals the tapped profile row. Charts follow the profile's
+// current scope (Aggregate / Vs Humans / Vs Bots); the puzzle
+// chart has no scope (puzzles are the same in every scope, like
+// the profile's Average puzzle score row).
+const PERF_CHARTS = [
+  { id: 'game', card: 'Game', title: 'Average Game Score', avgKey: 'avgGameScore', avgEl: 'perfAvgGame', seriesKey: 'gameScore', cv: 'perfChartGameCv', pct: false, fmt: (v) => String(Math.round(v)), avgFmt: (v) => String(v) },
+  { id: 'word', card: 'Word', title: 'Average Word Score', avgKey: 'avgWordScore', avgEl: 'perfAvgWord', seriesKey: 'wordScore', cv: 'perfChartWordCv', pct: false, fmt: (v) => v.toFixed(1), avgFmt: (v) => fmt1(v) },
+  { id: 'opt', card: 'Opt', title: 'Optimal Word %', avgKey: 'optimalPct', avgEl: 'perfAvgOpt', seriesKey: 'optimalPct', cv: 'perfChartOptCv', pct: true, fmt: (v) => Math.round(v) + '%', avgFmt: (v) => fmt1(v) + '%' },
+  { id: 'puzzle', card: 'Puzzle', title: 'Average Puzzle Score', avgKey: 'avgPuzzleScore', avgEl: 'perfAvgPuzzle', seriesKey: 'puzzleScore', cv: 'perfChartPuzzleCv', pct: true, fmt: (v) => Math.round(v) + '%', avgFmt: (v) => fmt1(v) + '%' },
+];
+let perfChartRanges = { game: '1m', word: '1m', opt: '1m', puzzle: '1m' };
+function drawPerfChart(def) {
+  const cv = $(def.cv); if (!cv) return;
+  const ctx = cv.getContext('2d');
+  // Same DPR sizing + hidden-draw guard as drawEloChart (v182/v195).
+  const dpr = Math.min(3, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+  const rect = (cv.getBoundingClientRect && cv.getBoundingClientRect()) || { width: 0, height: 0 };
+  if (!rect.width || !rect.height) return;
+  const w = Math.max(1, Math.round(rect.width));
+  const h = Math.max(1, Math.round(rect.height));
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const st = mergedStatsForScope();
+  const series = (st && st.chartSeries && st.chartSeries[def.seriesKey]) || [];
+  const now = Date.now();
+  const range = perfChartRanges[def.id] || '1m';
+  // Mirror the Elo chart's anchor (v262): the 1-month view starts
+  // at the last value before the window, not at the first
+  // in-window point, so a long-established account doesn't draw a
+  // false climb from the window's first point.
+  let anchor = null, pts = series;
+  if (range === '1m' || range === '1y') {
+    const windowMs = (range === '1m' ? 30 : 365) * 24 * 3600 * 1000;
+    const before = series.filter((p) => now - p[0] >= windowMs);
+    if (before.length) anchor = before[before.length - 1][1];
+    pts = series.filter((p) => now - p[0] < windowMs);
+  }
+  const vals = anchor === null ? pts.map((p) => p[1]) : [anchor, ...pts.map((p) => p[1])];
+  // A brand-new account has no history yet: draw a flat line at 0
+  // instead of an empty chart (same as the Elo chart's flat 1000).
+  if (vals.length < 2) vals.push(vals.length ? vals[0] : 0);
+  const scale = chartAxisScale(vals, def.pct);
+  ctx.strokeStyle = '#03eaff'; ctx.lineWidth = 2; ctx.beginPath();
+  vals.forEach((v, i) => {
+    const x = 36 + i * (w - 46) / (vals.length - 1);
+    const y = h - 10 - ((v - scale.lo) / (scale.hi - scale.lo)) * (h - 20);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  drawYAxisLabels(ctx, h, scale.lo, scale.hi, def.fmt);
+}
+function openPerfCharts() {
+  const st = mergedStatsForScope();
+  for (const def of PERF_CHARTS) {
+    const avg = st ? st[def.avgKey] : 0;
+    const el = $(def.avgEl); if (el) el.textContent = def.avgFmt(avg || 0);
+    document.querySelectorAll('#perfChart' + def.card + ' .chart-toggle').forEach((b) => b.classList.toggle('active', b.dataset.perfRange === (perfChartRanges[def.id] || '1m')));
+  }
+  show('perfChartsScreen');
+  for (const def of PERF_CHARTS) drawPerfChart(def);
+  const pill = $('perfChartsBackBtn');
+  if (pill) $('perfChartsScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
+}
+document.querySelectorAll('#perfChartsScreen .chart-toggle').forEach((b) => { b.onclick = () => {
+  const def = PERF_CHARTS.find((c) => c.id === b.dataset.perfChart); if (!def) return;
+  perfChartRanges[def.id] = b.dataset.perfRange;
+  document.querySelectorAll('#perfChart' + def.card + ' .chart-toggle').forEach((x) => x.classList.toggle('active', x === b));
+  drawPerfChart(def);
+}; });
+$('perfChartsBackBtn').onclick = () => show('profileScreen');
 // v195: draw synchronously from the cached profile, so the chart is
 // there the moment the tab opens — no blank frame, no fetch wait.
 // (When profileData is null the fetch-then-render path runs instead.)
@@ -11267,7 +11487,7 @@ function pastGameRowEl(g) {
     picEl.onclick = (e) => {
       if (e && e.stopPropagation) e.stopPropagation();
       const username = String(g.opponentUsername || '').replace(/^@/, '');
-      openPersonModal({ name: g.opponentName || username, username, elo: '—', photoData: g.opponentPhoto || null, isYou: false, isPersona: g.opponentKind === 'persona' });
+      openPersonModal({ name: g.opponentName || username, username, elo: '—', photoData: g.opponentPhoto || null, isYou: false, isPersona: g.opponentKind === 'persona', pro: !!g.opponentPro });
     };
   }
   const oppEl = document.createElement('span');

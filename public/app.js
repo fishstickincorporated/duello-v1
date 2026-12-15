@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 298;
+const APP_VERSION = 299;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -10437,7 +10437,28 @@ $('reviewHintBtn').onclick = () => reviewBoardHint();
 // v218 (Jeff, Nov 30, 2026): Exit from a POST-GAME review goes
 // HOME — the old end screen it used to return to is gone, and
 // starting a new game happens from Home.
-$('reviewExitBtn').onclick = () => { reviewMode = false; clearReplay(); if (reviewOrigin === 'profile') { goBackTo('profileScreen'); if (!profileData) renderProfileUI(); else drawEloChart(); } else if (reviewOrigin === 'game') { goHome(); } else { restoreScrollOnShow = true; showPastGamesCached(); } };
+// v299 (Jeff, Dec 14, 2026): the one way out of a review. A review
+// entered from a word-list modal returns to that modal at the
+// scroll position it was in — the modal reopens over the profile
+// screen, which goBackTo restores underneath (the list's own
+// scroll lives on tenLetterList, max-height 50vh, not the
+// window). Every other origin keeps its existing return (profile
+// screen, Home, Game History list — all with their scroll
+// restored via goBackTo / restoreScrollOnShow).
+function exitReviewToOrigin() {
+  reviewMode = false; clearReplay();
+  if (reviewOrigin === 'profile') {
+    goBackTo('profileScreen');
+    if (!profileData) renderProfileUI(); else drawEloChart();
+    if (reviewReturnModal) {
+      const m = reviewReturnModal; reviewReturnModal = null;
+      openWordListModal(m.title, m.words, m.opts);
+      const listEl = $('tenLetterList'); if (listEl) listEl.scrollTop = m.scrollTop || 0;
+    }
+  } else if (reviewOrigin === 'game') { goHome(); }
+  else { restoreScrollOnShow = true; showPastGamesCached(); }
+}
+$('reviewExitBtn').onclick = () => exitReviewToOrigin();
 $('reviewStatsBtn').onclick = () => { if (game && game.stats) showStatWindow(game.stats); };
 const defCache = new Map();
 // Local definitions bundle (v115): the client copy of every bundled
@@ -11403,11 +11424,26 @@ function openWordListModal(title, words, opts) {
     }).join('')
     : '<div class="ten-letter-word">' + (opts.emptyText || 'No 10-letter words yet.') + '</div>';
   $('tenLetterList').querySelectorAll('.ten-letter-word-clickable').forEach((el) => {
-    el.onclick = () => { closeTenLetterModal(); openStatWordBoard(Number(el.dataset.game), Number(el.dataset.move), el.dataset.word || el.textContent); };
+    el.onclick = () => {
+      // v299: the review returns here — record the modal (title /
+      // words / opts) and the list's scroll position before
+      // closing it. The list scrolls internally (tenLetterList,
+      // max-height 50vh); the window does not scroll behind a
+      // fixed modal, so its scrollTop is the position to restore.
+      const listEl = $('tenLetterList');
+      const returnModal = { title, words, opts, scrollTop: listEl ? listEl.scrollTop : 0 };
+      closeTenLetterModal();
+      openStatWordBoard(Number(el.dataset.game), Number(el.dataset.move), el.dataset.word || el.textContent, returnModal);
+    };
   });
   // v175: warm the cache for these games too (first 10), same as the
   // record rows — a tap on a word opens its review with no wait.
-  words.slice(0, 10).forEach((w) => { if (w && w.gameId) prefetchStatWordGame(w.gameId); });
+  // v299: warm ALL of them, not just the first 10 — the tap that
+  // was slow was always past the first 10 (halfway down the
+  // 50-point list, ~0.5s of fetch before the review appeared).
+  // The resolved games land in statWordGameResolved, so those taps
+  // enter the review in the same tick.
+  words.forEach((w) => { if (w && w.gameId) prefetchStatWordGame(w.gameId); });
   $('tenLetterModal').classList.remove('hidden');
 }
 // Open the board for a record word (v128, item 6): fetch the game
@@ -11434,34 +11470,102 @@ function openWordListModal(title, words, opts) {
 // game is deep-copied on open so the review can never mutate the
 // cache entry. Offline taps still work when the game is cached;
 // an uncached tap offline keeps the old "needs a connection" note.
+// v299: where a word-list review returns to. Set by a tap on a
+// word inside the ten-letter/50+/100+/bingo modal (that modal's
+// title/words/opts + the list's scrollTop); the exit button
+// reopens the modal there instead of leaving the user at the top
+// of the Profile tab. Null for every non-modal review entry —
+// set explicitly on each entry so a stale value can never reopen
+// a modal the user did not come from.
+// v299: entry sequence for cold review loads — a fetch that lands
+// after the user left the review (or opened another one) is
+// dropped instead of painting a stale board.
+let reviewReturnModal = null;
+let reviewEntrySeq = 0;
 const statWordGameCache = {};
+// v299: prefetches, resolved. A tap whose game is already in this
+// map enters the review in the same tick — no await in the path
+// at all. The promise cache above stays for in-flight dedup.
+const statWordGameResolved = {};
 function prefetchStatWordGame(gameId) {
   if (!gameId || statWordGameCache[gameId] || isOffline()) return;
   const ids = Object.keys(statWordGameCache);
-  if (ids.length >= 30) delete statWordGameCache[ids[0]];
-  statWordGameCache[gameId] = api(`/api/games/${gameId}`).catch(() => null);
+  // v299: cap raised 30 → 150 — a word-list modal now warms ALL
+  // its games (below), and evicting the earliest at 30 would
+  // drop the top of the list just as the user scrolls to it.
+  if (ids.length >= 150) { const old = ids[0]; delete statWordGameCache[old]; delete statWordGameResolved[old]; }
+  statWordGameCache[gameId] = api(`/api/games/${gameId}`).then((g) => { if (g) statWordGameResolved[gameId] = g; return g; }).catch(() => null);
 }
-async function openStatWordBoard(gameId, moveIndex, word) {
-  if (!gameId) return;
-  let g = null;
-  const prefetched = statWordGameCache[gameId];
-  if (prefetched) g = await prefetched.catch(() => null);
-  if (!g) {
-    if (isOffline()) { $('status').textContent = 'Game History needs a connection.'; return; }
-    try {
-      g = await api(`/api/games/${gameId}`);
-    } catch (e) {
-      openPastGames();
-      return;
-    }
+// v299: one entry path for finished-game reviews (stat words,
+// best game, Game History). The review screen appears in the same
+// tick as the tap in every case — the board is filled from the
+// warm cache when the game is already resolved, and from the fetch
+// behind it otherwise. The screen transition is never held on the
+// network (v227 precedent: show first, patch in after).
+// `moveIndex` is 1-based for stat words (null = final board); a
+// null game means "loading" — renderGame() early-returns on
+// !game, and the replay arrows/Hint/Stats all no-op until the
+// game lands (replayCanStep guards game, reviewBoardHint guards
+// a null replayIndex, reviewStatsBtn guards game.stats).
+function enterReviewForGame(g, moveIndex, origin) {
+  if (g) {
+    game = JSON.parse(JSON.stringify(g));
+    replayIndex = (g.moveLog && g.moveLog.length) ? (moveIndex ? Math.max(1, Math.min(moveIndex, g.moveLog.length)) : g.moveLog.length) : null;
+    statShownGameId = g.id;
+  } else {
+    // Cold entry: strip the board/rack letter tiles so the review
+    // never flashes the previous game's board while the fetch is
+    // in flight (renderReplay rebuilds both from scratch on
+    // apply). Scores and names repaint then too.
+    try { document.querySelectorAll('#board .tile:not(.empty), #rack .tile:not(.empty)').forEach((t) => t.remove()); } catch {}
+    game = null; replayIndex = null; statShownGameId = null;
   }
-  if (!g) { openPastGames(); return; }
-  game = JSON.parse(JSON.stringify(g)); gameFetchAt = Date.now(); pending = []; selectedRack = null;
-  reviewMode = true;
-  replayIndex = (g.moveLog && g.moveLog.length) ? (moveIndex ? Math.max(1, Math.min(moveIndex, g.moveLog.length)) : 1) : null;
-  statShownGameId = g.id;
-  reviewOrigin = 'profile'; // v182: a record word from the Profile tab — Exit goes back there.
+  gameFetchAt = Date.now(); pending = []; selectedRack = null;
+  reviewMode = true; reviewOrigin = origin;
   enterReviewScreen();
+}
+function applyReviewGame(g, moveIndex) {
+  game = JSON.parse(JSON.stringify(g));
+  gameFetchAt = Date.now(); gameAppliedSeq = gameFetchSeq; pending = []; selectedRack = null;
+  replayIndex = (g.moveLog && g.moveLog.length) ? (moveIndex ? Math.max(1, Math.min(moveIndex, g.moveLog.length)) : g.moveLog.length) : null;
+  statShownGameId = g.id;
+  renderGame();
+}
+// v299: the shared fetch-behind for a review entry. `onFail` is
+// the entry's old failure destination (Game History for stat
+// words/best game; the inline "Could not open that game." note
+// for a history tap). A failure unwinds the review state first —
+// the review screen is already showing by then.
+function openReviewForGame(gameId, moveIndex, origin, returnModal, onFail) {
+  if (!gameId) return;
+  reviewReturnModal = returnModal || null;
+  // Every entry bumps the sequence — including a warm one — so a
+  // cold load still in flight from a review the user already left
+  // can never paint its game over the new review.
+  const seq = ++reviewEntrySeq;
+  const warm = statWordGameResolved[gameId];
+  if (warm) { enterReviewForGame(warm, moveIndex, origin); return; }
+  const fill = (g) => { if (!g || seq !== reviewEntrySeq || !reviewMode) return; applyReviewGame(g, moveIndex); };
+  const fail = () => { if (seq !== reviewEntrySeq || !reviewMode) return; reviewMode = false; reviewReturnModal = null; clearReplay(); if (onFail) onFail(); else openPastGames(); };
+  const loadBehind = () => { api(`/api/games/${gameId}`).then((g) => { if (g) { statWordGameResolved[gameId] = g; statWordGameCache[gameId] = Promise.resolve(g); } fill(g); }).catch(fail); };
+  const prefetched = statWordGameCache[gameId];
+  if (prefetched) {
+    // In-flight prefetch: the review is already on screen; the
+    // board fills in when the same request lands. A failed
+    // prefetch falls back to a live fetch, as before.
+    enterReviewForGame(null, moveIndex, origin);
+    prefetched.catch(() => null).then((g) => { if (g) fill(g); else loadBehind(); });
+    return;
+  }
+  if (isOffline()) { $('status').textContent = 'Game History needs a connection.'; reviewReturnModal = null; return; }
+  enterReviewForGame(null, moveIndex, origin);
+  loadBehind();
+}
+function openStatWordBoard(gameId, moveIndex, word, returnModal) {
+  // v182: a record word from the Profile tab — Exit goes back
+  // there. A modal tap passes its modal back (v299) so Exit
+  // returns to the modal at its scroll position instead.
+  openReviewForGame(gameId, moveIndex || 1, 'profile', returnModal || null);
 }
 // v212 item 15: open the Highest Game Score game in review. Same
 // replay UI as Game History (openPastGameDetail) — the finished
@@ -11471,27 +11575,8 @@ async function openStatWordBoard(gameId, moveIndex, word) {
 // replay; the index stays null so the board shows the final state
 // as-is. Offline it works when the game is cached (prefetched in
 // renderStatsList); otherwise it says so instead of a dead tap.
-async function openStatGameBoard(gameId) {
-  if (!gameId) return;
-  let g = null;
-  const prefetched = statWordGameCache[gameId];
-  if (prefetched) g = await prefetched.catch(() => null);
-  if (!g) {
-    if (isOffline()) { $('status').textContent = 'Game History needs a connection.'; return; }
-    try {
-      g = await api(`/api/games/${gameId}`);
-    } catch (e) {
-      openPastGames();
-      return;
-    }
-  }
-  if (!g) { openPastGames(); return; }
-  game = JSON.parse(JSON.stringify(g)); gameFetchAt = Date.now(); pending = []; selectedRack = null;
-  reviewMode = true;
-  replayIndex = (g.moveLog && g.moveLog.length) ? g.moveLog.length : null;
-  statShownGameId = g.id;
-  reviewOrigin = 'profile';
-  enterReviewScreen();
+function openStatGameBoard(gameId) {
+  openReviewForGame(gameId, null, 'profile', null);
 }
 function closeTenLetterModal() { $('tenLetterModal').classList.add('hidden'); }
 $('tenLetterCloseBtn').onclick = closeTenLetterModal;
@@ -11902,10 +11987,12 @@ function renderPastGamesList(games) {
       return;
   }
   merged.forEach((r) => list.appendChild(r.el));
-  // v182: warm the full payloads for the first 10 rows (the same
+  // v182: warm the full payloads for the rendered rows (the same
   // prefetch as the v175 record words) — a tap on one opens its
   // review from the cache instead of awaiting a fetch.
-  (games || []).slice(0, 10).forEach((g) => { if (g && g.id) prefetchStatWordGame(g.id); });
+  // v299: all rendered rows, not just the first 10 — the same
+  // halfway-down-the-list tap that was slow in the word lists.
+  (games || []).forEach((g) => { if (g && g.id) prefetchStatWordGame(g.id); });
 }
 // Switch the history filter (v128, item 4): the active tab is
 // highlighted like the stats tabs, and the list shows that scope's
@@ -12052,48 +12139,28 @@ function showPastGamesCached() {
   if (st.games) renderPastGamesList(st.games);
   else openPastGames();
 }
-async function openPastGameDetail(gameId) {
+function openPastGameDetail(gameId) {
   // v182: the tap used to await GET /api/games/:id before anything
   // appeared — on a slow connection that read as a dead tap (the
   // same delay the v175 record-word prefetch fixed). The list
-  // prefetches the first 10 games when it renders, so a tap on one
+  // prefetches the rendered games when it renders, so a tap on one
   // opens from the cache with no network wait; a cold tap falls back
   // to the live fetch, and an offline tap still works when cached.
-  let g = null;
-  const prefetched = statWordGameCache[gameId];
-  if (prefetched) g = await prefetched.catch(() => null);
-  if (!g) {
-    if (isOffline()) { $('status').textContent = 'Game History needs a connection.'; return; }
-    try {
-      g = await api(`/api/games/${gameId}`);
-    } catch (e) {
-      // Never fail silently (v124): a tap that does nothing is the
-      // bug Jeff reported — say so in the list instead of staying quiet.
-      const list = $('pastGamesList');
-      if (list && !openFailNoteShown) {
-        const note = document.createElement('div');
-        note.classList.add('past-games-note', 'open-fail');
-        note.textContent = 'Could not open that game.';
-        list.prepend(note);
-        openFailNoteShown = true;
-      }
-      return;
+  // v299: same shared entry as the stat words — the review screen
+  // appears in the same tick as the tap, warm or cold. A failed
+  // load keeps the old behaviour (v124): never fail silently — say
+  // so in the list instead of staying quiet.
+  openReviewForGame(gameId, null, 'gamelog', null, () => {
+    restoreScrollOnShow = true; showPastGamesCached();
+    const list = $('pastGamesList');
+    if (list && !openFailNoteShown) {
+      const note = document.createElement('div');
+      note.classList.add('past-games-note', 'open-fail');
+      note.textContent = 'Could not open that game.';
+      list.prepend(note);
+      openFailNoteShown = true;
     }
-  }
-  if (!g) return;
-  // Review mode: the finished game, its final board, and the
-  // replay arrows. The auto stat window is suppressed (the user
-  // opens it from the review row's Stats button instead).
-  game = g; gameFetchAt = Date.now(); pending = []; selectedRack = null;
-  reviewMode = true;
-  // Start at the final board (v124): the arrows, the point bubble
-  // and the status are set up at once instead of waiting for a
-  // tap. A game with no moveLog has no replay — leave the index
-  // null so the board shows the final state as-is.
-  replayIndex = (g.moveLog && g.moveLog.length) ? g.moveLog.length : null;
-  statShownGameId = g.id;
-  reviewOrigin = 'gamelog'; // v182: entered from the Game History list — Exit goes back there.
-  enterReviewScreen();
+  });
 }
 // Review entry (v123, item 6): a finished game from Game History.
 // Unlike enterGameScreen (a new game), there is no countdown, no

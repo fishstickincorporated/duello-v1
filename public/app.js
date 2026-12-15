@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 305;
+const APP_VERSION = 306;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -3097,9 +3097,11 @@ async function openPersonModal(person) {
   $('personAddBtn').style.display = person.isYou ? 'none' : '';
   renderPersonAddBtn();
   $('personModal').classList.remove('hidden');
+  lockBodyScroll('personModal'); // v306: freeze the page behind the card
 }
 function closePersonModal() {
   $('personModal').classList.add('hidden');
+  unlockBodyScroll('personModal'); // v306
   modalPerson = null;
   renderFriendsUI();
   if ($('friendSearch').value.trim()) runFriendSearch();
@@ -3430,10 +3432,12 @@ function showChallengeModal(c) {
   $('challengeName').textContent = name + ' challenged you';
   $('challengeUser').textContent = '@' + u.username;
   $('challengeModal').classList.remove('hidden');
+  lockBodyScroll('challengeModal'); // v306: freeze the page behind the window
 }
 function hideChallengeModal() {
   challengeModalChallenge = null;
   $('challengeModal').classList.add('hidden');
+  unlockBodyScroll('challengeModal'); // v306
 }
 $('challengeAcceptBtn').onclick = async () => {
   const c = challengeModalChallenge; if (!c) return;
@@ -7556,7 +7560,7 @@ function localScopeStats(records) {
           // fewer (reuse); an ordinary bingo counts 1. mainWord is
           // the detector — the engine only awards the duello bonus
           // when the MAIN word is DUELLO.
-          // v298 (Jeff, Dec 14, 2026): the Lifetime Bingos LIST,
+          // v298 (Jeff, Dec 14, 2026): the Bingos LIST,
           // local side — one entry per bingo earned, same
           // population as the count (non-Fishstick only). A
           // locally-finished game is not loadable, so gameId /
@@ -11313,9 +11317,13 @@ function renderStatsList() {
     ['Average word score', fmt1(st.avgWordScore)], ['Highest word score', st.highestWord ? `${st.highestWord} (${st.highestWordScore})` : '—'],
     longestLine,
     ['50+ point words', st.wordsOver50], ['100+ point words', st.wordsOver100],
-    ['Lifetime bingos', st.bingos],
+    // v306 (Jeff, Dec 15, 2026): "Lifetime bingos" is just "Bingos"
+    // now, and "Lifetime record" is just "Record" — the label and
+    // the key comparison below both change, or the bingos tap
+    // (data-bingos) silently breaks.
+    ['Bingos', st.bingos],
     ['Optimal word %', fmt1(st.optimalPct) + '%'],
-    ['Games played', st.gamesPlayed], ['Lifetime record', st.record || '0W-0L'],
+    ['Games played', st.gamesPlayed], ['Record', st.record || '0W-0L'],
     ['Unique words', st.uniqueWords],
     // v293 (Jeff, Dec 14, 2026): "## of 109 (##%)" / "## of 1095
     // (##%)", percentage rounded with no decimal places. The list
@@ -11331,7 +11339,7 @@ function renderStatsList() {
   // the background when they don't; the stats above already count
   // unsynced games through the local merge, so the user sees no
   // difference either way.
-  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10-letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === '50+ point words' ? ' data-fifty-plus="1"' : ''}${k === '100+ point words' ? ' data-hundred-plus="1"' : ''}${k === 'Lifetime bingos' ? ' data-bingos="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average puzzle score' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
+  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10-letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === '50+ point words' ? ' data-fifty-plus="1"' : ''}${k === '100+ point words' ? ' data-hundred-plus="1"' : ''}${k === 'Bingos' ? ' data-bingos="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average puzzle score' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
   const tenRow = $('statsList').querySelector('[data-ten-letter]');
   if (tenRow) tenRow.onclick = () => openTenLetterModal(st.tenLetterWords || []);
   // v295 (Jeff, Dec 14, 2026): the 50+ and 100+ rows open their
@@ -11342,12 +11350,12 @@ function renderStatsList() {
   if (fiftyRow) fiftyRow.onclick = () => openWordListModal('50+ point words', st.wordsOver50List || [], { showScores: true, emptyText: 'No 50+ point words yet.' });
   const hundredRow = $('statsList').querySelector('[data-hundred-plus]');
   if (hundredRow) hundredRow.onclick = () => openWordListModal('100+ point words', st.wordsOver100List || [], { showScores: true, emptyText: 'No 100+ point words yet.' });
-  // v298 (Jeff, Dec 14, 2026): the Lifetime bingos row opens its
+  // v298 (Jeff, Dec 14, 2026): the Bingos row opens its
   // list in the same modal as the 50+/100+ rows — same shape, same
   // row style, same tap-to-review, blue "+##" scores, and the
   // count as a subheading under the title.
   const bingoRow = $('statsList').querySelector('[data-bingos]');
-  if (bingoRow) bingoRow.onclick = () => openWordListModal('Lifetime Bingos', st.bingosList || [], { showScores: true, subheading: (st.bingosList || []).length + ' bingos', emptyText: 'No bingos yet.' });
+  if (bingoRow) bingoRow.onclick = () => openWordListModal('Bingos', st.bingosList || [], { showScores: true, subheading: (st.bingosList || []).length + ' bingos', emptyText: 'No bingos yet.' });
   // v291: the 2/3-letter rows open the played-words list for that
   // length, in the current scope. They look like every other stat
   // line, not links — same as the 10-letter row.
@@ -11407,6 +11415,45 @@ function renderStatsList() {
 // now (its entries carry the play total, like the 50+/100+/bingo
 // lists), so it passes showScores.
 function openTenLetterModal(words) { openWordListModal('10-letter words', words, { showScores: true }); }
+// v306 (Jeff, Dec 15, 2026): the background page must not scroll
+// while a modal window is open — only the modal's own list
+// scrolls. overflow:hidden on the body does NOT hold in the iOS
+// Capacitor WebView (a drag on the backdrop still moves the page
+// behind the modal), so the lock freezes the body in place:
+// position:fixed + top set to the current scroll offset keeps the
+// page visually exactly where it was, and the offset is restored
+// on release. Holders are a SET, not a boolean: a second modal
+// opening over the first (a challenge arriving while a word list
+// is open) must not release the lock early, and the word-list
+// modal keeps its holder through a game review (the tap hides the
+// modal but the modal is still open behind the review, v299), so
+// reopening it on exit is a no-op instead of a double lock. The
+// first holder freezes the page; the last one out restores it.
+const bodyScrollLockHolders = new Set();
+let bodyScrollLockY = 0;
+function lockBodyScroll(holder) {
+  if (bodyScrollLockHolders.size === 0) {
+    bodyScrollLockY = window.scrollY || document.documentElement.scrollTop || 0;
+    const b = document.body;
+    b.style.position = 'fixed';
+    b.style.top = (-bodyScrollLockY) + 'px';
+    b.style.left = '0';
+    b.style.right = '0';
+  }
+  bodyScrollLockHolders.add(holder);
+}
+function unlockBodyScroll(holder) {
+  // Releasing a holder that isn't held is a no-op — otherwise a
+  // stray unlock (hideChallengeModal from wipeAccountScreens on
+  // sign-out, when no challenge was ever shown) would scrollTo
+  // the last lock position out of nowhere.
+  if (!bodyScrollLockHolders.has(holder)) return;
+  bodyScrollLockHolders.delete(holder);
+  if (bodyScrollLockHolders.size !== 0) return;
+  const b = document.body;
+  b.style.position = ''; b.style.top = ''; b.style.left = ''; b.style.right = '';
+  window.scrollTo(0, bodyScrollLockY);
+}
 // v295 (Jeff, Dec 14, 2026): the same modal now serves the 50+ and
 // 100+ point-word lists too — same shell, same row style, same tap
 // to open the move in review. The title is set per list; everything
@@ -11417,7 +11464,7 @@ function openWordListModal(title, words, opts) {
   opts = opts || {};
   $('tenLetterTitle').textContent = title;
   // v298 (Jeff, Dec 14, 2026): an optional subheading under the
-  // title (the Lifetime Bingos list shows its count here); hidden
+  // title (the Bingos list shows its count here); hidden
   // when no subheading is passed.
   const sub = $('tenLetterSub'); if (sub) sub.textContent = opts.subheading || '';
   // Each word is clickable when it carries its game/move (v128,
@@ -11453,7 +11500,11 @@ function openWordListModal(title, words, opts) {
       // fixed modal, so its scrollTop is the position to restore.
       const listEl = $('tenLetterList');
       const returnModal = { title, words, opts, scrollTop: listEl ? listEl.scrollTop : 0 };
-      closeTenLetterModal();
+      // v306: the modal stays open behind the review — hide it but
+      // keep its scroll-lock holder, so the background stays frozen
+      // while the review is up and the modal re-locks (a no-op) on
+      // exit instead of double-locking.
+      closeTenLetterModal(true);
       openStatWordBoard(Number(el.dataset.game), el.dataset.move ? Number(el.dataset.move) : null, el.dataset.word || el.textContent, returnModal);
     };
   });
@@ -11466,6 +11517,7 @@ function openWordListModal(title, words, opts) {
   // enter the review in the same tick.
   words.forEach((w) => { if (w && w.gameId) prefetchStatWordGame(w.gameId); });
   $('tenLetterModal').classList.remove('hidden');
+  lockBodyScroll('tenLetterModal'); // v306: freeze the page behind the modal
 }
 // Open the board for a record word (v128, item 6): fetch the game
 // the word came from and drop into the same review window Game
@@ -11558,7 +11610,10 @@ function applyReviewGame(g, moveIndex) {
 // for a history tap). A failure unwinds the review state first —
 // the review screen is already showing by then.
 function openReviewForGame(gameId, moveIndex, origin, returnModal, onFail) {
-  if (!gameId) return;
+  // v306: a modal tap hides its modal but keeps the scroll lock;
+  // every path that abandons the review without showing it must
+  // release that holder, or the page stays frozen with no modal.
+  if (!gameId) { unlockBodyScroll('tenLetterModal'); return; }
   reviewReturnModal = returnModal || null;
   // Every entry bumps the sequence — including a warm one — so a
   // cold load still in flight from a review the user already left
@@ -11567,7 +11622,7 @@ function openReviewForGame(gameId, moveIndex, origin, returnModal, onFail) {
   const warm = statWordGameResolved[gameId];
   if (warm) { enterReviewForGame(warm, moveIndex, origin); return; }
   const fill = (g) => { if (!g || seq !== reviewEntrySeq || !reviewMode) return; applyReviewGame(g, moveIndex); };
-  const fail = () => { if (seq !== reviewEntrySeq || !reviewMode) return; reviewMode = false; reviewReturnModal = null; clearReplay(); if (onFail) onFail(); else openPastGames(); };
+  const fail = () => { if (seq !== reviewEntrySeq || !reviewMode) return; reviewMode = false; reviewReturnModal = null; clearReplay(); unlockBodyScroll('tenLetterModal'); if (onFail) onFail(); else openPastGames(); };
   const loadBehind = () => { api(`/api/games/${gameId}`).then((g) => { if (g) { statWordGameResolved[gameId] = g; statWordGameCache[gameId] = Promise.resolve(g); } fill(g); }).catch(fail); };
   const prefetched = statWordGameCache[gameId];
   if (prefetched) {
@@ -11578,7 +11633,7 @@ function openReviewForGame(gameId, moveIndex, origin, returnModal, onFail) {
     prefetched.catch(() => null).then((g) => { if (g) fill(g); else loadBehind(); });
     return;
   }
-  if (isOffline()) { $('status').textContent = 'Game History needs a connection.'; reviewReturnModal = null; return; }
+  if (isOffline()) { $('status').textContent = 'Game History needs a connection.'; reviewReturnModal = null; unlockBodyScroll('tenLetterModal'); return; }
   enterReviewForGame(null, moveIndex, origin);
   loadBehind();
 }
@@ -11599,7 +11654,9 @@ function openStatWordBoard(gameId, moveIndex, word, returnModal) {
 function openStatGameBoard(gameId) {
   openReviewForGame(gameId, null, 'profile', null);
 }
-function closeTenLetterModal() { $('tenLetterModal').classList.add('hidden'); }
+// v306: keepLock (word tap → review) hides the modal but keeps its
+// scroll-lock holder — the modal is still open behind the review.
+function closeTenLetterModal(keepLock) { $('tenLetterModal').classList.add('hidden'); if (!keepLock) unlockBodyScroll('tenLetterModal'); }
 $('tenLetterCloseBtn').onclick = closeTenLetterModal;
 $('tenLetterModal').addEventListener('click', e => { if (e.target === $('tenLetterModal')) closeTenLetterModal(); });
 // v195: the last visible CSS size of the chart canvas — the
@@ -11838,9 +11895,10 @@ function openPerfChartModal(chartId) {
   const avgEl = $(def.avgEl); if (avgEl) avgEl.textContent = def.avgFmt((st && st[def.avgKey]) || 0);
   document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((b) => b.classList.toggle('active', b.dataset.perfRange === '1m'));
   $('perfChartModal').classList.remove('hidden');
+  lockBodyScroll('perfChartModal'); // v306: freeze the page behind the chart
   drawPerfChart(def);
 }
-function closePerfChartModal() { $('perfChartModal').classList.add('hidden'); perfChartModalDef = null; }
+function closePerfChartModal() { $('perfChartModal').classList.add('hidden'); perfChartModalDef = null; unlockBodyScroll('perfChartModal'); }
 $('perfChartCloseBtn').onclick = closePerfChartModal;
 $('perfChartModal').addEventListener('click', e => { if (e.target === $('perfChartModal')) closePerfChartModal(); });
 document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((b) => { b.onclick = () => {
@@ -13874,9 +13932,11 @@ function openCrop(img) {
   $('cropZoom').value = '1';
   cropPaint();
   $('cropModal').classList.remove('hidden');
+  lockBodyScroll('cropModal'); // v306: freeze the page behind the cropper
 }
 function closeCrop() {
   $('cropModal').classList.add('hidden');
+  unlockBodyScroll('cropModal'); // v306
   cropState = null;
   $('editPhotoInput').value = ''; // same file picked again still fires
 }
@@ -14041,13 +14101,14 @@ function wipeAccountScreens() {
   $('friendSearch').value = '';
   $('noFriendsCard').classList.add('hidden');
 }
-$('profileSignOutBtn').onclick = () => { $('signOutModal').classList.remove('hidden'); };
-$('signOutCancelBtn').onclick = () => { $('signOutModal').classList.add('hidden'); };
-$('signOutModal').addEventListener('click', e => { if (e.target === $('signOutModal')) $('signOutModal').classList.add('hidden'); });
+$('profileSignOutBtn').onclick = () => { $('signOutModal').classList.remove('hidden'); lockBodyScroll('signOutModal'); }; // v306
+$('signOutCancelBtn').onclick = () => { $('signOutModal').classList.add('hidden'); unlockBodyScroll('signOutModal'); }; // v306
+$('signOutModal').addEventListener('click', e => { if (e.target === $('signOutModal')) { $('signOutModal').classList.add('hidden'); unlockBodyScroll('signOutModal'); } }); // v306
 // v151: sign out asks first. The confirm runs the old immediate
 // sign-out body unchanged.
 $('signOutConfirmBtn').onclick = async () => {
   $('signOutModal').classList.add('hidden');
+  unlockBodyScroll('signOutModal'); // v306
   try { await api('/api/signout', { method: 'POST' }); } catch {}
   token = ''; storeDel('duello_token'); me = null; profileData = null;
   // v257: the next sign-in must re-run the once-per-session puzzle
@@ -14063,9 +14124,10 @@ $('signOutConfirmBtn').onclick = async () => {
 $('editDeleteBtn').onclick = () => {
   showDeleteConfirmStep();
   $('deleteModal').classList.remove('hidden');
+  lockBodyScroll('deleteModal'); // v306: freeze the page behind the window
 };
-$('editDeleteCancelBtn').onclick = () => $('deleteModal').classList.add('hidden');
-$('deleteModal').addEventListener('click', e => { if (e.target === $('deleteModal')) $('deleteModal').classList.add('hidden'); });
+$('editDeleteCancelBtn').onclick = () => { $('deleteModal').classList.add('hidden'); unlockBodyScroll('deleteModal'); }; // v306
+$('deleteModal').addEventListener('click', e => { if (e.target === $('deleteModal')) { $('deleteModal').classList.add('hidden'); unlockBodyScroll('deleteModal'); } }); // v306
 // Account deletion is code-gated (v141): "Yes, delete my account"
 // emails a 6-digit code to the account's own address, and only the
 // code (via a verified token) authorizes the delete.
@@ -14111,6 +14173,7 @@ $('editDeleteCodeVerifyBtn').onclick = async () => {
   token = ''; storeDel('duello_token'); me = null; profileData = null; game = null;
   wipeAccountScreens();
   $('deleteModal').classList.add('hidden');
+  unlockBodyScroll('deleteModal'); // v306
   // v199 (ADD-ON 4): the account is gone, so there is nothing to
   // sign back into — the auth screen defaults to sign-up.
   setAuthMode('signup'); show('authScreen');

@@ -774,7 +774,15 @@ same 52px column, right-aligned, on every row including your own
 #pastGamesScreen .past-games-list{margin-top:0}
 #pastGamesScreen .menu-btn{margin-top:0}
 .menu-btn{display:block;width:100%;padding:9px;border:0;border-radius:10px;background:#03eaff;color:#1a1d24;cursor:pointer;font-weight:800;font-size:13px}
-.ten-letter-list{text-align:left;font-size:16px;line-height:2;max-height:50vh;overflow-y:auto;margin-top:8px}
+/* v301 (Jeff, Dec 14, 2026): the iOS overlay scrollbar (~7px wide,
+   paints at the container's right edge while scrolling) sat on top
+   of the right-justified +## scores and covered the last digit.
+   12px right padding moves the content box — and with it the flex
+   space-between rows — left of the scrollbar zone, leaving ~5px
+   clear between the last digit and the bar. box-sizing is
+   border-box globally, so the container's outer size is unchanged;
+   the scores stay right-justified, flush to the content edge. */
+.ten-letter-list{text-align:left;font-size:16px;line-height:2;max-height:50vh;overflow-y:auto;margin-top:8px;padding-right:12px}
 .ten-letter-word{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #333}
 .ten-letter-word:last-child{border-bottom:0}
 /* v298: the blue "+##" play score on the 50+ / 100+ / bingo

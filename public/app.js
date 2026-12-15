@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 304;
+const APP_VERSION = 305;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -11299,9 +11299,11 @@ function renderStatsList() {
   // be on a 10-wide board), the longest-word stat becomes a count
   // of your 10-letter words. Tapping the row lists them; it looks
   // like every other stat line, not a link.
+  // v305 (Jeff, Dec 15, 2026): the label is "10-letter words"
+  // (hyphenated), on the profile row and in the modal title.
   const tenCount = st.tenLetterWordCount || 0;
   const longestLine = tenCount > 0
-    ? ['10 letter words', tenCount]
+    ? ['10-letter words', tenCount]
     : ['Longest word', st.longestWord ? `${st.longestWord} (${st.longestWordLen})` : '—'];
   // v242 (Jeff, Dec 4, 2026): profile-stats order — puzzle score last,
   // Optimal renamed to 'Optimal word %'; every other label/value
@@ -11329,7 +11331,7 @@ function renderStatsList() {
   // the background when they don't; the stats above already count
   // unsynced games through the local merge, so the user sees no
   // difference either way.
-  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10 letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === '50+ point words' ? ' data-fifty-plus="1"' : ''}${k === '100+ point words' ? ' data-hundred-plus="1"' : ''}${k === 'Lifetime bingos' ? ' data-bingos="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average puzzle score' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
+  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10-letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === '50+ point words' ? ' data-fifty-plus="1"' : ''}${k === '100+ point words' ? ' data-hundred-plus="1"' : ''}${k === 'Lifetime bingos' ? ' data-bingos="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average puzzle score' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
   const tenRow = $('statsList').querySelector('[data-ten-letter]');
   if (tenRow) tenRow.onclick = () => openTenLetterModal(st.tenLetterWords || []);
   // v295 (Jeff, Dec 14, 2026): the 50+ and 100+ rows open their
@@ -11404,7 +11406,7 @@ function renderStatsList() {
 // v303 (Jeff, Dec 15, 2026): the 10-letter list shows scores too
 // now (its entries carry the play total, like the 50+/100+/bingo
 // lists), so it passes showScores.
-function openTenLetterModal(words) { openWordListModal('10 letter words', words, { showScores: true }); }
+function openTenLetterModal(words) { openWordListModal('10-letter words', words, { showScores: true }); }
 // v295 (Jeff, Dec 14, 2026): the same modal now serves the 50+ and
 // 100+ point-word lists too — same shell, same row style, same tap
 // to open the move in review. The title is set per list; everything

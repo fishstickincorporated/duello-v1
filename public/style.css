@@ -781,8 +781,14 @@ same 52px column, right-aligned, on every row including your own
    space-between rows — left of the scrollbar zone, leaving ~5px
    clear between the last digit and the bar. box-sizing is
    border-box globally, so the container's outer size is unchanged;
-   the scores stay right-justified, flush to the content edge. */
-.ten-letter-list{text-align:left;font-size:16px;line-height:2;max-height:50vh;overflow-y:auto;margin-top:8px;padding-right:12px}
+   the scores stay right-justified, flush to the content edge.
+   v305 (Jeff, Dec 15, 2026): the same 12px on the LEFT, so the
+   content is symmetric in the white-bordered card — the words sit
+   20px (card padding) + 12px = 32px from the left white border,
+   exactly the scores' 20px + 12px = 32px from the right one. The
+   scrollbar is untouched: it still paints at the container's right
+   edge, right of the numbers, with the same ~5px clear. */
+.ten-letter-list{text-align:left;font-size:16px;line-height:2;max-height:50vh;overflow-y:auto;margin-top:8px;padding-right:12px;padding-left:12px}
 .ten-letter-word{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #333}
 .ten-letter-word:last-child{border-bottom:0}
 /* v298: the blue "+##" play score on the 50+ / 100+ / bingo

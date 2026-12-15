@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 297;
+const APP_VERSION = 298;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2190,7 +2190,16 @@ async function drawShareCardCanvas() {
       // canvas scale). No PRO text. The card re-renders on every
       // share tap, so a Pro change flows into the next shared card.
       const nameW = ctx.measureText(name).width;
-      const cs = 46, cx0 = 600 + nameW / 2 + 5, cy0 = 330 - cs / 2;
+      // v298 (Jeff, Dec 14, 2026): the tile rests on the same text
+      // line as the name — gold height = the 58px cap height
+      // (0.781*58 = 45.3) and centered on the cap band, like the
+      // DOM badges. Canvas textBaseline 'middle' at y=330 puts the
+      // baseline 0.3235em below 330 (Comfortaa ascent 881, descent
+      // -234: the ascent/descent midpoint sits 0.3235em above the
+      // baseline), so the cap band's center is 3.9px above 330 —
+      // the old 46px tile centered on 330 sat ~4px low (verified
+      // against the Dec 14 share-card screenshot).
+      const cs = 45.3, cx0 = 600 + nameW / 2 + 5, cy0 = 330 - cs / 2 - 3.9;
       ctx.save();
       ctx.beginPath();
       const cr = cs * 12 / 64;
@@ -7477,12 +7486,12 @@ let localProfileStats = null; // {aggregate, vsBots, vsHumans} | null
 
 function localScopeStats(records) {
   function empty() {
-    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
+    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, bingosList: [], tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
   }
   function scope(mode) {
     const st = empty();
     const tenLetter = new Map();
-    const over50 = [], over100 = [];
+    const over50 = [], over100 = [], bingoList = [];
     const uniq = new Set();
     // v292: per-game series for the Performance Charts page (see
     // the per-record loop below) — oldest first at the end.
@@ -7547,8 +7556,18 @@ function localScopeStats(records) {
           // fewer (reuse); an ordinary bingo counts 1. mainWord is
           // the detector — the engine only awards the duello bonus
           // when the MAIN word is DUELLO.
-          if (m.mainWord === 'DUELLO') st.bingos += m.bingo ? 2 : 1;
-          else if (m.bingo) st.bingos++;
+          // v298 (Jeff, Dec 14, 2026): the Lifetime Bingos LIST,
+          // local side — one entry per bingo earned, same
+          // population as the count (non-Fishstick only). A
+          // locally-finished game is not loadable, so gameId /
+          // moveIndex stay null and its rows render as plain text
+          // until the game syncs (ten-letter precedent). `n`
+          // distinguishes a DUELLO double-bingo pair for the merge.
+          const bingoN = m.mainWord === 'DUELLO' ? (m.bingo ? 2 : 1) : (m.bingo ? 1 : 0);
+          if (bingoN > 0) {
+            st.bingos += bingoN;
+            if (m.mainWord) for (let b = 0; b < bingoN; b++) bingoList.push({ word: m.mainWord, score: ms, gameId: null, moveIndex: null, n: b });
+          }
           // v295: the 50+/100+ word lists, local side — one entry
           // per qualifying play, same population as the counts
           // (non-Fishstick only). A locally-finished game is not
@@ -7628,6 +7647,9 @@ function localScopeStats(records) {
     const byWordScore = (a, b) => a.word.localeCompare(b.word) || (b.score || 0) - (a.score || 0);
     st.wordsOver50List = over50.sort(byWordScore);
     st.wordsOver100List = over100.sort(byWordScore);
+    // v298: the bingo list, same sort — one entry per bingo
+    // earned, DUELLO 6-tile plays twice.
+    st.bingosList = bingoList.sort(byWordScore);
     st.tenLetterWordCount = tenLetter.size;
     st.record = `${st.wins}W-${st.losses}L` + (st.draws ? `-${st.draws}D` : '');
     // v292: chart series, oldest first. gameScore is always empty
@@ -7739,17 +7761,27 @@ function mergeProfileStats(server, local) {
   // one entry per qualifying play (the counts count plays). Union
   // by (word, gameId, moveIndex) so the same word in two games
   // keeps both entries, while an exact duplicate collapses.
+  // v298: the key also carries `n` — a DUELLO 6-tile play earns
+  // 2 bingos, so its two bingo entries share word/gameId/
+  // moveIndex and differ only by n; without it the merge would
+  // collapse the pair and the list would run one short of the
+  // count. 50/100/ten-letter entries carry no `n`, so their keys
+  // are unchanged (n defaults to 0).
   const mergeWordEntries = (a, b) => {
     const seen = new Set(); const out = [];
     for (const w of [...(a || []), ...(b || [])]) {
       if (!w || typeof w.word !== 'string') continue;
-      const k = w.word + '|' + (w.gameId || '') + '|' + (w.moveIndex || '');
+      const k = w.word + '|' + (w.gameId || '') + '|' + (w.moveIndex || '') + '|' + (w.n || 0);
       if (seen.has(k)) continue; seen.add(k); out.push(w);
     }
     return out.sort((x, y) => x.word.localeCompare(y.word) || (y.score || 0) - (x.score || 0));
   };
   st.wordsOver50List = mergeWordEntries(server.wordsOver50List, local.wordsOver50List);
   st.wordsOver100List = mergeWordEntries(server.wordsOver100List, local.wordsOver100List);
+  // v298: the bingo list merges the same way — one entry per
+  // bingo earned, so the merged list length still equals the
+  // merged bingo count.
+  st.bingosList = mergeWordEntries(server.bingosList, local.bingosList);
   // v292: chart series merge — server + local-unsynced points,
   // oldest first. gameScore is server-only (local carries none —
   // its average keeps the server value); wordScore/optimalPct
@@ -11211,16 +11243,23 @@ function letterRowText(n, total) { const c = n || 0; return c + ' of ' + total +
 // profile scope — the one renderStatsList displays and the played
 // 2/3-letter lists open from, so the row count and the list
 // subheading always come from the same object.
-function mergedStatsForScope() {
+// v298 (Jeff, Dec 14, 2026): an explicit scope overrides the
+// profile tab's filter — the Performance Charts page passes
+// 'aggregate' so it always shows Aggregate data no matter which
+// scope was active when the stat was tapped. Callers that pass
+// nothing keep the current scope (profile rows, 2/3-letter and
+// Unique Words lists, Elo chart).
+function mergedStatsForScope(scope) {
   if (!profileData || !profileData.profileStats) return null;
-  const server = profileData.profileStats[statsScope] || profileData.profileStats.aggregate;
+  const s = scope || statsScope;
+  const server = profileData.profileStats[s] || profileData.profileStats.aggregate;
   // v210: layer the local outbox stats (finished games only —
   // rejected games are terminal and never merge) over the server
   // stats at display time only. The merge is never cached or written
   // back, so a server refresh after sync replaces it — never adds to
   // it, never double-counts. Offline it works from local data alone
   // (no fetch here at all).
-  return mergeProfileStats(server, localProfileStats ? localProfileStats[statsScope] : null);
+  return mergeProfileStats(server, localProfileStats ? localProfileStats[s] : null);
 }
 function renderStatsList() {
   if (!profileData || !profileData.profileStats) return;
@@ -11260,7 +11299,7 @@ function renderStatsList() {
   // the background when they don't; the stats above already count
   // unsynced games through the local merge, so the user sees no
   // difference either way.
-  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10 letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === '50+ point words' ? ' data-fifty-plus="1"' : ''}${k === '100+ point words' ? ' data-hundred-plus="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average puzzle score' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
+  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10 letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === '50+ point words' ? ' data-fifty-plus="1"' : ''}${k === '100+ point words' ? ' data-hundred-plus="1"' : ''}${k === 'Lifetime bingos' ? ' data-bingos="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average puzzle score' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
   const tenRow = $('statsList').querySelector('[data-ten-letter]');
   if (tenRow) tenRow.onclick = () => openTenLetterModal(st.tenLetterWords || []);
   // v295 (Jeff, Dec 14, 2026): the 50+ and 100+ rows open their
@@ -11268,9 +11307,15 @@ function renderStatsList() {
   // same row style, same tap-to-review. They look like every other
   // stat line, not links.
   const fiftyRow = $('statsList').querySelector('[data-fifty-plus]');
-  if (fiftyRow) fiftyRow.onclick = () => openWordListModal('50+ point words', st.wordsOver50List || []);
+  if (fiftyRow) fiftyRow.onclick = () => openWordListModal('50+ point words', st.wordsOver50List || [], { showScores: true, emptyText: 'No 50+ point words yet.' });
   const hundredRow = $('statsList').querySelector('[data-hundred-plus]');
-  if (hundredRow) hundredRow.onclick = () => openWordListModal('100+ point words', st.wordsOver100List || []);
+  if (hundredRow) hundredRow.onclick = () => openWordListModal('100+ point words', st.wordsOver100List || [], { showScores: true, emptyText: 'No 100+ point words yet.' });
+  // v298 (Jeff, Dec 14, 2026): the Lifetime bingos row opens its
+  // list in the same modal as the 50+/100+ rows — same shape, same
+  // row style, same tap-to-review, blue "+##" scores, and the
+  // count as a subheading under the title.
+  const bingoRow = $('statsList').querySelector('[data-bingos]');
+  if (bingoRow) bingoRow.onclick = () => openWordListModal('Lifetime Bingos', st.bingosList || [], { showScores: true, subheading: (st.bingosList || []).length + ' bingos', emptyText: 'No bingos yet.' });
   // v291: the 2/3-letter rows open the played-words list for that
   // length, in the current scope. They look like every other stat
   // line, not links — same as the 10-letter row.
@@ -11331,23 +11376,34 @@ function openTenLetterModal(words) { openWordListModal('10 letter words', words)
 // else (clickable rows with data-game/data-move, prefetch of the
 // first 10, plain text for entries with no stored game/move) is
 // exactly the 10-letter behaviour.
-function openWordListModal(title, words) {
+function openWordListModal(title, words, opts) {
+  opts = opts || {};
   $('tenLetterTitle').textContent = title;
+  // v298 (Jeff, Dec 14, 2026): an optional subheading under the
+  // title (the Lifetime Bingos list shows its count here); hidden
+  // when no subheading is passed.
+  const sub = $('tenLetterSub'); if (sub) sub.textContent = opts.subheading || '';
   // Each word is clickable when it carries its game/move (v128,
   // item 6): tapping it opens that game's board at that move, the
   // same as the Highest/Longest rows. Entries may be plain strings
   // (old shape) or {word, gameId, moveIndex} objects; a word with
   // no stored game/move stays plain text, never a dead tap.
+  // v298 (Jeff, Dec 14, 2026): opts.showScores adds a blue "+##"
+  // after the word (the play's score) on the 50+/100+/bingo
+  // lists only — never the 10-letter list. The word rides in
+  // data-word so the tap handler still gets the bare word (the
+  // row's textContent now includes the score span).
   $('tenLetterList').innerHTML = words.length
     ? words.map((w) => {
       const word = typeof w === 'string' ? w : (w && w.word) || '';
       const gid = w && w.gameId; const midx = w && w.moveIndex;
-      if (gid && midx) return `<div class="ten-letter-word ten-letter-word-clickable" data-game="${gid}" data-move="${midx}">${word}</div>`;
-      return `<div class="ten-letter-word">${word}</div>`;
+      const scoreHtml = (opts.showScores && w && typeof w.score === 'number') ? `<span class="word-score">+${w.score}</span>` : '';
+      if (gid && midx) return `<div class="ten-letter-word ten-letter-word-clickable" data-game="${gid}" data-move="${midx}" data-word="${word}">${word}${scoreHtml}</div>`;
+      return `<div class="ten-letter-word">${word}${scoreHtml}</div>`;
     }).join('')
-    : '<div class="ten-letter-word">No 10-letter words yet.</div>';
+    : '<div class="ten-letter-word">' + (opts.emptyText || 'No 10-letter words yet.') + '</div>';
   $('tenLetterList').querySelectorAll('.ten-letter-word-clickable').forEach((el) => {
-    el.onclick = () => { closeTenLetterModal(); openStatWordBoard(Number(el.dataset.game), Number(el.dataset.move), el.textContent); };
+    el.onclick = () => { closeTenLetterModal(); openStatWordBoard(Number(el.dataset.game), Number(el.dataset.move), el.dataset.word || el.textContent); };
   });
   // v175: warm the cache for these games too (first 10), same as the
   // record rows — a tap on a word opens its review with no wait.
@@ -11600,7 +11656,7 @@ function drawPerfChart(def) {
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const st = mergedStatsForScope();
+  const st = mergedStatsForScope('aggregate');
   // v293: plot the ROLLING 30-game daily average, not per-game
   // values — per-game points are jumpy; one point per day, the
   // mean of the last 30 games as of that day (puzzle chart: last
@@ -11640,8 +11696,15 @@ function drawPerfChart(def) {
 function openPerfCharts() {
   // v293 (Jeff, Dec 14, 2026): every visit starts all four charts on
   // 1 month — ranges do not carry over from the last visit.
+  // v298 (Jeff, Dec 14, 2026): the charts page ALWAYS shows
+  // Aggregate data, no matter which scope filter was active when
+  // the stat was tapped. The profile tab's own filter is untouched
+  // — statsScope is never written here, so going back shows the
+  // scope the user left it on. The Elo chart is not part of this
+  // (it stays scope-following); the puzzle chart was already
+  // scope-independent.
   perfChartRanges = { game: '1m', word: '1m', opt: '1m', puzzle: '1m' };
-  const st = mergedStatsForScope();
+  const st = mergedStatsForScope('aggregate');
   for (const def of PERF_CHARTS) {
     const avg = st ? st[def.avgKey] : 0;
     const el = $(def.avgEl); if (el) el.textContent = def.avgFmt(avg || 0);
@@ -12887,10 +12950,11 @@ function dictMeasureRowHeight() {
 // v293 (Jeff, Dec 14, 2026): A–Z jump rail for the word lists —
 // Apple's Contacts pattern: a vertical A–Z strip down the
 // right edge; tapping a letter jumps to the first word starting
-// with it. v294: the '#' entry is gone, and every letter is the
-// rail blue (#03eaff) whether or not words start with it —
-// tapping a letter with no words jumps to the NEXT letter that
-// has words (a dead tap would read as broken). The rail never
+// with it. v294: the '#' entry is gone. v298 (Jeff, Dec 14,
+// 2026): a letter with no words starting with it in the current
+// list/filter renders GREY again (changed back from v294's
+// all-blue) — tapping one still jumps to the NEXT letter that has
+// words, and A always goes to the top of the page. The rail never
 // covers row content: the three rows containers carry right
 // padding (see .az-rail in style.css).
 const AZ_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
@@ -12907,11 +12971,13 @@ function azNextLetter(letter, present) {
   return null;
 }
 function renderAzRail(railEl, present) {
-  // v294: every letter renders in the rail blue — no dimmed state
-  // (Jeff, Dec 14, 2026). `present` is still passed (the jump
-  // target resolves through it) but no longer affects the color.
+  // v298 (Jeff, Dec 14, 2026): a letter with no words starting
+  // with it in the current list/filter renders GREY (.az-empty) —
+  // changed back from v294's all-blue. `present` is the set of
+  // letters that have words; tapping a grey letter still jumps to
+  // the NEXT letter that has words (azNextLetter), never a dead tap.
   if (!railEl) return;
-  railEl.innerHTML = AZ_LETTERS.map((L) => `<span class="az-letter" data-az="${L}">${L}</span>`).join('');
+  railEl.innerHTML = AZ_LETTERS.map((L) => `<span class="az-letter${present && present.has(L) ? '' : ' az-empty'}" data-az="${L}">${L}</span>`).join('');
 }
 function azJumpToRow(rowsEl, wordOfRow, letter) {
   // Rows are in list order in the DOM: scroll the first row whose
@@ -12961,6 +13027,12 @@ function bindAzRail(railEl, getContext) {
   }
   function azJumpTo(letter) {
     if (!letter) return false;
+    // v298 (Jeff, Dec 14, 2026): A always goes to the TOP of the
+    // page (title + subheading visible), tap or scrub — even when
+    // the current filter leaves A with no words. Every other
+    // letter jumps to its first word as before. Returns true so
+    // the haptic fires (A counts as a successful jump).
+    if (letter === 'A') { if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0); return true; }
     const ctx = getContext();
     if (!ctx) return false;
     const target = azNextLetter(letter, ctx.present);

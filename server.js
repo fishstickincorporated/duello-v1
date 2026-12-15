@@ -1354,7 +1354,7 @@ async function profileStatsFor(userId) {
   // in that order (v292, Jeff Dec 14, 2026: was 100); every other
   // stat stays all-time.
   const rows = (await q("SELECT id, state, bot_type, updated_at FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='finished' ORDER BY updated_at DESC", [userId])).rows;
-  function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, tenLetterWords: [], tenLetterWordCount: 0, dictTwoLetter: [], dictThreeLetter: [] }; }
+  function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, bingosList: [], tenLetterWords: [], tenLetterWordCount: 0, dictTwoLetter: [], dictThreeLetter: [] }; }
   // Record-word provenance (v128, item 6): which game and which move
   // a record word came from, so tapping it can open that board at
   // that move. The replay index is 1-based (moveLog[i] is replay
@@ -1383,7 +1383,7 @@ async function profileStatsFor(userId) {
   function scope(mode) {
     const isHumanGame = (g) => g.botType === 'persona' || g.botType === 'human';
     const skip = (g) => (mode === 'vsHumans' && !isHumanGame(g)) || (mode === 'vsBots' && isHumanGame(g));
-    const st = empty(); let wordScoreSum = 0, wordCount = 0; const uniq = new Set(); const tenLetter = new Map(); const over50 = [], over100 = [];
+    const st = empty(); let wordScoreSum = 0, wordCount = 0; const uniq = new Set(); const tenLetter = new Map(); const over50 = [], over100 = [], bingoList = [];
     const gs = [];
     for (const r of rows) {
       let g = r.state;
@@ -1459,8 +1459,24 @@ async function profileStatsFor(userId) {
           // fewer (reuse); an ordinary bingo counts 1. mainWord is
           // the detector — the engine only awards the duello bonus
           // when the MAIN word is DUELLO.
-          if (m.mainWord === 'DUELLO') st.bingos += m.bingo ? 2 : 1;
-          else if (m.bingo) st.bingos++;
+          // v298 (Jeff, Dec 14, 2026): the Lifetime Bingos LIST —
+          // one entry per bingo earned, same population as the count
+          // (non-Fishstick only — this whole block is inside
+          // !isFish). A DUELLO play with all 6 tiles earns 2 bingos
+          // and appears twice; `n` distinguishes the pair so the
+          // client merge (which dedupes by word|gameId|moveIndex)
+          // keeps both. Score is the play total, same as the
+          // 50/100 lists. The count increments even when mainWord
+          // is missing (same as the 50/100 counts); the list push
+          // needs the word, like the 50/100 lists.
+          const bingoN = m.mainWord === 'DUELLO' ? (m.bingo ? 2 : 1) : (m.bingo ? 1 : 0);
+          if (bingoN > 0) {
+            st.bingos += bingoN;
+            if (m.mainWord) {
+              const idx = findMoveIndex(g, mySide, (e) => e.mainWord === m.mainWord && (e.score || 0) === ms);
+              for (let b = 0; b < bingoN; b++) bingoList.push({ word: m.mainWord, score: ms, gameId: idx ? g.id : null, moveIndex: idx, n: b });
+            }
+          }
           // v295 (Jeff, Dec 14, 2026): the 50+/100+ word LISTS —
           // one entry per qualifying play (the counts count plays,
           // so the list length matches the count; a word that
@@ -1587,6 +1603,11 @@ async function profileStatsFor(userId) {
     const byWordScore = (a, b) => a.word.localeCompare(b.word) || (b.score || 0) - (a.score || 0);
     st.wordsOver50List = over50.sort(byWordScore);
     st.wordsOver100List = over100.sort(byWordScore);
+    // v298: the bingo list, alphabetical like the 50/100 lists
+    // (score desc breaks ties when one word qualifies twice).
+    // List length == the bingo count by construction (one entry
+    // per bingo earned, DUELLO 6-tile plays twice).
+    st.bingosList = bingoList.sort(byWordScore);
     st.tenLetterWordCount = tenLetter.size;
     st.record = `${st.wins}W-${st.losses}L` + (st.draws ? `-${st.draws}D` : '');
     // v295: the current dictionary's 2/3-letter sets ride along so

@@ -1511,9 +1511,20 @@ async function profileStatsFor(userId) {
           // Ten-letter words count for Fishstick too (v206) — the
           // 10-letter row is a record list, like longest/best word.
           // uniqueWords stays gated: it is a volume stat, not a record.
-          if (w.word && w.word.length === 10 && !tenLetter.has(w.word)) {
+          // v303 (Jeff, Dec 15, 2026): the entry carries the play's
+          // score (ms, the play total — same number the 50/100/bingo
+          // lists show) so the 10-letter list can render it, and the
+          // game id even when the exact move can't be located (a
+          // pre-v123 game has no moveLog, so findMoveIndex is null —
+          // the tap then opens the game at the first move, v169).
+          // Prefer an occurrence that resolves a move: gs is
+          // newest-first, so without this a newer unresolvable game
+          // would lock out an older clickable one.
+          if (w.word && w.word.length === 10) {
             const idx = findMoveIndex(g, mySide, (e) => (e.words || []).some((x) => x.word === w.word));
-            tenLetter.set(w.word, { gameId: idx ? g.id : null, moveIndex: idx });
+            const cand = { gameId: g.id, moveIndex: idx, score: ms };
+            const prev = tenLetter.get(w.word);
+            if (!prev || (!prev.moveIndex && cand.moveIndex)) tenLetter.set(w.word, cand);
           }
           if (!isFish) uniq.add(w.word);
         }
@@ -1597,7 +1608,7 @@ async function profileStatsFor(userId) {
     // above is safe only because WORDS.has runs first.
     st.twoLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 2 && WORDS.has(w)).sort();
     st.threeLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 3 && WORDS.has(w)).sort();
-    st.tenLetterWords = [...tenLetter.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([word, prov]) => ({ word, gameId: prov.gameId, moveIndex: prov.moveIndex }));
+    st.tenLetterWords = [...tenLetter.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([word, prov]) => ({ word, gameId: prov.gameId, moveIndex: prov.moveIndex, score: prov.score }));
     // v295: the 50+/100+ lists. v300 (Jeff, Dec 14, 2026):
     // sorted by score, highest first — alphabetical only breaks
     // ties when one word qualifies twice at the same score.

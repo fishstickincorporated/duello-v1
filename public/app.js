@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 302;
+const APP_VERSION = 303;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -7588,8 +7588,12 @@ function localScopeStats(records) {
         if (ms > st.highestWordScore) { st.highestWordScore = ms; st.highestWord = m.mainWord || ''; st.highestWordGameId = null; st.highestWordMoveIndex = null; }
         for (const w of (m.words || [])) {
           if (w.word && w.word.length > st.longestWordLen) { st.longestWord = w.word; st.longestWordLen = w.word.length; st.longestWordGameId = null; st.longestWordMoveIndex = null; }
-          // Ten-letter words count for Fishstick too (v206).
-          if (w.word && w.word.length === 10 && !tenLetter.has(w.word)) tenLetter.set(w.word, { word: w.word, gameId: null, moveIndex: null });
+          // Ten-letter words count for Fishstick too (v206). v303
+          // (Jeff, Dec 15, 2026): carry the play's score (ms) so the
+          // list renders it even for a local-only game; gameId /
+          // moveIndex stay null (a locally-finished game is not
+          // loadable) until the game syncs and the server entry wins.
+          if (w.word && w.word.length === 10 && !tenLetter.has(w.word)) tenLetter.set(w.word, { word: w.word, score: ms, gameId: null, moveIndex: null });
           if (!isFish) uniq.add(w.word);
         }
       }
@@ -11394,7 +11398,10 @@ function renderStatsList() {
 }
 // The 10-letter words list: a plain modal reusing the person-modal
 // shell. The row that opens it looks like any other stat line.
-function openTenLetterModal(words) { openWordListModal('10 letter words', words); }
+// v303 (Jeff, Dec 15, 2026): the 10-letter list shows scores too
+// now (its entries carry the play total, like the 50+/100+/bingo
+// lists), so it passes showScores.
+function openTenLetterModal(words) { openWordListModal('10 letter words', words, { showScores: true }); }
 // v295 (Jeff, Dec 14, 2026): the same modal now serves the 50+ and
 // 100+ point-word lists too — same shell, same row style, same tap
 // to open the move in review. The title is set per list; everything
@@ -11414,16 +11421,21 @@ function openWordListModal(title, words, opts) {
   // (old shape) or {word, gameId, moveIndex} objects; a word with
   // no stored game/move stays plain text, never a dead tap.
   // v298 (Jeff, Dec 14, 2026): opts.showScores adds a blue "+##"
-  // flush right (the play's score) on the 50+/100+/bingo
-  // lists only — never the 10-letter list. The word rides in
-  // data-word so the tap handler still gets the bare word (the
-  // row's textContent now includes the score span).
+  // flush right (the play's score) on the 50+/100+/bingo lists.
+  // v303: the 10-letter list passes it too now (its entries carry
+  // the play total). The word rides in data-word so the tap handler
+  // still gets the bare word (the row's textContent now includes
+  // the score span).
   $('tenLetterList').innerHTML = words.length
     ? words.map((w) => {
       const word = typeof w === 'string' ? w : (w && w.word) || '';
       const gid = w && w.gameId; const midx = w && w.moveIndex;
       const scoreHtml = (opts.showScores && w && typeof w.score === 'number') ? `<span class="word-score">+${w.score}</span>` : '';
-      if (gid && midx) return `<div class="ten-letter-word ten-letter-word-clickable" data-game="${gid}" data-move="${midx}" data-word="${word}">${word}${scoreHtml}</div>`;
+      // v303: a row is clickable when it has a game — the move is
+      // optional (a game whose move can't be located opens at the
+      // first move, v169). A word with no stored game at all stays
+      // plain text, never a dead tap.
+      if (gid) return `<div class="ten-letter-word ten-letter-word-clickable" data-game="${gid}"${midx ? ` data-move="${midx}"` : ''} data-word="${word}">${word}${scoreHtml}</div>`;
       return `<div class="ten-letter-word">${word}${scoreHtml}</div>`;
     }).join('')
     : '<div class="ten-letter-word">' + (opts.emptyText || 'No 10-letter words yet.') + '</div>';
@@ -11437,7 +11449,7 @@ function openWordListModal(title, words, opts) {
       const listEl = $('tenLetterList');
       const returnModal = { title, words, opts, scrollTop: listEl ? listEl.scrollTop : 0 };
       closeTenLetterModal();
-      openStatWordBoard(Number(el.dataset.game), Number(el.dataset.move), el.dataset.word || el.textContent, returnModal);
+      openStatWordBoard(Number(el.dataset.game), el.dataset.move ? Number(el.dataset.move) : null, el.dataset.word || el.textContent, returnModal);
     };
   });
   // v175: warm the cache for these games too (first 10), same as the

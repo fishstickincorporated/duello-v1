@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 303;
+const APP_VERSION = 304;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2292,7 +2292,7 @@ function show(id) {
   if (id !== 'searchingScreen') cancelSearch();
   // v142: puzzleBoardScreen is a full screen like gameScreen — it hides
   // the tab bar (it has its own Exit button) and is not a menu screen.
-  ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'authScreen', 'gameScreen', 'searchingScreen', 'puzzleBoardScreen', 'puzzleLogScreen', 'profileFieldScreen', 'profilePhotoScreen', 'profilePasswordScreen', 'profileProScreen', 'profilePrivacyScreen', 'profileRulesScreen', 'profileDictionaryScreen', 'profileDictionaryListScreen', 'profilePushScreen', 'playedWordsScreen', 'uniqueWordsScreen', 'perfChartsScreen'].forEach(s => { const el = $(s); if (el) el.classList.toggle('hidden', s !== id); });
+  ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'authScreen', 'gameScreen', 'searchingScreen', 'puzzleBoardScreen', 'puzzleLogScreen', 'profileFieldScreen', 'profilePhotoScreen', 'profilePasswordScreen', 'profileProScreen', 'profilePrivacyScreen', 'profileRulesScreen', 'profileDictionaryScreen', 'profileDictionaryListScreen', 'profilePushScreen', 'playedWordsScreen', 'uniqueWordsScreen'].forEach(s => { const el = $(s); if (el) el.classList.toggle('hidden', s !== id); });
   // v232: botScreen, pastGamesScreen and puzzleLogScreen hide the
   // tab-bar dock like the Dictionary screens — each has its own
   // fixed bottom Back pill + fade as the way back, and the pill
@@ -11273,11 +11273,12 @@ function letterRowText(n, total) { const c = n || 0; return c + ' of ' + total +
 // 2/3-letter lists open from, so the row count and the list
 // subheading always come from the same object.
 // v298 (Jeff, Dec 14, 2026): an explicit scope overrides the
-// profile tab's filter — the Performance Charts page passes
-// 'aggregate' so it always shows Aggregate data no matter which
-// scope was active when the stat was tapped. Callers that pass
-// nothing keep the current scope (profile rows, 2/3-letter and
-// Unique Words lists, Elo chart).
+// profile tab's filter — the chart modal passes 'aggregate' so it
+// always shows Aggregate data no matter which scope was active
+// when the stat was tapped (v304: same rule, new overlay — the
+// old Performance Charts page is gone). Callers that pass nothing
+// keep the current scope (profile rows, 2/3-letter and Unique
+// Words lists, Elo chart).
 function mergedStatsForScope(scope) {
   if (!profileData || !profileData.profileStats) return null;
   const s = scope || statsScope;
@@ -11356,10 +11357,12 @@ function renderStatsList() {
   // shape as the rows above.
   const uniqRow = $('statsList').querySelector('[data-unique-words]');
   if (uniqRow) uniqRow.onclick = () => openUniqueWords();
-  // v292: the four average rows open the Performance Charts page.
-  // They look like every other stat line, not links — same as the
-  // 10-letter row.
-  document.querySelectorAll('#statsList [data-perf-chart]').forEach((row) => { row.onclick = () => openPerfCharts(); });
+  // v304 (Jeff, Dec 15, 2026): the four average rows open ONE chart
+  // each in the word-list overlay modal — the separate Performance
+  // Charts page is gone. Tapping Optimal Word % opens just that
+  // chart. They look like every other stat line, not links — same
+  // as the 10-letter row.
+  document.querySelectorAll('#statsList [data-perf-chart]').forEach((row) => { row.onclick = () => openPerfChartModal(row.dataset.perfChart); });
   // Click a record word to open its board (v128, item 6): the stats
   // know which game and move each record word came from, so the row
   // opens the board at that move with the same arrows as a Game
@@ -11696,7 +11699,7 @@ function chartAxisScale(vals, pct) {
   return { lo: lo, hi: hi };
 }
 // v293 (Jeff, Dec 14, 2026): rolling 30-game daily averages for
-// the Performance Charts page — one point per calendar day (local
+// the Performance Charts — one point per calendar day (local
 // day), whose value is the mean of the last 30 per-game points
 // played up to and including that day (fewer than 30 when the
 // account is young: the mean of however many exist). The point's
@@ -11733,24 +11736,25 @@ function rolling30Daily(series) {
   }
   return out;
 }
-// v292 (Jeff, Dec 14, 2026): Performance Charts page — opened
-// from the Profile tab's Average game score / Average word score /
-// Optimal word % / Average puzzle score rows. One page, four
-// Elo-style charts stacked in that order, identical heights
-// (340x110 canvases, like #eloChart), each with its own 1 month /
-// 1 year / All time toggles (default 1 month, like the Elo chart)
-// and a centered header — the stat title where "All-time high"
-// sits on the Elo chart, with the current average below it. The
-// header average is the merged last-30 average, so it always
-// equals the tapped profile row. Charts follow the profile's
-// current scope (Aggregate / Vs Humans / Vs Bots); the puzzle
-// chart has no scope (puzzles are the same in every scope, like
-// the profile's Average puzzle score row).
+// v292 (Jeff, Dec 14, 2026): Performance Charts — opened from the
+// Profile tab's Average game score / Average word score / Optimal
+// word % / Average puzzle score rows. v304 (Jeff, Dec 15, 2026):
+// the separate four-chart page is gone — each row opens ONE
+// Elo-style chart in the word-list overlay modal (openPerfChartModal),
+// 340x110 canvas geometry like #eloChart, its own 1 month / 1 year
+// / All time toggles (default 1 month, like the Elo chart) and a
+// centered header — the stat title where "All-time high" sits on
+// the Elo chart, with the current average below it. The header
+// average is the merged last-30 average, so it always equals the
+// tapped profile row. v298: the charts ALWAYS show Aggregate data,
+// no matter which scope filter was active when the stat was tapped;
+// the puzzle chart has no scope (puzzles are the same in every
+// scope, like the profile's Average puzzle score row).
 const PERF_CHARTS = [
-  { id: 'game', card: 'Game', title: 'Average Game Score', avgKey: 'avgGameScore', avgEl: 'perfAvgGame', seriesKey: 'gameScore', cv: 'perfChartGameCv', pct: false, fmt: (v) => String(Math.round(v)), avgFmt: (v) => String(v) },
-  { id: 'word', card: 'Word', title: 'Average Word Score', avgKey: 'avgWordScore', avgEl: 'perfAvgWord', seriesKey: 'wordScore', cv: 'perfChartWordCv', pct: false, fmt: (v) => v.toFixed(1), avgFmt: (v) => fmt1(v) },
-  { id: 'opt', card: 'Opt', title: 'Optimal Word %', avgKey: 'optimalPct', avgEl: 'perfAvgOpt', seriesKey: 'optimalPct', cv: 'perfChartOptCv', pct: true, fmt: (v) => Math.round(v) + '%', avgFmt: (v) => fmt1(v) + '%' },
-  { id: 'puzzle', card: 'Puzzle', title: 'Average Puzzle Score', avgKey: 'avgPuzzleScore', avgEl: 'perfAvgPuzzle', seriesKey: 'puzzleScore', cv: 'perfChartPuzzleCv', pct: true, fmt: (v) => Math.round(v) + '%', avgFmt: (v) => fmt1(v) + '%' },
+  { id: 'game', title: 'Average Game Score', avgKey: 'avgGameScore', avgEl: 'perfChartModalAvg', seriesKey: 'gameScore', cv: 'perfChartModalCv', pct: false, fmt: (v) => String(Math.round(v)), avgFmt: (v) => String(v) },
+  { id: 'word', title: 'Average Word Score', avgKey: 'avgWordScore', avgEl: 'perfChartModalAvg', seriesKey: 'wordScore', cv: 'perfChartModalCv', pct: false, fmt: (v) => v.toFixed(1), avgFmt: (v) => fmt1(v) },
+  { id: 'opt', title: 'Optimal Word %', avgKey: 'optimalPct', avgEl: 'perfChartModalAvg', seriesKey: 'optimalPct', cv: 'perfChartModalCv', pct: true, fmt: (v) => Math.round(v) + '%', avgFmt: (v) => fmt1(v) + '%' },
+  { id: 'puzzle', title: 'Average Puzzle Score', avgKey: 'avgPuzzleScore', avgEl: 'perfChartModalAvg', seriesKey: 'puzzleScore', cv: 'perfChartModalCv', pct: true, fmt: (v) => Math.round(v) + '%', avgFmt: (v) => fmt1(v) + '%' },
 ];
 let perfChartRanges = { game: '1m', word: '1m', opt: '1m', puzzle: '1m' };
 function drawPerfChart(def) {
@@ -11806,35 +11810,48 @@ function drawPerfChart(def) {
   // line's scale only.
   drawYAxisLabels(ctx, h, Math.min(...vals), Math.max(...vals), def.fmt);
 }
-function openPerfCharts() {
-  // v293 (Jeff, Dec 14, 2026): every visit starts all four charts on
-  // 1 month — ranges do not carry over from the last visit.
-  // v298 (Jeff, Dec 14, 2026): the charts page ALWAYS shows
-  // Aggregate data, no matter which scope filter was active when
-  // the stat was tapped. The profile tab's own filter is untouched
-  // — statsScope is never written here, so going back shows the
-  // scope the user left it on. The Elo chart is not part of this
-  // (it stays scope-following); the puzzle chart was already
-  // scope-independent.
+// v304 (Jeff, Dec 15, 2026): one chart per overlay modal — the
+// separate four-chart Performance Charts page is gone. Tapping a
+// profile average row opens just that chart in the word-list
+// overlay shell (same rounded card, X close, dimmed profile
+// behind), with the same toggles and labels as the old page's
+// card. The canvas sizes to the modal on open (drawPerfChart
+// reads its rect), and a resize/orientation change while the
+// modal is open redraws it at the new width.
+// v293 (carried over): every open starts on 1 month — ranges do
+// not carry over from the last open, and each chart's range is
+// independent of the others. v298 (carried over): the modal
+// ALWAYS shows Aggregate data, no matter which scope filter was
+// active when the stat was tapped — drawPerfChart reads the
+// Aggregate merge, and statsScope is never written here, so closing the modal shows the scope the user
+// left it on. The Elo chart is not part of this (it stays
+// scope-following); the puzzle chart was already scope-independent.
+let perfChartModalDef = null;
+function openPerfChartModal(chartId) {
+  const def = PERF_CHARTS.find((c) => c.id === chartId); if (!def) return;
+  perfChartModalDef = def;
   perfChartRanges = { game: '1m', word: '1m', opt: '1m', puzzle: '1m' };
   const st = mergedStatsForScope('aggregate');
-  for (const def of PERF_CHARTS) {
-    const avg = st ? st[def.avgKey] : 0;
-    const el = $(def.avgEl); if (el) el.textContent = def.avgFmt(avg || 0);
-    document.querySelectorAll('#perfChart' + def.card + ' .chart-toggle').forEach((b) => b.classList.toggle('active', b.dataset.perfRange === (perfChartRanges[def.id] || '1m')));
-  }
-  show('perfChartsScreen');
-  for (const def of PERF_CHARTS) drawPerfChart(def);
-  const pill = $('perfChartsBackBtn');
-  if (pill) $('perfChartsScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
+  $('perfChartModalTitle').textContent = def.title;
+  const avgEl = $(def.avgEl); if (avgEl) avgEl.textContent = def.avgFmt((st && st[def.avgKey]) || 0);
+  document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((b) => b.classList.toggle('active', b.dataset.perfRange === '1m'));
+  $('perfChartModal').classList.remove('hidden');
+  drawPerfChart(def);
 }
-document.querySelectorAll('#perfChartsScreen .chart-toggle').forEach((b) => { b.onclick = () => {
-  const def = PERF_CHARTS.find((c) => c.id === b.dataset.perfChart); if (!def) return;
+function closePerfChartModal() { $('perfChartModal').classList.add('hidden'); perfChartModalDef = null; }
+$('perfChartCloseBtn').onclick = closePerfChartModal;
+$('perfChartModal').addEventListener('click', e => { if (e.target === $('perfChartModal')) closePerfChartModal(); });
+document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((b) => { b.onclick = () => {
+  const def = perfChartModalDef; if (!def) return;
   perfChartRanges[def.id] = b.dataset.perfRange;
-  document.querySelectorAll('#perfChart' + def.card + ' .chart-toggle').forEach((x) => x.classList.toggle('active', x === b));
+  document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((x) => x.classList.toggle('active', x === b));
   drawPerfChart(def);
 }; });
-$('perfChartsBackBtn').onclick = () => goBackTo('profileScreen');
+// The modal is narrower than the old page and the canvas is sized
+// from its rect on every draw — redraw at the new width if the
+// viewport changes while the modal is open.
+window.addEventListener('resize', () => { if (perfChartModalDef && !$('perfChartModal').classList.contains('hidden')) drawPerfChart(perfChartModalDef); });
+window.addEventListener('orientationchange', () => { if (perfChartModalDef && !$('perfChartModal').classList.contains('hidden')) drawPerfChart(perfChartModalDef); });
 // v195: draw synchronously from the cached profile, so the chart is
 // there the moment the tab opens — no blank frame, no fetch wait.
 // (When profileData is null the fetch-then-render path runs instead.)
@@ -13128,6 +13145,13 @@ function bindAzRail(railEl, getContext) {
     // letter jumps to its first word as before. Returns true so
     // the haptic fires (A counts as a successful jump).
     if (letter === 'A') { if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0); return true; }
+    // v304 (Jeff, Dec 15, 2026): Z goes to the BOTTOM of the page —
+    // the mirror of A going to the top — even when the current
+    // filter leaves Z with no words. The window clamps the scroll
+    // to its maximum, so the last row sits at the bottom of the
+    // viewport. Returns true so the haptic fires (Z counts as a
+    // successful jump, like A).
+    if (letter === 'Z') { if (typeof window !== 'undefined' && window.scrollTo && typeof document !== 'undefined' && document.documentElement) window.scrollTo(0, document.documentElement.scrollHeight); return true; }
     const ctx = getContext();
     if (!ctx) return false;
     const target = azNextLetter(letter, ctx.present);

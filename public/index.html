@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="https://duellogame.com/assets/app-icon.png"><meta property="og:image:width" content="1024"><meta property="og:image:height" content="1024"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=303"></head>
+<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="https://duellogame.com/assets/app-icon.png"><meta property="og:image:width" content="1024"><meta property="og:image:height" content="1024"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=304"></head>
 <body><div id="introOverlay"><div id="introFlicker"></div><div id="introInner"><div id="introLogoZoom"><img id="introLogo" src="/assets/logo.png?v=2" alt="DUELLO"></div></div></div><div id="bootError" style="display:none;position:fixed;top:12px;left:12px;right:12px;z-index:9999;background:#ffd166;color:#1a1d24;padding:12px;border-radius:10px;font-size:14px;line-height:1.4" onclick="this.style.display='none'"></div><div id="app">
   <noscript><p style="color:#e8ecf1;text-align:center;padding:40px 20px">Duello needs JavaScript enabled to run. Turn JavaScript on in your browser settings and reload.</p></noscript>
 
@@ -433,56 +433,6 @@
     <button class="back-pill dict-list-back" id="uniqueWordsBackBtn" type="button">← Back</button>
   </section>
 
-  <!-- v292 (Jeff, Dec 14, 2026): Performance Charts — opened
-       from the Profile tab's Average game score / Average word
-       score / Optimal word % / Average puzzle score rows. One
-       page, four Elo-style charts stacked in that order, identical
-       heights, each with its own 1 month / 1 year / All time
-       toggles and a centered header (stat title + current
-       average). Y-axis labels are drawn on the canvases by
-       drawPerfChart. -->
-  <section id="perfChartsScreen" class="screen hidden">
-    <h1 class="auth-heading" id="perfChartsHeading">Performance Charts</h1>
-    <div class="perf-chart" id="perfChartGame">
-      <div class="perf-chart-head"><span class="elo-label">Average Game Score</span><div class="elo-big" id="perfAvgGame"></div></div>
-      <div class="chart-toggles">
-        <button class="chart-toggle active" data-perf-chart="game" data-perf-range="1m" type="button">1 month</button>
-        <button class="chart-toggle" data-perf-chart="game" data-perf-range="1y" type="button">1 year</button>
-        <button class="chart-toggle" data-perf-chart="game" data-perf-range="all" type="button">All time</button>
-      </div>
-      <canvas class="perf-chart-canvas" id="perfChartGameCv" width="340" height="110"></canvas>
-    </div>
-    <div class="perf-chart" id="perfChartWord">
-      <div class="perf-chart-head"><span class="elo-label">Average Word Score</span><div class="elo-big" id="perfAvgWord"></div></div>
-      <div class="chart-toggles">
-        <button class="chart-toggle active" data-perf-chart="word" data-perf-range="1m" type="button">1 month</button>
-        <button class="chart-toggle" data-perf-chart="word" data-perf-range="1y" type="button">1 year</button>
-        <button class="chart-toggle" data-perf-chart="word" data-perf-range="all" type="button">All time</button>
-      </div>
-      <canvas class="perf-chart-canvas" id="perfChartWordCv" width="340" height="110"></canvas>
-    </div>
-    <div class="perf-chart" id="perfChartOpt">
-      <div class="perf-chart-head"><span class="elo-label">Optimal Word %</span><div class="elo-big" id="perfAvgOpt"></div></div>
-      <div class="chart-toggles">
-        <button class="chart-toggle active" data-perf-chart="opt" data-perf-range="1m" type="button">1 month</button>
-        <button class="chart-toggle" data-perf-chart="opt" data-perf-range="1y" type="button">1 year</button>
-        <button class="chart-toggle" data-perf-chart="opt" data-perf-range="all" type="button">All time</button>
-      </div>
-      <canvas class="perf-chart-canvas" id="perfChartOptCv" width="340" height="110"></canvas>
-    </div>
-    <div class="perf-chart" id="perfChartPuzzle">
-      <div class="perf-chart-head"><span class="elo-label">Average Puzzle Score</span><div class="elo-big" id="perfAvgPuzzle"></div></div>
-      <div class="chart-toggles">
-        <button class="chart-toggle active" data-perf-chart="puzzle" data-perf-range="1m" type="button">1 month</button>
-        <button class="chart-toggle" data-perf-chart="puzzle" data-perf-range="1y" type="button">1 year</button>
-        <button class="chart-toggle" data-perf-chart="puzzle" data-perf-range="all" type="button">All time</button>
-      </div>
-      <canvas class="perf-chart-canvas" id="perfChartPuzzleCv" width="340" height="110"></canvas>
-    </div>
-    <div class="dict-mask" id="perfChartsMask" aria-hidden="true"></div>
-    <button class="back-pill dict-list-back" id="perfChartsBackBtn" type="button">← Back</button>
-  </section>
-
   <section id="authScreen" class="screen hidden">
     <div class="auth-main">
     <img class="logo-img auth-logo" src="/assets/logo.png?v=2" alt="DUELLO">
@@ -638,6 +588,13 @@
   <div id="challengeModal" class="person-modal hidden"><div class="person-card"><span class="person-pfp" id="challengePfp"></span><div class="person-name" id="challengeName"></div><div class="person-user" id="challengeUser"></div><div class="challenge-actions"><button class="mini-btn" id="challengeAcceptBtn">Accept</button><button class="mini-btn grey" id="challengeDeclineBtn">Decline</button></div></div></div>
   <div id="cropModal" class="person-modal hidden"><div class="person-card crop-card"><div class="crop-title">Crop your photo</div><div class="crop-viewport" id="cropViewport"><img id="cropImg" alt=""></div><input type="range" id="cropZoom" min="1" max="3" step="0.01" value="1" aria-label="Zoom"><div class="crop-hint">Drag to move, slide to zoom</div><div class="challenge-actions"><button class="mini-btn grey" id="cropCancelBtn">Cancel</button><button class="mini-btn" id="cropUseBtn">Use photo</button></div></div></div>
   <div id="tenLetterModal" class="person-modal hidden"><div class="person-card"><button class="person-close" id="tenLetterCloseBtn" aria-label="Close list">×</button><div class="crop-title" id="tenLetterTitle">10 letter words</div><p class="played-words-subhead" id="tenLetterSub"></p><div id="tenLetterList" class="ten-letter-list"></div></div></div>
+  <!-- v304 (Jeff, Dec 15, 2026): the Performance Charts live here
+       now — one chart per overlay, same .person-modal shell as the
+       word lists (rounded card, X close, dimmed profile behind).
+       The title + current average ride in the header, the 1 month /
+       1 year / All time pills below it, the canvas sized to the
+       modal by drawPerfChart. -->
+  <div id="perfChartModal" class="person-modal hidden"><div class="person-card"><button class="person-close" id="perfChartCloseBtn" aria-label="Close chart">×</button><div class="perf-chart-head"><span class="elo-label" id="perfChartModalTitle">Optimal Word %</span><div class="elo-big" id="perfChartModalAvg"></div></div><div class="chart-toggles" id="perfChartModalToggles"><button class="chart-toggle active" data-perf-range="1m" type="button">1 month</button><button class="chart-toggle" data-perf-range="1y" type="button">1 year</button><button class="chart-toggle" data-perf-range="all" type="button">All time</button></div><canvas class="perf-chart-canvas" id="perfChartModalCv" width="340" height="110"></canvas></div></div>
   <div id="signOutModal" class="person-modal hidden"><div class="person-card"><div class="crop-title">Are you sure?</div><p class="small">You will be signed out of Duello.</p><div class="challenge-actions"><button class="mini-btn grey" id="signOutCancelBtn">Cancel</button><button class="mini-btn" id="signOutConfirmBtn">Sign out</button></div></div></div>
   <!-- v152: delete confirmation is a modal window like sign-out, not
        a page any more. The confirm + code steps live inside it. -->
@@ -677,7 +634,7 @@
   } catch (e) {}
 })();
 </script>
-<script src="/engine.js?v=303" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
+<script src="/engine.js?v=304" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
   <!-- v227 Phase 3 fix: the definition popover used to live inside
        #gameScreen, so it rendered 0x0 on the Dictionary screen (its
        ancestor was display:none) — the word-tap definition was set in
@@ -685,4 +642,4 @@
        so living at top level changes nothing about its placement in
        the game; it is now visible from every screen. -->
   <div id="defPopover" class="def-popover hidden"></div>
-<script src="/app.js?v=303" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>
+<script src="/app.js?v=304" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>

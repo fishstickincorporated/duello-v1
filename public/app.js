@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 299;
+const APP_VERSION = 300;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -7642,9 +7642,10 @@ function localScopeStats(records) {
     st.twoLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 2).sort();
     st.threeLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 3).sort();
     st.tenLetterWords = [...tenLetter.values()].sort((a, b) => a.word.localeCompare(b.word));
-    // v295: the 50+/100+ lists, alphabetical like the ten-letter
-    // list (score desc breaks ties when one word qualifies twice).
-    const byWordScore = (a, b) => a.word.localeCompare(b.word) || (b.score || 0) - (a.score || 0);
+    // v295: the 50+/100+ lists. v300 (Jeff, Dec 14, 2026):
+    // sorted by score, highest first — alphabetical only breaks
+    // ties when one word qualifies twice at the same score.
+    const byWordScore = (a, b) => (b.score || 0) - (a.score || 0) || a.word.localeCompare(b.word);
     st.wordsOver50List = over50.sort(byWordScore);
     st.wordsOver100List = over100.sort(byWordScore);
     // v298: the bingo list, same sort — one entry per bingo
@@ -7767,6 +7768,9 @@ function mergeProfileStats(server, local) {
   // collapse the pair and the list would run one short of the
   // count. 50/100/ten-letter entries carry no `n`, so their keys
   // are unchanged (n defaults to 0).
+  // v300: the merged lists sort by score, highest first
+  // (alphabetical tie-break) — the merge must not re-alphabetize
+  // what the server and local builders already sorted.
   const mergeWordEntries = (a, b) => {
     const seen = new Set(); const out = [];
     for (const w of [...(a || []), ...(b || [])]) {
@@ -7774,7 +7778,7 @@ function mergeProfileStats(server, local) {
       const k = w.word + '|' + (w.gameId || '') + '|' + (w.moveIndex || '') + '|' + (w.n || 0);
       if (seen.has(k)) continue; seen.add(k); out.push(w);
     }
-    return out.sort((x, y) => x.word.localeCompare(y.word) || (y.score || 0) - (x.score || 0));
+    return out.sort((x, y) => (y.score || 0) - (x.score || 0) || x.word.localeCompare(y.word));
   };
   st.wordsOver50List = mergeWordEntries(server.wordsOver50List, local.wordsOver50List);
   st.wordsOver100List = mergeWordEntries(server.wordsOver100List, local.wordsOver100List);
@@ -11410,7 +11414,7 @@ function openWordListModal(title, words, opts) {
   // (old shape) or {word, gameId, moveIndex} objects; a word with
   // no stored game/move stays plain text, never a dead tap.
   // v298 (Jeff, Dec 14, 2026): opts.showScores adds a blue "+##"
-  // after the word (the play's score) on the 50+/100+/bingo
+  // flush right (the play's score) on the 50+/100+/bingo
   // lists only — never the 10-letter list. The word rides in
   // data-word so the tap handler still gets the bare word (the
   // row's textContent now includes the score span).

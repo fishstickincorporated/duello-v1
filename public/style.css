@@ -775,10 +775,13 @@ same 52px column, right-aligned, on every row including your own
 #pastGamesScreen .menu-btn{margin-top:0}
 .menu-btn{display:block;width:100%;padding:9px;border:0;border-radius:10px;background:#03eaff;color:#1a1d24;cursor:pointer;font-weight:800;font-size:13px}
 .ten-letter-list{text-align:left;font-size:16px;line-height:2;max-height:50vh;overflow-y:auto;margin-top:8px}
-.ten-letter-word{border-bottom:1px solid #333}
+.ten-letter-word{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #333}
 .ten-letter-word:last-child{border-bottom:0}
-/* v298: the blue "+##" play score after the word on the 50+ /
-   100+ / bingo lists (never the 10-letter list). */
+/* v298: the blue "+##" play score on the 50+ / 100+ / bingo
+   lists (never the 10-letter list). v300 (Jeff, Dec 14, 2026):
+   the row is flex with space-between, so the score sits flush
+   against the right edge; margin-left is the minimum gap from
+   a long word. */
 .ten-letter-word .word-score{color:#03eaff;margin-left:8px}
 /* v298: the word-list modal's subheading (Lifetime Bingos count);
    hidden when no subheading is passed. */

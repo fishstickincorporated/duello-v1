@@ -1598,13 +1598,13 @@ async function profileStatsFor(userId) {
     st.twoLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 2 && WORDS.has(w)).sort();
     st.threeLetterWords = [...uniq].filter((w) => typeof w === 'string' && w.length === 3 && WORDS.has(w)).sort();
     st.tenLetterWords = [...tenLetter.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([word, prov]) => ({ word, gameId: prov.gameId, moveIndex: prov.moveIndex }));
-    // v295: the 50+/100+ lists, alphabetical like the ten-letter
-    // list (score desc breaks ties when one word qualifies twice).
-    const byWordScore = (a, b) => a.word.localeCompare(b.word) || (b.score || 0) - (a.score || 0);
+    // v295: the 50+/100+ lists. v300 (Jeff, Dec 14, 2026):
+    // sorted by score, highest first — alphabetical only breaks
+    // ties when one word qualifies twice at the same score.
+    const byWordScore = (a, b) => (b.score || 0) - (a.score || 0) || a.word.localeCompare(b.word);
     st.wordsOver50List = over50.sort(byWordScore);
     st.wordsOver100List = over100.sort(byWordScore);
-    // v298: the bingo list, alphabetical like the 50/100 lists
-    // (score desc breaks ties when one word qualifies twice).
+    // v298: the bingo list, same sort as the 50/100 lists.
     // List length == the bingo count by construction (one entry
     // per bingo earned, DUELLO 6-tile plays twice).
     st.bingosList = bingoList.sort(byWordScore);

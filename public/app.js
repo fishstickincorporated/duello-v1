@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 301;
+const APP_VERSION = 302;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -11696,6 +11696,12 @@ function chartAxisScale(vals, pct) {
 // games before the window for its 30-game mean, and the anchor is
 // then the last rolling value before the window, like the Elo
 // chart's. The Elo chart is NOT rolled (not a Performance Chart).
+// v302 (Jeff, Dec 14, 2026): the series only begins once 3
+// games/puzzles exist — a day emits no point until the cumulative
+// count up to and including it reaches 3, so the first point is
+// the mean of the first 3 (never a lone first game at 0% optimal
+// or a lone first solve at 100%). Days before the 3rd game emit
+// nothing; after that, normal rolling-30 behavior is unchanged.
 function rolling30Daily(series) {
   const pts = (series || []).filter((p) => Array.isArray(p) && typeof p[0] === 'number' && typeof p[1] === 'number' && isFinite(p[1])).sort((a, b) => a[0] - b[0]);
   const out = [];
@@ -11705,10 +11711,12 @@ function rolling30Daily(series) {
     let j = i;
     const day = dayKey(pts[i][0]);
     while (j + 1 < pts.length && dayKey(pts[j + 1][0]) === day) j++;
-    const start = Math.max(0, j - 29);
-    let sum = 0;
-    for (let k = start; k <= j; k++) sum += pts[k][1];
-    out.push([pts[j][0], Math.round(sum / (j - start + 1) * 10) / 10]);
+    if (j + 1 >= 3) {
+      const start = Math.max(0, j - 29);
+      let sum = 0;
+      for (let k = start; k <= j; k++) sum += pts[k][1];
+      out.push([pts[j][0], Math.round(sum / (j - start + 1) * 10) / 10]);
+    }
     i = j + 1;
   }
   return out;
@@ -11766,9 +11774,13 @@ function drawPerfChart(def) {
     pts = series.filter((p) => now - p[0] < windowMs);
   }
   const vals = anchor === null ? pts.map((p) => p[1]) : [anchor, ...pts.map((p) => p[1])];
-  // A brand-new account has no history yet: draw a flat line at 0
-  // instead of an empty chart (same as the Elo chart's flat 1000).
-  if (vals.length < 2) vals.push(vals.length ? vals[0] : 0);
+  // v302 (Jeff, Dec 14, 2026): with fewer than 3 games/puzzles
+  // the gated series is empty — draw NOTHING (no fake flat line
+  // at 0, no 0%/0%/0% labels); the canvas was already cleared
+  // above. A single real point (3 games on one day) still draws
+  // flat at that value, as before.
+  if (!vals.length) return;
+  if (vals.length < 2) vals.push(vals[0]);
   const scale = chartAxisScale(vals, def.pct);
   ctx.strokeStyle = '#03eaff'; ctx.lineWidth = 2; ctx.beginPath();
   vals.forEach((v, i) => {

@@ -950,6 +950,46 @@ async function ensurePersonaPro() {
 }
 async function q(text, params) { return pool.query(text, params); }
 function hashPassword(password, salt) { return crypto.scryptSync(password, salt, 64).toString('hex'); }
+// v312 (Jeff, Dec 16, 2026 — bandwidth): two pure helpers for the
+// static allowlist and the leaderboard photo dedupe.
+// photoHash is a small deterministic string hash (cyrb53) — the SAME
+// code runs in public/app.js, so the two sides agree on a photo's
+// fingerprint without sending bytes. null in, null out (no photo).
+// staticCacheControl: images are content-stable (a new image ships
+// under a new name), so they cache for a year and never revalidate;
+// HTML/JSON revalidates after 5 minutes so a landing change still
+// reaches visitors promptly. staticEtag is the file's size-mtime
+// fingerprint, the same shape /api/words already uses.
+function photoHash(s) {
+  if (!s) return null;
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0, ch; i < s.length; i++) {
+    ch = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
+  h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
+  h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+}
+// One leaderboard row's photo fields: the client sends the fingerprint
+// of the photo it already holds (knownHash); where it matches, the
+// bytes are omitted (photoData null) and photoHash rides along so the
+// client can tell "unchanged, fill from your cache" apart from "no
+// photo" (photoHash null). A changed photo has a different hash and is
+// re-sent; a player the client has never seen has no knownHash and
+// gets their photo; a removed photo sends photoHash null and the
+// client drops its copy.
+function leaderboardPhotoFields(photoData, knownHash) {
+  const hash = photoHash(photoData);
+  return { photoData: (knownHash && knownHash === hash) ? null : (photoData || null), photoHash: hash };
+}
+function staticCacheControl(ext) {
+  return (ext === '.png' || ext === '.jpg' || ext === '.jpeg' || ext === '.ico') ? 'public, max-age=31536000, immutable' : 'public, max-age=300, must-revalidate';
+}
+function staticEtag(st) { return '"' + st.size + '-' + Math.floor(st.mtimeMs) + '"'; }
 function passwordPolicyOk(pw) { return pw.length >= 8 && /[A-Z]/.test(pw) && /[a-z]/.test(pw) && /[0-9]/.test(pw); }
 const PASSWORD_POLICY_ERROR = 'Password needs 8+ characters, a capital letter, a lowercase letter, and a number.';
 async function getUserByEmail(email) { const r = await q('SELECT * FROM users WHERE email=$1', [email.toLowerCase()]); return r.rows[0] || null; }
@@ -3607,8 +3647,23 @@ const server = http.createServer(async (req, res) => {
       const file = pathname === '/' ? 'landing.html' : pathname === '/favicon.ico' ? 'assets/app-icon.png' : pathname === '/support' ? 'support.html' : pathname.slice(1);
       const safe = path.join(ROOT, 'public', file);
       if (!safe.startsWith(path.join(ROOT, 'public'))) { res.writeHead(403); return res.end(); }
-      if (!fs.existsSync(safe)) { res.writeHead(404); return res.end('Not found'); }
+      let st;
+      try { st = fs.statSync(safe); } catch { res.writeHead(404); return res.end('Not found'); }
+      if (!st.isFile()) { res.writeHead(404); return res.end('Not found'); }
       const ext = path.extname(safe);
+      // v312 (Jeff, Dec 16, 2026 — bandwidth): these files were served
+      // with only a Content-Type, so every visit re-downloaded all
+      // ~3.2 MB (logo.png alone 2.66 MB). Images cache for a year,
+      // HTML/JSON for 5 minutes with revalidation; ETag +
+      // Last-Modified with 304 support, so a revalidation costs bytes,
+      // not megabytes.
+      const cacheControl = staticCacheControl(ext);
+      const etag = staticEtag(st);
+      const lastModified = st.mtime.toUTCString();
+      if (req.headers['if-none-match'] === etag || (req.headers['if-modified-since'] && Date.parse(req.headers['if-modified-since']) >= Math.floor(st.mtimeMs))) {
+        res.writeHead(304, { 'Cache-Control': cacheControl, 'ETag': etag, 'Last-Modified': lastModified });
+        return res.end();
+      }
       // v185: the AASA file has no extension (the MIME map would call
       // it text/html) and Apple requires application/json.
       const type = pathname === '/.well-known/apple-app-site-association' ? 'application/json' : ext === '.js' ? 'text/javascript' : ext === '.css' ? 'text/css' : ext === '.txt' ? 'text/plain' : ext === '.json' ? 'application/json' : ext === '.png' ? 'image/png' : ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : 'text/html';
@@ -3655,9 +3710,9 @@ const server = http.createServer(async (req, res) => {
         } else if (url.searchParams.has('puzzle')) {
           html = fs.readFileSync(safe, 'utf8').replace('<meta property="og:title" content="Duello Crossword Game">', '<meta property="og:title" content="Daily Puzzle">');
         }
-        if (html) { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(html); }
+        if (html) { res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': cacheControl, 'ETag': etag, 'Last-Modified': lastModified }); return res.end(html); }
       }
-      res.writeHead(200, { 'Content-Type': type });
+      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': cacheControl, 'ETag': etag, 'Last-Modified': lastModified });
       return fs.createReadStream(safe).pipe(res);
     }
     if (pathname === '/api/words' && req.method === 'GET') {
@@ -4260,8 +4315,18 @@ const server = http.createServer(async (req, res) => {
       // Global is real registered users PLUS the 100 personas, ranked
       // together by Elo. Guest rows are not accounts and never appear;
       // photos ride along so the leaderboard can render pfps without
-      // a second lookup. The signed-in user is included even outside
-      // the top 25, with their true rank, so they always see themself.
+      // a second lookup — v312: only the ones the client does not
+      // already hold (see leaderboardPhotoFields). The signed-in user
+      // is included even outside the top 25, with their true rank,
+      // so they always see themself.
+      // v312: ?known=<JSON> maps "<u|p>:<id>" to the fingerprint of
+      // the photo the client already holds. Malformed input is
+      // ignored (every photo is sent, as before) — it is a hint,
+      // never trusted for anything but skipping bytes.
+      const knownPhotos = (() => {
+        try { const o = JSON.parse(String(url.searchParams.get('known') || 'null')); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }
+        catch { return {}; }
+      })();
       const r = await q(`WITH allrows AS (
         SELECT id, username, first_name, last_name, elo, photo_data, created_at, pro, 0 AS is_persona FROM users WHERE email NOT LIKE '%@guest.local'
         UNION ALL
@@ -4276,7 +4341,10 @@ const server = http.createServer(async (req, res) => {
       // is the single number the persona_seed table already stores.
       const pv = await q('SELECT MAX(version) AS v FROM persona_seed');
       const personasVersion = Number(pv.rows[0] && pv.rows[0].v) || 0;
-      return sendJson(res, 200, { users: r.rows.map(u => ({ id: u.id, username: u.username, firstName: u.first_name, lastName: u.last_name, elo: u.elo, photoData: u.photo_data || null, isPersona: u.is_persona === 1, rank: Number(u.rank), pro: !!u.pro })), personasVersion });
+      return sendJson(res, 200, { users: r.rows.map(u => {
+        const pf = leaderboardPhotoFields(u.photo_data, knownPhotos[(u.is_persona === 1 ? 'p' : 'u') + ':' + u.id]);
+        return { id: u.id, username: u.username, firstName: u.first_name, lastName: u.last_name, elo: u.elo, photoData: pf.photoData, photoHash: pf.photoHash, isPersona: u.is_persona === 1, rank: Number(u.rank), pro: !!u.pro };
+      }), personasVersion });
     }
     // v176: the cheap roster-version check. GET /api/leaderboard
     // carries the same number, but a client that only wants to know

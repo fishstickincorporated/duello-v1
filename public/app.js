@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 311;
+const APP_VERSION = 312;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2908,7 +2908,12 @@ async function ensureGlobalRows() {
   const epoch = globalRowsEpoch;
   const p = (async () => {
     let rows = null, version = null, fromCache = false;
-    try { const d = await api('/api/leaderboard'); rows = d.users || []; version = (d && typeof d.personasVersion === 'number') ? d.personasVersion : null; fromCache = false; cacheGlobalRows(rows, version); }
+    // v312: send the fingerprints of the photos already held, so the
+    // server omits those bytes; fill the omitted ones back from the
+    // snapshot BEFORE persisting, so the offline cache stays complete.
+    const photoSnapshot = knownLeaderboardPhotos();
+    const knownParam = Object.keys(photoSnapshot.known).length ? ('?known=' + encodeURIComponent(JSON.stringify(photoSnapshot.known))) : '';
+    try { const d = await api('/api/leaderboard' + knownParam); rows = d.users || []; fillLeaderboardPhotos(rows, photoSnapshot); version = (d && typeof d.personasVersion === 'number') ? d.personasVersion : null; fromCache = false; cacheGlobalRows(rows, version); }
     catch (err) {
       deadSession(err);
       // Offline (v107): fall back to the last-known rows instead of
@@ -2999,6 +3004,62 @@ function cacheGlobalRows(users, version) {
 }
 function loadCachedGlobalRows() {
   try { const o = JSON.parse(storeGet('duello_lb_global') || 'null'); return (o && Array.isArray(o.users)) ? o : null; } catch { return null; }
+}
+// v312 (Jeff, Dec 16, 2026 — bandwidth): the leaderboard photo cache.
+// photoHash is a small deterministic string hash (cyrb53) — the SAME
+// code runs in server.js, so the two sides agree on a photo's
+// fingerprint without sending bytes. The client sends the fingerprints
+// of the photos it already holds with the leaderboard fetch (?known=);
+// the server omits photoData where the fingerprint matches and always
+// sends photoHash. fillLeaderboardPhotos restores the omitted photos
+// from the snapshot taken before the fetch; a changed photo arrives
+// with its bytes and replaces the cached copy; a removed photo arrives
+// with photoHash null and the cached copy is dropped.
+function photoHash(s) {
+  if (!s) return null;
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0, ch; i < s.length; i++) {
+    ch = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
+  h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
+  h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+}
+function lbPhotoKey(u) { return (u && u.id != null) ? ((u.isPersona ? 'p' : 'u') + ':' + u.id) : null; }
+// Snapshot of the photos this client already holds: the persisted
+// leaderboard cache first (survives a cold start), overlaid with the
+// in-memory rows (covers a persisted write that failed). Returns
+// { known: {key: hash}, photos: {key: photoData} }.
+function knownLeaderboardPhotos() {
+  const known = {}, photos = {};
+  const take = (rows) => {
+    for (const u of (rows || [])) {
+      const k = lbPhotoKey(u);
+      if (!k || !u.photoData) continue;
+      known[k] = photoHash(u.photoData);
+      photos[k] = u.photoData;
+    }
+  };
+  try { const cached = loadCachedGlobalRows(); take(cached && cached.users); } catch {}
+  take(globalRows);
+  return { known, photos };
+}
+// Restore photos the server omitted because the client already holds
+// them (photoData null + photoHash matching the snapshot). A row whose
+// photoHash differs from the snapshot keeps photoData null — that is a
+// removed photo, not an omitted one.
+function fillLeaderboardPhotos(rows, snapshot) {
+  for (const u of (rows || [])) {
+    if (u.photoData) continue;
+    const k = lbPhotoKey(u);
+    if (!k || !u.photoHash) continue;
+    if (snapshot && snapshot.known[k] === u.photoHash && snapshot.photos[k]) u.photoData = snapshot.photos[k];
+  }
+  return rows;
 }
 function cacheServerFriends(d) {
   try { storeSet('duello_friends', JSON.stringify({ friends: d.friends || [], incoming: d.incoming || [], outgoing: d.outgoing || [], savedAt: new Date().toISOString() })); } catch {}
@@ -3508,17 +3569,18 @@ $('challengeDeclineBtn').onclick = async () => {
 // Accept or Decline (or the challenger cancelling, which closes it
 // on its own via maybeShowChallengeModal).
 // Challenges arrive while any screen is open, so poll for them every
-// 5 seconds wherever you are — no push notification exists, and a
+// 2 seconds wherever you are — no push notification exists, and a
 // 60-second challenge cannot wait for the next manual refresh. Runs
 // once, guarded by token. The Friends rows and the window share one
-// fetch per cycle.
+// fetch per cycle. v312 (Jeff, Dec 16, 2026): 5s -> 2s so a challenge
+// shows up almost instantly — deliberately more traffic, his call.
 let challengePollTimer = null;
 function startChallengePoll() {
   if (challengePollTimer) return;
   challengePollTimer = setInterval(() => {
     if (!token) return;
     checkIncomingChallenges();
-  }, 5000);
+  }, 2000);
 }
 async function checkIncomingChallenges() {
   if (!token) return;
@@ -3527,7 +3589,7 @@ async function checkIncomingChallenges() {
   renderIncomingChallenges(list);
   maybeShowChallengeModal(list);
   // v187: a friend / text-challenge link deferred by a game (or
-  // by an open challenge window) lands here — the 5s poll and the
+  // by an open challenge window) lands here — the 2s poll and the
   // post-game stat window both re-check the stash.
   try { maybeOpenFriendDeepLink(); } catch {}
   try { maybeOpenChallengeDeepLink(); } catch {}

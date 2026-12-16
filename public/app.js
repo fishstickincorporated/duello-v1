@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 309;
+const APP_VERSION = 310;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -1498,6 +1498,18 @@ function enablePuzzlePlacedDrag(el, p) {
           }
         }
       }
+      // v310: swipe toward the rack — same gesture as the game board
+      // (v308): the pointer is below the board and the drag is clearly
+      // downward. No precise slot needed: the tile returns to its own
+      // rack slot (recall). The precise rack drop above still wins
+      // when the pointer is over a slot.
+      const puzzleBoardEl = $('puzzleBoard');
+      if (puzzleBoardEl && isSwipeToRack(startX, startY, e.clientX, e.clientY, puzzleBoardEl.getBoundingClientRect())) {
+        drop = { kind: 'rack', slot: p.rackIndex, mode: 'swipe' };
+        const slotEl = rackEl && rackEl.querySelectorAll('.tile')[p.rackIndex];
+        if (slotEl) { rackSlotEl = slotEl; slotEl.style.outline = '2px solid #ffd166'; }
+        return;
+      }
       drop = null; return;
     }
     // The tile's own cell is placed, not free, so nearestEmptyCell
@@ -1518,6 +1530,9 @@ function enablePuzzlePlacedDrag(el, p) {
     const st = puzzleBoardState; if (!st) return;
     if (!wasMoved) { puzzleRecallPlaced(p); return; }
     if (myDrop && myDrop.kind === 'rack') {
+      // v310: swipe toward the rack — back to its own rack slot
+      // (recall), no slot precision needed (mirrors the game, v308).
+      if (myDrop.mode === 'swipe') { puzzleRecallPlaced(p); return; }
       const orig = p.rackIndex, target = myDrop.slot;
       if (target === orig) { puzzleRecallPlaced(p); return; }
       if (myDrop.mode === 'open') {
@@ -4173,7 +4188,15 @@ $('puzzleBoardHintBtn').onclick = puzzleBoardHint;
 // v307 (Jeff, Dec 15, 2026): puzzle tap-to-place is instant too —
   // same press-not-lift fix as the game board (see the cell
   // pointerdown above). The click stays as the fallback.
-  $('puzzleBoard').addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const c = e.target.closest('.cell'); if (c) puzzleBoardTapCell(+c.dataset.r, +c.dataset.c); });
+  $('puzzleBoard').addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const c = e.target.closest('.cell'); if (!c) return; const r = +c.dataset.r, col = +c.dataset.c;
+    // v310: a press on a placed tile starts its drag (enablePuzzlePlacedDrag)
+    // and its tap-recall lands on pointerup — the press must not recall
+    // here. v307 called puzzleBoardTapCell on press, which recalled the
+    // tile in state while puzzleDragLive blocked the render, and the
+    // pointerup recall then found the tile already gone and rendered
+    // nothing — the tap looked dead and state/display drifted apart.
+    const st = puzzleBoardState; if (st && st.placed.some(p => p.row === r && p.col === col)) return;
+    puzzleBoardTapCell(r, col); });
   $('puzzleBoard').onclick = (e) => { if (suppressNextClick) { suppressNextClick = false; return; } const c = e.target.closest('.cell'); if (c) puzzleBoardTapCell(+c.dataset.r, +c.dataset.c); };
 // Matchmaking, not an instant game: Play Online (the globe) shows a
 // searching screen that ticks for a random 2-3 seconds, then makes

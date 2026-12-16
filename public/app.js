@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 307;
+const APP_VERSION = 308;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -354,6 +354,12 @@ function puzzleSavePlay(dateKey, placements, score) {
   if (!times[dateKey]) times[dateKey] = new Date().toISOString();
   puzzleWriteStore(set, moves, times, best);
   if (isNewBest && token && !isOffline()) api('/api/daily-puzzle/solve', { method: 'POST', body: JSON.stringify({ date: dateKey, placements: moves[dateKey] || undefined, solvedAt: times[dateKey], bestScore: score }) }).catch(() => {});
+  // v308: a new best changes the Average puzzle score — refresh the
+  // profile stats in the background so the tab shows it. The first
+  // solve of the day is always a new best, so this also covers a
+  // fresh completion; a worse word changes nothing, so it refreshes
+  // nothing. Fire-and-forget, shared in-flight.
+  if (isNewBest) { try { refreshProfileStats(); } catch {} }
   return isNewBest;
 }
 // v191: a day's best percentage — best score / that day's optimal,
@@ -2565,6 +2571,8 @@ $('tabHome').onclick = () => { hapticLight(); show('homeScreen'); };
 // because a rejected session inside renderProfileUI would bounce
 // the user to sign-in from a background load.
 let homeTabsPreloaded = false;
+// v308: the one delayed profile retry (see preloadHomeTabs run) —
+let profileWarmRetryScheduled = false;
 function preloadHomeTabs() {
   if (homeTabsPreloaded || !token || !me) return;
   homeTabsPreloaded = true;
@@ -2598,6 +2606,16 @@ function preloadHomeTabs() {
     // profile, and the photo warm below uses me when the fetch failed.
     try { d = await api('/api/me'); } catch {}
     try { await renderProfileUI(d); } catch {}
+    // v308: if the profile still is not loaded (the boot fetch failed
+    // and there was no cache), retry ONCE after 30s — the
+    // homeTabsPreloaded latch means the preload never runs again
+    // this session, so without a retry the first Profile tap would
+    // pay a cold fetch. One retry only, no loop; the tab tap and
+    // the post-game refresh cover anything later.
+    if (!profileData && !profileWarmRetryScheduled) {
+      profileWarmRetryScheduled = true;
+      setTimeout(() => { if (!profileData) refreshProfileStats().catch(() => {}); }, 30000);
+    }
     // Warm the user's photo so it paints instantly when the Profile
     // tab is tapped: an <img> inside a hidden screen is only decoded
     // when the screen shows, so decode it here (during the intro) and
@@ -4869,6 +4887,24 @@ function humanOutOfTime() {
   const humanRemaining = Math.max(0, game.clocks.turn === 'human' ? game.clocks.human - (Date.now() - gameFetchAt) : game.clocks.human);
   return humanRemaining <= 0;
 }
+// v308: the mirror — the OPPONENT's clock is at 0. Read from the RAW
+// server clocks, never the extrapolated display clock: the byoyomi
+// arm (tickClocks, v260) uses the same rule, because an extrapolated
+// 0 can transiently precede the server's 0, and the server's
+// /time-expired validation (settleClock) only passes on a real 0.
+// For offline games the raw clocks ARE the authoritative local
+// clocks (the tick zeroes the bot clock in the bot-0 branch). A
+// correct late flip beats a wrong early one.
+function botOutOfTime() {
+  if (!game || game.status !== 'active') return false;
+  return game.clocks.bot <= 0;
+}
+// v308: the opponent is out of time and you are ahead — the "Exit"
+// state (mirror of the v251 out-of-time-and-losing exit). Losing or
+// tied is NOT this state.
+function oppOutOfTimeWinning() {
+  return botOutOfTime() && !!(game && game.scores && game.scores.human > game.scores.bot);
+}
 // v138: a bot game (Doppelgänger/Fishstick) with no moves played
 // yet is a free exit — forfeiting records nothing, so the button
 // reads "Exit" instead of "Forfeit". Persona and real-player games
@@ -4877,8 +4913,10 @@ function humanOutOfTime() {
 // out. Out of time reads "Exit" ONLY when losing (v251, Jeff Dec 4,
 // 2026: his 168-101 win showed "Exit" while winning) — a winning or
 // tied out-of-time player still reads "Forfeit", matching the click
-// path (wasOutOfTime && wasLosing). No button anywhere in the game
-// says "Leave" anymore.
+// path (wasOutOfTime && wasLosing). v308 (Jeff, Dec 15, 2026) is the
+// mirror: the OPPONENT out of time while you are WINNING also reads
+// "Exit" — you can leave and still win (oppOutOfTimeWinning). No
+// button anywhere in the game says "Leave" anymore.
 function isFreeExitBotGame() {
   return !!(game && (game.botType === 'competitive' || game.botType === 'fishstick')
     && Array.isArray(game.moveLog) && game.moveLog.filter((e) => !e || !e.passed).length === 0);
@@ -4888,6 +4926,9 @@ function forfeitLabel() {
   // v251: out-of-time "Exit" is gated on losing — winning or tied
   // stays "Forfeit" (same comparison as the click path's wasLosing).
   if (humanOutOfTime() && game && game.scores && game.scores.human < game.scores.bot) return 'Exit';
+  // v308: the mirror — opponent out of time and you are winning
+  // reads "Exit" too (same helper as the click path).
+  if (oppOutOfTimeWinning()) return 'Exit';
   return 'Forfeit';
 }
 // After your time expires AND you are losing, the Forfeit button reads
@@ -6877,6 +6918,13 @@ function tickClocks() {
       if (!timeoutFetching && Date.now() - timeoutLastAttempt > 1000) handleTimeoutFetch();
     }
   }
+  // v308: the Forfeit/Exit label must flip LIVE when a clock hits 0
+  // mid-game (and flip back if the score flips while the opponent
+  // is out of time) — renderGame alone only re-labels on a render,
+  // so the tick re-checks every 100ms. Cheap: updateForfeitLabel
+  // only writes when the label changes, and never overwrites the
+  // armed "SURE?" confirm.
+  if (game && game.status === 'active') updateForfeitLabel();
   botWatchdog();
 }
 setInterval(tickClocks, 100);
@@ -9799,6 +9847,31 @@ $('forfeitBtn').onclick = armButton($('forfeitBtn'), () => forfeitLabel(), async
     goHome();
     return;
   }
+  // v308 (Jeff, Dec 15, 2026): the mirror of the out-of-time exit —
+  // the OPPONENT's time expired and you are WINNING: "Exit" ends
+  // the game as YOUR win (winner by score), no stat window, home
+  // at once. Offline games end locally; online games end through
+  // /time-expired, which the server validates as the byoyomi state
+  // (one clock at 0, the other running) and ends 'Shot clock
+  // expired', winner by score — the same end the countdown would
+  // have produced. Losing or tied stays "Forfeit" (forfeitLabel).
+  // byoyomiEnding + clearByoyomi stop the live 9s countdown from
+  // firing endByoyomiGame while the POST is in flight; a failed
+  // POST drops the guard so the tick re-arms and the game goes on.
+  if (oppOutOfTimeWinning()) {
+    byoyomiEnding = true; clearByoyomi();
+    if (game.offline) { statShownGameId = game.id; endLocalGame('Shot clock expired', 'human'); goHome(); return; }
+    try {
+      const out = await api(`/api/games/${game.id}/time-expired`, { method: 'POST' });
+      game = out; gameAppliedSeq = gameFetchSeq; gameFetchAt = Date.now(); pending = [];
+      statShownGameId = game.id; goHome();
+    } catch (e) {
+      byoyomiEnding = false;
+      $('status').textContent = (isNetworkError(e) || isOffline()) ? 'Exit needs a connection — reconnect to exit.' : 'Exit is not available right now — the game continues.';
+      renderGame();
+    }
+    return;
+  }
   // Offline games forfeit locally: the forfeiter loses, no server call.
   if (game && game.offline) { doLocalForfeit(); return; }
   let forfeitOk = true;
@@ -9830,7 +9903,12 @@ $('forfeitBtn').onclick = armButton($('forfeitBtn'), () => forfeitLabel(), async
   } else {
     renderGame();
   }
-}, () => isFreeExitBotGame() ? '' : 'you lose');
+}, () => {
+  if (isFreeExitBotGame()) return '';
+  // v308: the opponent-out-of-time exit ends the game as YOUR win.
+  if (oppOutOfTimeWinning()) return 'you win';
+  return 'you lose';
+});
 async function doPlay() {
   // Unstick first, and clear the drag's click-suppression flag: after a
   // drag, suppressNextClick stayed true until an empty cell was tapped,
@@ -10947,6 +11025,25 @@ function enableRackDrag(el, idx) {
 // visible in both its old square and the ghost mid-drag). The tile
 // is hidden when the drag first moves, and restored in cleanup()
 // (drop, cancel, tap) so a cancelled drag puts it back.
+// v308 (Jeff, Dec 15, 2026): a quick drag TOWARD the rack returns a
+// placed tile to its rack slot without needing to land on a slot —
+// the old path only fired inside the rack's own rectangle, a thin
+// strip that needs too much precision. A drag whose pointer ends
+// below the board's bottom edge, having moved down at least this
+// far from the press and predominantly downward, counts as a swipe
+// toward the rack. 40px is well above the 8px nudge threshold, so
+// a short accidental nudge never yanks a tile off the board.
+const SWIPE_RACK_MIN_DOWN_PX = 40;
+// v308: the swipe-to-rack predicate — the pointer is below the
+// board's bottom edge (inside the board's horizontal span), has
+// moved down at least SWIPE_RACK_MIN_DOWN_PX from the press, and
+// the drag is predominantly downward. Pure function of the press
+// point, the pointer point and the board rect, so it is testable.
+function isSwipeToRack(startX, startY, x, y, boardRect) {
+  if (!boardRect) return false;
+  const down = y - startY, side = Math.abs(x - startX);
+  return y > boardRect.bottom && x >= boardRect.left - 12 && x <= boardRect.right + 12 && down >= SWIPE_RACK_MIN_DOWN_PX && down >= side;
+}
 function enablePlacedDrag(el, pend) {
   // v233: document-level drag, same as enableRackDrag — no pointer
   // capture, so a renderGame rebuild (opponent's move landing
@@ -10999,6 +11096,17 @@ function enablePlacedDrag(el, pend) {
           }
         }
       }
+      // v308: swipe toward the rack — the pointer is below the board
+      // and the drag is clearly downward. No precise slot needed:
+      // the tile returns to its own rack slot (recall). The precise
+      // rack drop above still wins when the pointer is over a slot.
+      const boardEl = $('board');
+      if (boardEl && isSwipeToRack(startX, startY, e.clientX, e.clientY, boardEl.getBoundingClientRect())) {
+        drop = { kind: 'rack', slot: pend.rackIndex, mode: 'swipe' };
+        const slotEl = rackEl && rackEl.children[pend.rackIndex];
+        if (slotEl) { rackSlotEl = slotEl; slotEl.style.outline = '2px solid #ffd166'; }
+        return;
+      }
       drop = null; return;
     }
     // The tile's own cell is pending, not a board letter, so it is not free;
@@ -11025,6 +11133,9 @@ function enablePlacedDrag(el, pend) {
       // v233: a pre-placed tile can be dragged back to the rack on the
       // opponent's turn too — canPlaceOrPrePlace covers both turns.
       if (!canPlaceOrPrePlace()) return;
+      // v308: swipe toward the rack — back to its own rack slot
+      // (recall), no slot precision needed.
+      if (myDrop.mode === 'swipe') { recallTile(pend); return; }
       const orig = pend.rackIndex, target = myDrop.slot;
       if (target === orig) { recallTile(pend); return; }
       if (myDrop.mode === 'open') {
@@ -11277,14 +11388,32 @@ function rewarmProfile() {
 // failure (offline, dead session) it does nothing at all — no
 // redirect, no cache fallback: the local merge still shows the game
 // if it is a local one, and the next profile open fetches fresh.
+// v308 (Jeff, Dec 15, 2026): the profile stats are kept warm in
+// the background — this is the single warm entry, called on app
+// start (preload), after a game ends, after a puzzle best, and from
+// the profile tab itself. Two changes: it no longer requires
+// profileData to already exist (the old guard made the post-game
+// refresh a no-op in exactly the broken case — preload failed, so
+// nothing was ever loaded), and concurrent calls share one
+// in-flight fetch instead of starting a second (a tab tap racing a
+// warm joins it instead of duplicating it). The load goes through
+// the same server + local-unsynced merge as the tab load
+// (renderStatsList / mergedStatsForScope), so offline games are
+// still counted.
+let profileWarmInFlight = null;
 async function refreshProfileStats() {
-  if (!token || !profileData) return;
-  let d = null;
-  try { d = await api('/api/me'); } catch { return; }
-  if (!d || !d.user) return;
-  profileData = d; me = d.user; persistMe(); cacheProfileData(d);
-  try { renderStatsList(); } catch {}
-  try { drawEloChart(); } catch {}
+  if (!token) return;
+  if (profileWarmInFlight) return profileWarmInFlight;
+  profileWarmInFlight = (async () => {
+    let d = null;
+    try { d = await api('/api/me'); } catch { return; }
+    if (!d || !d.user) return;
+    profileData = d; me = d.user; persistMe(); cacheProfileData(d);
+    try { renderStatsList(); } catch {}
+    try { drawEloChart(); } catch {}
+  })();
+  profileWarmInFlight.finally(() => { profileWarmInFlight = null; });
+  return profileWarmInFlight;
 }
 function fmt1(v) { return (Number(v) || 0).toFixed(1); }
 // v293: profile 2/3-letter row text — "## of 109 (##%)", whole-number %.
@@ -11931,11 +12060,25 @@ window.addEventListener('resize', () => { if (perfChartModalDef && !$('perfChart
 window.addEventListener('orientationchange', () => { if (perfChartModalDef && !$('perfChartModal').classList.contains('hidden')) drawPerfChart(perfChartModalDef); });
 // v195: draw synchronously from the cached profile, so the chart is
 // there the moment the tab opens — no blank frame, no fetch wait.
-// (When profileData is null the fetch-then-render path runs instead.)
-$('tabProfile').onclick = () => { hapticLight(); show('profileScreen'); if (!profileData) renderProfileUI(); else drawEloChart(); };
+// v308 (Jeff, Dec 15, 2026): open the profile tab cache-first —
+// when nothing is loaded yet, paint the last-known profile at once
+// (renderProfileUI with the cached payload renders synchronously,
+// no blank wait) and refresh silently behind it, instead of
+// blanking while /api/me runs. No cache at all falls back to the
+// plain fetch path. The in-flight guard in refreshProfileStats
+// means a tap racing a warm never fetches twice.
+function openProfileTab() {
+  hapticLight(); show('profileScreen');
+  if (!profileData) {
+    const cached = loadCachedProfileData();
+    if (cached) { renderProfileUI(cached).catch(() => {}); refreshProfileStats().catch(() => {}); return; }
+    renderProfileUI();
+  } else drawEloChart();
+}
+$('tabProfile').onclick = openProfileTab;
 // Tapping your own pfp on the home screen opens the profile tab
 // (v133): exactly what the profile tab does.
-$('homePfp').onclick = () => { hapticLight(); show('profileScreen'); if (!profileData) renderProfileUI(); else drawEloChart(); };
+$('homePfp').onclick = openProfileTab;
 $('homePfp').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('homePfp').onclick(); } });
 // Game History (v123, item 6; renamed v124): the finished games list, from the
 // server (GET /api/games). Each row shows the opponent's pic and

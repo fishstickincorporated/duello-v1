@@ -2,7 +2,8 @@
 // One file, two runtimes: Node loads it with require(), the browser with
 // <script src="/engine.js">. The only impure input is the WORDS set,
 // injected through createEngine(wordSet) — the server builds it from
-// data/words.txt (fs), the client from GET /api/words (fetch).
+// data/words.txt (fs), the client from the bundled words.txt (fetch,
+// v311 — the dictionary is offline-only, downloaded with the build).
 // Extracted verbatim from server.js (v104) by /tmp/v105-extract-engine.js;
 // the v105 parity harness proves the extraction changed nothing.
 (function (root, factory) {

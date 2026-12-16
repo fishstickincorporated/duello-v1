@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 310;
+const APP_VERSION = 311;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -7396,21 +7396,23 @@ function beginBotTurn() {
 let validateInFlight = null, lastValidate = null, lastValidatePlacements = null, playInFlight = false, passInFlight = false, validateSeq = 0;
 // Instant local pre-check: the full word list, fetched once (kicked off at
 // game start, during the countdown) and kept in memory. Until it loads, the
-// v295 (Jeff, Dec 14, 2026 — standing rule): the dictionary the
-// app uses — validation, the Dictionary screen, the counts/lists —
-// is the server's CURRENT dictionary on every device and build,
-// never the copy the device has bundled or cached. An old build
-// must not keep playing/searching/counting against an old word
-// list. Whenever online, the live server endpoint wins
-// (cache-busted, so no HTTP/service-worker cache can serve a stale
-// copy — the old ?v=APP_VERSION key alone did not fix this: on an
-// old build the key is pinned to the old version and the cached
-// response is the old list, the v231 TestFlight-167 lesson). The
-// bundled copy is only a fallback for genuine offline play, and the
-// last-fetched live copy is persisted (dictStorePut) so the offline
-// fallback converges to current instead of staying stale forever.
-// One live fetch per session, shared with the counts filter
-// (ensureCurrentWords) so validation and the counts never disagree.
+// v311 (Jeff, Dec 16, 2026 — supersedes the Dec 14, 2026 standing
+// rule): the dictionary is totally offline — downloaded only with
+// the app build, never fetched per session. The dictionary the app
+// uses — validation, the Dictionary screen, the counts/lists — is
+// the copy bundled in the build (www/words.txt), kept byte-identical
+// to the server's data/words.txt at build time, so the bundle IS the
+// current dictionary for the build running it. The server still
+// validates multiplayer from its own data/words.txt directly, and
+// its dictionary endpoint stays live for any future use — but no
+// session path in the app calls it. (Why this is safe now: the old
+// live-first rule existed because an old build's bundled copy could
+// go stale against a server-side dictionary change — the v231
+// TestFlight-167 lesson. That staleness only ever lasted until the
+// next app update, which is exactly the cadence Jeff chose here:
+// a dictionary change ships with the next build, and until then the
+// whole app — validation, counts, lists — agrees on the build's
+// list, so nothing can disagree mid-session.)
 function parseWordsText(txt) {
   const set = new Set();
   for (const line of (txt || '').split('\n')) { const w = line.trim().toUpperCase(); if (w) set.add(w); }
@@ -7426,24 +7428,13 @@ function ensureLocalWords() {
       try { if (typeof DuelloEngine !== 'undefined' && DuelloEngine.createEngine) { localEngine = DuelloEngine.createEngine(localWords); ensureSolverWorker(); } } catch {}
     };
     localWordsPromise = (async () => {
-      // 1) Live first: the server's current dictionary (shared
-      // promise with ensureCurrentWords — one fetch per session).
-      try {
-        const live = await ensureCurrentWords();
-        if (live && live.size) { localWords = live; finish(); return localWords; }
-      } catch {}
-      // 2) Last-fetched persisted copy (offline, or the live fetch
-      // failed) — current as of the last time the device was online.
-      try {
-        const saved = await dictStoreGet();
-        if (saved) {
-          const set = parseWordsText(saved);
-          if (set.size) { localWords = set; finish(); return localWords; }
-        }
-      } catch {}
-      // 3) Bundled copy (Capacitor) / versioned API URL (web) —
-      // genuine offline fallback only, never the first choice.
-      const url = (typeof window !== 'undefined' && window.Capacitor) ? 'words.txt?v=' + APP_VERSION : API_BASE + '/api/words?v=' + APP_VERSION;
+      // The bundled copy is the dictionary — one load per session,
+      // no network fetch at all. Under Capacitor this resolves to
+      // the app bundle (www/words.txt); on the web the same relative
+      // fetch applies (the playable web app is gone, so that path
+      // is inert). The old live-first step, the persisted-copy step
+      // and the per-session download are all gone.
+      const url = 'words.txt?v=' + APP_VERSION;
       try {
         const r = await fetch(url);
         if (!r.ok) throw new Error('words');
@@ -7454,35 +7445,6 @@ function ensureLocalWords() {
     })();
   }
   return localWordsPromise;
-}
-
-// The CURRENT dictionary, fetched live from the server — never the
-// bundled copy, which may be stale on an old build — used to filter
-// local-only words for the profile counts (mergeProfileStats) and
-// as the live source for ensureLocalWords above. One fetch per
-// session, cache-busted (Date.now) so no HTTP or service-worker
-// cache can serve a stale copy; only fetched when needed (a game
-// needs validation, the Dictionary screen opens, or local stats
-// exist to filter). Resolving rebuilds the local stats so the
-// filtered local words join the counts. A failed fetch returns null
-// (and clears the promise so a later call retries) — the merge fails
-// closed to server-only until then.
-let currentWords = null, currentWordsPromise = null;
-function ensureCurrentWords() {
-  if (currentWords) return Promise.resolve(currentWords);
-  if (!currentWordsPromise) {
-    const url = API_BASE + '/api/words?v=' + APP_VERSION + '&cb=' + Date.now();
-    currentWordsPromise = fetch(url).then(r => { if (!r.ok) throw new Error('words'); return r.text(); }).then(txt => {
-      const set = parseWordsText(txt);
-      currentWords = set;
-      // Persist the live copy so genuine offline play uses it
-      // instead of the stale bundle (fire-and-forget).
-      try { dictStorePut(txt); } catch {}
-      try { if (typeof refreshOfflineTotals === 'function') refreshOfflineTotals(); } catch {}
-      return set;
-    }).catch(() => { currentWordsPromise = null; return null; });
-  }
-  return currentWordsPromise;
 }
 
 // ---------- v106 offline play ----------
@@ -7813,27 +7775,24 @@ function mergeProfileStats(server, local) {
   // always agree. Unique words union the same way now that the
   // server returns the set — the old "cannot union against" rule
   // is gone for them too; only avgGameScore still keeps the server
-  // value. (v295 standing rule: the unions below filter the local
-  // sets against the server's CURRENT dictionary — never the
-  // device's bundled copy.)
-  // v295 (Jeff, Dec 14, 2026 — standing rule): the 2-letter,
-  // 3-letter and unique-words counts/lists must always be accurate
-  // to the CURRENT dictionary, no matter the device. The device's
-  // bundled dictionary may be stale (old build), so NOTHING in
-  // this merge trusts localWords — this is the single enforcement
-  // point, and the filters below are the only ones that matter.
-  // The authoritative sources are:
+  // value.
+  // v311 (Jeff, Dec 16, 2026 — supersedes the Dec 14, 2026 standing
+  // rule): the bundled dictionary IS the current dictionary for the
+  // build running it, so the merge trusts localWords again — this is
+  // the single enforcement point, and the filters below are the only
+  // ones that matter. The authoritative sources are:
   // - 2/3-letter: the server's current-dictionary sets, which ride
   //   in the profile response itself (server.dictTwoLetter /
   //   server.dictThreeLetter) — no fetch, no race, works offline.
   //   A response without them (stale cached profile) fails closed
   //   to server-only.
-  // - unique words: the live current dictionary (currentWords),
-  //   fetched from the server endpoint when local stats exist.
-  //   While it is unavailable the local list is dropped — server
-  //   only — and the fetch resolution rebuilds the stats.
-  // The old load-race flicker is gone by construction: the merge
-  // never consults the bundled dictionary at all.
+  // - unique words: the bundled dictionary (localWords), loaded once
+  //   per session from the build. While it is unavailable the local
+  //   list is dropped — server only — and the load resolution
+  //   rebuilds the stats.
+  // The old load-race flicker is gone by construction: the bundle
+  // loads once at boot and never changes mid-session, so the merge
+  // can never see two different dictionaries.
   const dictTwo = Array.isArray(server.dictTwoLetter) ? new Set(server.dictTwoLetter) : null;
   const dictThree = Array.isArray(server.dictThreeLetter) ? new Set(server.dictThreeLetter) : null;
   const localTwo = dictTwo ? (local.twoLetterWords || []).filter((w) => typeof w === 'string' && dictTwo.has(w)) : [];
@@ -7844,16 +7803,16 @@ function mergeProfileStats(server, local) {
   st.threeLetterWords = [...threeSet].sort();
   st.uniqueTwoLetter = twoSet.size;
   st.uniqueThreeLetter = threeSet.size;
-  if (currentWords) {
-    const uniqSet = new Set([...(server.uniqueWordsList || []), ...(local.uniqueWordsList || []).filter((w) => typeof w === 'string' && currentWords.has(w))]);
+  if (localWords) {
+    const uniqSet = new Set([...(server.uniqueWordsList || []), ...(local.uniqueWordsList || []).filter((w) => typeof w === 'string' && localWords.has(w))]);
     st.uniqueWordsList = [...uniqSet].sort();
     st.uniqueWords = uniqSet.size;
   } else {
     // Fail closed: the local unique-words list is dropped entirely
-    // until the live current dictionary arrives. Kick off that
-    // fetch (once per session) when there are local words to
-    // filter and we are online; its resolution rebuilds the stats.
-    if ((local.uniqueWordsList || []).length && typeof isOffline === 'function' && !isOffline() && typeof ensureCurrentWords === 'function') ensureCurrentWords();
+    // until the bundled dictionary loads. Kick off that load (once
+    // per session) when there are local words to filter; its
+    // resolution rebuilds the stats.
+    if ((local.uniqueWordsList || []).length && typeof ensureLocalWords === 'function') ensureLocalWords().then(() => { try { if (typeof refreshOfflineTotals === 'function') refreshOfflineTotals(); } catch {} }).catch(() => {});
     st.uniqueWordsList = [...(server.uniqueWordsList || [])].sort();
     st.uniqueWords = server.uniqueWords || 0;
   }

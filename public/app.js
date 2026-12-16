@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 308;
+const APP_VERSION = 309;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -6155,7 +6155,10 @@ function renderGame() {
   // play's stays off. A pass leaves no bubble. A play still in flight
   // keeps its optimistic bubble on the just-played word instead of
   // leaving the board bare until the server reply lands.
-  if (!document.querySelector('.play-bubble') && game.lastCells && game.lastCells.length) {
+  // v309: never re-attach the last-play bubble while the stat window
+  // is open — the bubble (z-index:50) paints above the window
+  // (z-index:10), so it showed through on top of the stat cards.
+  if ($('statWindow').classList.contains('hidden') && !document.querySelector('.play-bubble') && game.lastCells && game.lastCells.length) {
     if (pending.length && playInFlight && lastValidate && lastValidate.valid && lastValidate.mainCells && lastValidate.mainCells.length) {
       attachBubble(lastValidate.score, lastValidate.mainCells[lastValidate.mainCells.length - 1], 'last');
     } else if (!pending.length) {
@@ -7367,7 +7370,7 @@ function beginBotTurn() {
   botTimer = setTimeout(pollBotTurn, delay);
 }
 
-let validateInFlight = null, lastValidate = null, lastValidatePlacements = null, playInFlight = false, validateSeq = 0;
+let validateInFlight = null, lastValidate = null, lastValidatePlacements = null, playInFlight = false, passInFlight = false, validateSeq = 0;
 // Instant local pre-check: the full word list, fetched once (kicked off at
 // game start, during the countdown) and kept in memory. Until it loads, the
 // v295 (Jeff, Dec 14, 2026 — standing rule): the dictionary the
@@ -9486,6 +9489,13 @@ function applyValidationVerdict(v) {
   // verdict for tiles pre-placed while already out of time) must
   // not overwrite the out-of-time line or re-enable Play/Queue.
   if (humanOutOfTime()) { showOutOfTimeStatus(); return; }
+  // v309: a verdict for a placement that was already submitted (a play
+  // or pass is in flight) is stale — the status line stays on the
+  // waiting line the tap already set. The snapshot check below only
+  // catches CHANGED pending; during a flight pending is unchanged
+  // (it clears when the reply lands), so this guard is the one that
+  // stops the flash.
+  if (playInFlight || passInFlight) return;
   const oppTurn = game && game.clocks.turn !== 'human';
   if (v.valid) {
     // v234: on the opponent's turn a valid pre-placement reads
@@ -9541,6 +9551,14 @@ async function updateStatus() {
     lastValidate = null; lastValidatePlacements = null;
     return;
   }
+  // v309 (Jeff, Dec 15, 2026): a submitted move is in flight (play or
+  // pass) — the placement is already committed, so it must never be
+  // re-validated as a pre-placement on the opponent's turn. An async
+  // verdict (or the optimal-scan re-render) landing mid-flight used
+  // to flash "Valid move, waiting for ___." until the reply cleared
+  // pending, even with no tiles pre-placed. While a move is in flight
+  // the line just waits.
+  if (playInFlight || passInFlight) { $('status').textContent = game.clocks.turn === 'human' ? 'Your move.' : waitingStatus(); setPlayState('off'); return; }
   // v233: on the opponent's turn, no pre-placed tiles still reads
   // "Waiting for ___."; with tiles placed, the placement is validated
   // exactly like a real one (same texts, same point bubble).
@@ -9792,14 +9810,14 @@ $('passBtn').onclick = armButton($('passBtn'), 'Pass', async () => {
   const passEndsGame = game.lastBy === 'bot' && !!(game.lastBot && game.lastBot.passed);
   game.lastCells = []; game.lastPlacedCells = []; game.lastBy = 'human';
   game.lastHuman = { word: null, points: 0, passed: true };
-  game.clocks.human = Math.max(0, game.clocks.human - clientElapsedMs); game.clocks.turn = 'bot'; gameFetchAt = tapAt; renderGame(); tickClocks();
+  game.clocks.human = Math.max(0, game.clocks.human - clientElapsedMs); game.clocks.turn = 'bot'; gameFetchAt = tapAt; passInFlight = true; renderGame(); tickClocks();
   if (passEndsGame) openProvisionalStatWindow('Final score', winnerByScore());
   const fromHuman = game.clocks.human;
   // v154: the runoff starts before the render (see pollBotTurn) —
   // the render's tick would snap the human clock to the post-pass
   // value first and the animation would jump it back up to fromHuman.
-  try { botTurnTapTime = tapAt; game = await api(`/api/games/${game.id}/pass`, { method: 'POST', body: JSON.stringify({ clientElapsedMs }) }); gameAppliedSeq = gameFetchSeq; gameFetchAt = tapAt; pending = []; animateHumanRunoff(fromHuman, game.clocks.human); renderGame(); beginBotTurn(); }
-  catch { closeProvisionalStatWindow(); game.clocks.turn = 'human'; game.clocks.human = prevHuman; gameFetchAt = prevFetchAt; game.lastCells = prevLastCells; game.lastPlacedCells = prevLastPlacedCells; game.lastBy = prevLastBy; game.lastHuman = prevLastHuman; renderGame(); }
+  try { botTurnTapTime = tapAt; game = await api(`/api/games/${game.id}/pass`, { method: 'POST', body: JSON.stringify({ clientElapsedMs }) }); gameAppliedSeq = gameFetchSeq; gameFetchAt = tapAt; pending = []; passInFlight = false; animateHumanRunoff(fromHuman, game.clocks.human); renderGame(); beginBotTurn(); }
+  catch { passInFlight = false; closeProvisionalStatWindow(); game.clocks.turn = 'human'; game.clocks.human = prevHuman; gameFetchAt = prevFetchAt; game.lastCells = prevLastCells; game.lastPlacedCells = prevLastPlacedCells; game.lastBy = prevLastBy; game.lastHuman = prevLastHuman; renderGame(); }
 }, '-30s');
 $('forfeitBtn').onclick = armButton($('forfeitBtn'), () => forfeitLabel(), async () => {
   // The confirmation tap (armButton only runs this on the second
@@ -10155,13 +10173,37 @@ let statDelayTimer = null, statShownGameId = null;
 // object identity distinguishes optimistic renders (same object)
 // from authoritative replies/polls (fresh object) in renderGame.
 let provisionalStatGameId = null, provisionalStatGameObj = null;
+// v309 (Jeff, Dec 15, 2026): the provisional window shows the real Elo
+// moves at once instead of blank placeholders. The delta is exactly
+// computable client-side — same formula as engine.eloDelta (K=32) and
+// the same inputs the server's endGame uses (your fresh Elo from
+// game.player.elo, the opponent's stored Elo from game.botElo, both
+// already in viewer terms in the serialized game), so it matches the
+// authoritative patch in the normal case; Fishstick moves nobody (0).
+// Best/longest/optimal stay placeholders: moves are never serialized
+// mid-game, so they are not knowable until the reply lands.
+function eloDeltaLocal(me, opp, actual) {
+  const expected = 1 / (1 + Math.pow(10, (opp - me) / 400));
+  return Math.round(32 * (actual - expected));
+}
 function openProvisionalStatWindow(reason, winnerSide) {
   if (!game || game.offline || game.status !== 'active') return false;
   if ($('gameScreen') && $('gameScreen').classList.contains('hidden')) return false;
   if (statShownGameId === game.id || provisionalStatGameId === game.id) return false;
   provisionalStatGameId = game.id; provisionalStatGameObj = game;
+  // v309: the game just ended, so the review origin IS this game —
+  // the Play Again button belongs on the provisional window too,
+  // not only on the patched one (its 10s deadline is stamped at
+  // this first show, the true end of the match).
+  reviewOrigin = 'game';
   const blank = () => ({ best: null, longest: null, optimal: null, total: 0 });
-  showStatWindow({ reason, winner: winnerSide, scores: { human: game.scores.human, bot: game.scores.bot }, human: blank(), bot: blank(), eloDeltaHuman: null, eloDeltaBot: null }, { provisional: true });
+  // v309: real Elo moves now (see above); null only if an input is
+  // missing, in which case the patch fills them as before.
+  const actual = winnerSide === 'human' ? 1 : winnerSide === 'bot' ? 0 : 0.5;
+  const meElo = game.player && typeof game.player.elo === 'number' ? game.player.elo : null;
+  const oppElo = typeof game.botElo === 'number' ? game.botElo : null;
+  const d = (game.botType === 'fishstick') ? 0 : (meElo != null && oppElo != null ? eloDeltaLocal(meElo, oppElo, actual) : null);
+  showStatWindow({ reason, winner: winnerSide, scores: { human: game.scores.human, bot: game.scores.bot }, human: blank(), bot: blank(), eloDeltaHuman: d, eloDeltaBot: d == null ? null : -d }, { provisional: true });
   return true;
 }
 function closeProvisionalStatWindow() {
@@ -10173,6 +10215,10 @@ function closeProvisionalStatWindow() {
   // window (its deadline was stamped at the provisional open).
   if (statShownGameId === gid) statShownGameId = null;
   if (playAgainDeadlineGameId === gid) { playAgainDeadlineGameId = null; playAgainDeadline = 0; }
+  // v309: the end didn't happen, so the review origin is not this
+  // game — put it back, or a later review exit would go home
+  // instead of back to its list.
+  if (game && game.status === 'active') reviewOrigin = 'gamelog';
   clearPlayAgainHideTimer();
   if (!$('statWindow').classList.contains('hidden')) { $('statWindow').classList.add('hidden'); $('gameDim').classList.remove('dimmed'); }
 }
@@ -10206,6 +10252,13 @@ function showStatWindow(stats, opts) {
   // going home, so the refresh there alone would miss it).
   rankCache.clear();
   clearStatDelay(); if (game) statShownGameId = game.id;
+  // v309 (Jeff, Dec 15, 2026): the last-play point bubble (.play-bubble,
+  // z-index:50) paints ABOVE this window (z-index:10) — it resolves in
+  // the root stacking context, so a gold "2" showed through on top of
+  // the stat cards. Hide it while the window is open; the renderGame
+  // tail only re-attaches it while the window is hidden, so dismissing
+  // the window to review the final board brings it back.
+  hideBubble();
   const w = $('statWindow'); w.classList.remove('hidden');
   // v234: Play Again lives on the end-of-game stat window only — not
   // in a history/profile review (a review is history, not a game just

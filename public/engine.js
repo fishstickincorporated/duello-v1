@@ -582,7 +582,7 @@
     // v160 shot clock: an easy move — a low-scoring everyday word.
     // Take the lowest-scoring third of the moves (at least one),
     // prefer everyday words inside that slice, pick randomly. A
-    // persona on the 12s countdown plays quick and weak, like a
+    // persona on the 9s countdown plays quick and weak, like a
     // human rushing a short clock, instead of thinking 20s over a
     // clever play it has no time for.
     if (!moves.length) return null;

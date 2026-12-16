@@ -1736,7 +1736,7 @@ function newGame(user, botType, persona, opponent) {
     // v211: the online shot-clock reset signal — an incrementing
     // sequence + the mover's side, stamped by applyMove (plays) and
     // the pass endpoint (manual passes). serializeGame always sends
-    // both (flipped per viewer); the client's tick resets the 12s
+    // both (flipped per viewer); the client's tick resets the 9s
     // countdown when the sequence grows with the countdown side as
     // the mover. Old rows have neither field (read as 0 / null).
     moveSeq: 0, lastMoveSide: null,
@@ -2557,14 +2557,14 @@ function applyMove(game, side, move, bestScoreBefore, byoyomiRemaining, proposed
   // played. settleClock already ran before applyMove in every path
   // (human play, bot turn), so these are the settled post-move values.
   // v259 (item 1): byoyomi — the shot clock's remaining seconds
-  // (1-12) at the moment the countdown player played this move,
+  // (1-9) at the moment the countdown player played this move,
   // pre-reset. The server does not track the client's byoyomi state,
   // so the client sends it in the /play body (byoyomiRemaining) and
   // the /play handler passes it here; bot moves (server-side turns)
-  // carry none, and the review falls back to the clocks (12) for
+  // carry none, and the review falls back to the clocks (9) for
   // those steps. serializeGame spreads the entry verbatim, so the
   // field reaches finished-game payloads and game-log reviews.
-  const _byo = (typeof byoyomiRemaining === 'number' && Number.isFinite(byoyomiRemaining)) ? Math.max(1, Math.min(12, Math.ceil(byoyomiRemaining))) : null;
+  const _byo = (typeof byoyomiRemaining === 'number' && Number.isFinite(byoyomiRemaining)) ? Math.max(1, Math.min(9, Math.ceil(byoyomiRemaining))) : null;
   const _entry = { side, placements: (move.placements || []).map((p) => ({ row: p.row, col: p.col, letter: p.letter })), words: (move.words || []).map((w) => ({ word: w.word, score: w.score })), score: move.score, mainWord: move.mainWord, clocks: { human: game.clocks.human, bot: game.clocks.bot } };
   if (_byo != null) _entry.byoyomi = _byo;
   (game.moveLog = game.moveLog || []).push(_entry);
@@ -2602,14 +2602,14 @@ function applyMove(game, side, move, bestScoreBefore, byoyomiRemaining, proposed
 // The countdown started when this turn (and the bot's think) started:
 // botThinkUntil - botThinkMs is a stable anchor (settleClock mutates
 // turnStartedAt, but never touches botThinkUntil/botThinkMs). The move
-// is applied now, so the remaining is 12 minus the think elapsed.
+// is applied now, so the remaining is 9 minus the think elapsed.
 // Only when the bot is the countdown player (human clock at 0);
 // otherwise null (no countdown, no field).
 function botByoyomiRemaining(game) {
   if (!game || game.clocks.human > 0) return null;
   if (!game.botThinkUntil || !game.botThinkMs) return null;
   const elapsed = (Date.now() - (game.botThinkUntil - game.botThinkMs)) / 1000;
-  return Math.max(1, Math.min(12, Math.ceil(12 - elapsed)));
+  return Math.max(1, Math.min(9, Math.ceil(9 - elapsed)));
 }
 function runBotTurn(game) {
   // Called after settleClock, when turn === 'bot' and status is active.
@@ -2857,18 +2857,18 @@ function scheduleBotMove(game) {
             : first;
         } else if (g2.clocks.human <= 0 && Number.isFinite(g2.personaShotClockThinkMs)) {
           // v160 shot clock: the think rolled once in startBotTurn —
-          // easy moves, ~6s average; 1 in 6 it runs past the 12s
+          // easy moves, ~6s average; 1 in 6 it runs past the 9s
           // window so the countdown expires first. v281: capped at
-          // the final-move reserve (clock - 11750), like the normal
+          // the final-move reserve (clock - 8750), like the normal
           // think, so a 15s skip roll cannot jump the persona from
           // over 20s to ~1s and starve the final move.
-          g2.botThinkMs = Math.max(3000, Math.min(g2.personaShotClockThinkMs, g2.clocks.bot - 11750));
+          g2.botThinkMs = Math.max(3000, Math.min(g2.personaShotClockThinkMs, g2.clocks.bot - 8750));
         } else {
           g2.botThinkMs = personaThinkMsForMove(move.score, bestScore, g2.clocks.bot);
           // v157 byoyomi: the revised think is the one that actually
           // lands the move, so cap it here too — when the human clock
           // is at 0 the persona is the countdown player and must move
-          // inside 12s (7s cap, 5s margin).
+          // inside 9s (7s cap, 2s margin).
           if (g2.clocks.human <= 0) g2.botThinkMs = Math.min(g2.botThinkMs, 7000);
         }
         g2.botThinkUntil = g2.turnStartedAt + g2.botThinkMs;
@@ -2886,12 +2886,12 @@ function botThinkMsFor(game) {
   if (game.botType === 'persona') {
     // v281: after the final move the persona never moves again —
     // this turn just drains its remaining 1-8s to 0, then
-    // runBotTurn hands the turn back (and the human gets the 12s
+    // runBotTurn hands the turn back (and the human gets the 9s
     // shot clock, or both clocks are 0 and the game ends).
     if (game.personaFinalMoveDone) return Math.max(250, game.clocks.bot);
     // v160 byoyomi: when the human clock is at 0, the persona is the
     // countdown player — easy moves, averaging 6s, and 1 in 6 times
-    // it lets the 12s countdown expire. The think was rolled once
+    // it lets the 9s countdown expire. The think was rolled once
     // in startBotTurn (personaShotClockThinkMs), so this placeholder
     // and the scheduleBotMove revision agree on one value; two
     // independent rolls would play the earlier of the two. The
@@ -2903,15 +2903,17 @@ function botThinkMsFor(game) {
         // v281: reserve cap, matching the scheduleBotMove revision,
         // so the placeholder and the revision agree and a skip roll
         // cannot jump the persona past the final-move window.
-        return Math.max(3000, Math.min(game.personaShotClockThinkMs, game.clocks.bot - 11750));
+        return Math.max(3000, Math.min(game.personaShotClockThinkMs, game.clocks.bot - 8750));
       }
-      // Final move on the countdown: it must land inside the 12s
-      // window, so cap the think at 11s (1s margin for the poll).
+      // Final move on the countdown: it must land inside the 9s
+      // window, so cap the think at 8s (1s margin for the poll).
       // v281: was 7000, which landed the final move with up to 12s
-      // left from a 19s clock; 11s keeps the landing inside 1-8s.
+      // left from a 19s clock. v307: the cap is the window minus 1s
+      // (8s), so the move still lands inside the countdown; from a
+      // 19s clock it lands with up to 11s left instead of inside 1-8s.
       // The no-stored-think fallback is the 5s placeholder, under
       // either cap.
-      return Math.min(think, 11000);
+      return Math.min(think, 8000);
     }
     return think;
   }
@@ -2924,7 +2926,7 @@ function startBotTurn(game) {
   // under 20s and the final move has not been spent yet.
   if (game.botType === 'persona' && game.clocks.bot < 20000 && !game.personaFinalMoveDone) game.personaFinalMovePending = true;
   // v160 shot clock: when the human clock is at 0 the persona plays
-  // on the 12s countdown — roll the turn's think ONCE here, so the
+  // on the 9s countdown — roll the turn's think ONCE here, so the
   // placeholder (botThinkMsFor) and the revision (scheduleBotMove)
   // agree. Easy moves, 4-8s (averaging 6s); 1 in 6 the think runs
   // past the window (15s), so the countdown expires first and the
@@ -5435,13 +5437,13 @@ const server = http.createServer(async (req, res) => {
         out.stats = gameStatsPayload(game, isOpp);
         return sendJson(res, 200, out);
       }
-      // v157 byoyomi: the countdown player's 12s ran out. The client
-      // enforces the 12s (it displays the countdown and calls this
+      // v157 byoyomi: the countdown player's 9s ran out. The client
+      // enforces the 9s (it displays the countdown and calls this
       // when it expires); the server validates the clock state so a
       // stray or early call cannot end a game where both clocks are
       // still running. Winner by score — the clocks are end
       // conditions, not a win/loss decider (same as the both-0
-      // 'Final score' end). The exact 12s is enforced by the honest
+      // 'Final score' end). The exact 9s is enforced by the honest
       // client; the server only checks that one clock is at 0 and
       // the other is still running, which is the byoyomi state.
       if (req.method === 'POST' && action === 'time-expired') {

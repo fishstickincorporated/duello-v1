@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 306;
+const APP_VERSION = 307;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -4152,7 +4152,11 @@ $('puzzleBoardHintBtn').onclick = puzzleBoardHint;
 // v148: the board click is guarded by suppressNextClick (like the
 // real game's cell.onclick) so a drag's trailing click does not
 // also fire a tap.
-$('puzzleBoard').onclick = (e) => { if (suppressNextClick) { suppressNextClick = false; return; } const c = e.target.closest('.cell'); if (c) puzzleBoardTapCell(+c.dataset.r, +c.dataset.c); };
+// v307 (Jeff, Dec 15, 2026): puzzle tap-to-place is instant too —
+  // same press-not-lift fix as the game board (see the cell
+  // pointerdown above). The click stays as the fallback.
+  $('puzzleBoard').addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const c = e.target.closest('.cell'); if (c) puzzleBoardTapCell(+c.dataset.r, +c.dataset.c); });
+  $('puzzleBoard').onclick = (e) => { if (suppressNextClick) { suppressNextClick = false; return; } const c = e.target.closest('.cell'); if (c) puzzleBoardTapCell(+c.dataset.r, +c.dataset.c); };
 // Matchmaking, not an instant game: Play Online (the globe) shows a
 // searching screen that ticks for a random 2-3 seconds, then makes
 // the match. Cancel, or any navigation away, abandons the search.
@@ -5539,7 +5543,7 @@ function renderReplay() {
     document.querySelector('.player-panel').classList.toggle('active', mover === 'human');
     document.querySelector('.bot-panel').classList.toggle('active', mover === 'bot'); }
   // v259 (item 1): the shot clock's time at this step, when it was
-  // present (recorded value for v259+ games, clocks-derived 12 for
+  // present (recorded value for v259+ games, clocks-derived 9 for
   // older ones — see renderReviewByoyomi).
   renderReviewByoyomi(n);
   // The point bubble rides with the move just applied (v124): the
@@ -5924,6 +5928,16 @@ function renderGame() {
       cell.appendChild(t);
       }
     } else {
+      // v307 (Jeff, Dec 15, 2026): tap-to-place is instant — the tile
+      // lands on pointerdown (the press), not on click (the lift).
+      // A new press is a new tap, so this does NOT consult
+      // suppressNextClick: that flag only guards the click trailing
+      // a drag release, and the game drag has no 150ms backstop, so
+      // it can stick and eat the next tap (see doPlay's clear).
+      // The click below stays as the fallback (mouse / assistive
+      // tech): after a pointerdown place selectedRack is null, so
+      // it no-ops; placeTile itself also refuses duplicates.
+      cell.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; if (selectedRack !== null && placeTile(r, c)) hapticLight(); });
       cell.onclick = () => { if (suppressNextClick) { suppressNextClick = false; return; } if (selectedRack !== null && placeTile(r, c)) hapticLight(); }; // v256: tap-to-place vibrates (same light haptic as the rack-tile select tap); drag placement is untouched — its release buzz already fired in onUp
     }
     boardEl.appendChild(cell);
@@ -6157,10 +6171,10 @@ function renderGame() {
 }
 let runoffUntil = 0, humanRunoffUntil = 0, timeoutFetching = false, timeoutLastAttempt = 0, timeoutFlipUnconfirmed = false;
 // Byoyomi (v157): when one main clock hits 0, the player who still has
-// time gets a 12s countdown on their scoreboard (red, outside the
+// time gets a 9s countdown on their scoreboard (red, outside the
 // regular clock toward the PFP). byoyomiSide is the side with the
 // countdown ('human' | 'bot' | null); byoyomiEndsAt is when the
-// current 12s window expires. It resets on every move by the
+// current 9s window expires. It resets on every move by the
 // countdown player; the game ends when it hits 0. The at-0 player
 // keeps skipping turns exactly as before — the countdown only
 // time-pressures the player who still has time, so rushing no
@@ -6168,12 +6182,15 @@ let runoffUntil = 0, humanRunoffUntil = 0, timeoutFetching = false, timeoutLastA
 // v207 (Jeff, Nov 27, 2026): the shot clock is 12 seconds again
 // (was 9s in v163-v206). Bots still think 5s, then run off the
 // remaining 7s — a 12s move cycle. The countdown resets on every
-// move by the countdown player; the game ends when it hits 0.
-const BYOYOMI_MS = 12000;
+// by the countdown player; the game ends when it hits 0.
+// v307 (Jeff, Dec 15, 2026): the shot clock is 9 seconds again
+// (was 12s in v207-v306). The countdown, the local runoff, and
+// the review fallback all follow BYOYOMI_MS.
+const BYOYOMI_MS = 9000;
 let byoyomiSide = null, byoyomiEndsAt = 0, byoyomiLastLogLen = 0, byoyomiLastMoveSeq = 0;
 // v259 (Jeff, Dec 7, 2026): two guards for the countdown's side.
 // byoyomiEnding — set in endByoyomiGame while the game is ending on
-// the shot clock: the tick must NOT re-arm a fresh 12s in the gap
+// the shot clock: the tick must NOT re-arm a fresh 9s in the gap
 // between clearByoyomi() and the server reply flipping the status
 // to finished (item 2: the badge briefly showed 12 again).
 // byoyomiLastSide — the side that last held the countdown, kept
@@ -6216,10 +6233,10 @@ function clearByoyomi() {
 // keep playing it offline and must NOT end it locally: the server
 // is the only authority (it ends a real match after 30s of no
 // presence; a persona game simply waits for the next poll). The
-// dropped state freezes the board, stops the 12s countdown from
+// dropped state freezes the board, stops the 9s countdown from
 // re-arming (the old code re-armed it forever: the time-expired
 // POST failed, the catch re-rendered, the tick re-armed a fresh
-// 12s), and shows "Connection lost. Reconnecting…". Any successful
+// 9s), and shows "Connection lost. Reconnecting…". Any successful
 // game fetch clears it and the game resumes from the server's
 // state. Scoped to the game id, so a new game never inherits a
 // stale dropped flag.
@@ -6278,14 +6295,14 @@ function updateByoyomiDisplay() {
 // The live countdown is client-only state (byoyomiEndsAt) — the
 // moveLog never recorded it, so the per-step remaining cannot be
 // reconstructed for past games. Going forward each moveLog entry
-// carries it: `byoyomi` is the remaining seconds (1-12) at the
+// carries it: `byoyomi` is the remaining seconds (1-9) at the
 // moment the countdown player played that move, pre-reset —
 // recorded by applyLocalMove for local games and by the server's
 // applyMove from the client's /play body for online games. At
 // review step n the badge shows that recorded value on the mover's
 // side. An entry with no recorded value (a pre-v259 game) falls
 // back to the step's clocks (replayClocksAt): exactly one side at
-// 0 means the shot clock was present, and the value shown is 12 —
+// 0 means the shot clock was present, and the value shown is 9 —
 // the post-move reset value, the only value the data supports
 // there (the countdown had just reset on the mover's play). No
 // value is ever invented: a step whose clocks show no side at 0
@@ -6299,10 +6316,10 @@ function renderReviewByoyomi(n) {
   for (let i = Math.min(n, log.length) - 1; i >= 0; i--) { if (log[i]) { entry = log[i]; break; } }
   const rc = replayClocksAt(n);
   let side = null, secs = null;
-  if (entry && typeof entry.byoyomi === 'number' && entry.byoyomi >= 1 && entry.byoyomi <= 12) {
+  if (entry && typeof entry.byoyomi === 'number' && entry.byoyomi >= 1 && entry.byoyomi <= 9) {
     side = entry.side; secs = entry.byoyomi;
   } else if (rc.human <= 0 && rc.bot > 0 && entry && !entry.passed && entry.side === 'bot') {
-    // v260 (Jeff, Dec 7, 2026): the clocks-derived 12 is only for a
+    // v260 (Jeff, Dec 7, 2026): the clocks-derived 9 is only for a
     // step where the COUNTDOWN player actually moved. The old
     // fallback showed 12 on ANY step with one side at 0 — including
     // a PASS by the at-0 player, where the countdown player has not
@@ -6312,11 +6329,11 @@ function renderReviewByoyomi(n) {
     // move, so it shows no badge. The countdown sits on the side
     // that HAS time: the human is at 0, so the bot holds it — but
     // only on the bot's own move step.
-    side = 'bot'; secs = 12;
+    side = 'bot'; secs = 9;
   } else if (rc.bot <= 0 && rc.human > 0 && entry && !entry.passed && entry.side === 'human') {
     // The bot is at 0, so the human holds the countdown — again only
     // on the human's own move step, never on a pass.
-    side = 'human'; secs = 12;
+    side = 'human'; secs = 9;
   }
   for (const s of ['human', 'bot']) {
     const el = $(s === 'human' ? 'byoyomiHuman' : 'byoyomiBot');
@@ -6332,14 +6349,14 @@ function renderReviewByoyomi(n) {
   }
 }
 // End the game because the byoyomi countdown expired: the countdown
-// player took more than 12s to move. Winner by score (the clocks
+// player took more than 9s to move. Winner by score (the clocks
 // are end conditions, not a win/loss decider — same as the both-0
 // 'Final score' end). Offline games end locally; online games end
 // through the server so both phones and the ratings agree.
 async function endByoyomiGame() {
   if (!game || game.status !== 'active' || !byoyomiSide) return;
   // v259 (item 2): the game is ending on the shot clock — the tick
-  // must not re-arm a fresh 12s in the gap between clearByoyomi()
+  // must not re-arm a fresh 9s in the gap between clearByoyomi()
   // below and the server reply flipping the status to finished.
   // Cleared on a new game start, and in the catch below if the
   // game is NOT ending after all (server rejection / dropped).
@@ -6455,7 +6472,7 @@ function disarmPrePlay() {
 }
 function maybeFirePrePlay() {
   // Fires the instant the turn flips to the human — no tap, no clock
-  // lost, including the byoyomi case (the 12s shot clock is running,
+  // lost, including the byoyomi case (the 9s shot clock is running,
   // and the play starts in the same render as the flip). Only when
   // the armed placement is still exactly the pending placement and
   // every cell is still free; otherwise disarm and never play a
@@ -6688,13 +6705,13 @@ function tickClocks() {
   // stepped value and flicker over the animation.
   if (replayIndex === null && Date.now() >= runoffUntil) setClockText($('clockBot'), b);
   // v157 byoyomi: one clock at 0 and the other still running — the
-  // player with time gets a 12s countdown on their scoreboard.
+  // player with time gets a 9s countdown on their scoreboard.
   // Armed once (guarded by byoyomiSide), so the window is not
   // re-armed every tick. Both clocks at 0 is the both-0 end below,
   // not a countdown. The at-0 player's skip behaviour is unchanged.
   // v259 (item 2): byoyomiEnding blocks re-arming while
   // endByoyomiGame is awaiting the server — otherwise the badge
-  // shows 12 again until the finished status lands.
+  // shows 9 again until the finished status lands.
   // v260 (Jeff, Dec 7, 2026): the countdown arms ONLY from the raw
   // SERVER clocks (game.clocks, as last received) — never from the
   // extrapolated h/b. The extrapolated clock can transiently read 0
@@ -6704,7 +6721,7 @@ function tickClocks() {
   // every move and computes the live clocks on serialize, so a 0 in
   // game.clocks is server-confirmed. The arm may land up to one
   // poll/SSE delay after the clock truly hits 0 — that is fine, the
-  // 12s window is generous and a correct late arm beats a wrong
+  // 9s window is generous and a correct late arm beats a wrong
   // early one. Never arms during the 5s start countdown
   // (countdownActive), and never while the raw clocks may be
   // client-corrupted: the human-clock-0 branch zeroes
@@ -6790,7 +6807,7 @@ function tickClocks() {
   // the flip stays unconfirmed and the retry below re-fires it, so
   // the game can never stall on a failed fetch.
   if (game.status === 'active' && game.clocks.turn === 'human' && h <= 0) {
-    $('status').textContent = 'Times up. Opponent has 12 seconds per move.'; updateForfeitLabel();
+    $('status').textContent = 'Times up. Opponent has 9 seconds per move.'; updateForfeitLabel();
     // The human clock is out: zero the stored value at once (v148).
     // After the flip below, the tick displays game.clocks.human, and
     // the stale pre-timeout value (e.g. 1500ms) would otherwise sit
@@ -7254,7 +7271,7 @@ function opponentName() {
 // verdict ("Valid move…", "All tiles must be connected.", invalid
 // words, …) must never replace it — there is no human move left
 // for a verdict to describe.
-const OUT_OF_TIME_STATUS = 'Times up. Opponent has 12 seconds per move.';
+const OUT_OF_TIME_STATUS = 'Times up. Opponent has 9 seconds per move.';
 // (humanOutOfTime above is the elapsed-adjusted clock check — the
 // displayed clock, so the line flips the moment time expires even
 // before the turn field/server state catches up.)
@@ -8254,21 +8271,21 @@ function startLocalBotTurn() {
   game.clocks.turn = 'bot'; game.clocks.turnStartedAt = Date.now(); gameFetchAt = Date.now();
   game.botThinkMs = botThinkMsForLocal();
   game.botThinkUntil = Date.now() + game.botThinkMs;
-  // v182: Doppelgänger shot-clock skip — 1 in 6 moves he lets the 12s
+  // v182: Doppelgänger shot-clock skip — 1 in 6 moves he lets the 9s
   // run out without playing (random per move, not a sequence). The
   // roll happens once per turn, here; the flag stays set for the whole
   // turn because the watchdog re-invokes the turn while the countdown
   // runs, and every invocation must still skip (see runLocalBotTurnInner).
   const botHasShotClock = game.clocks.human <= 0 && game.clocks.bot > 0;
   game.botShotClockSkip = game.botType === 'competitive' && botHasShotClock && Math.random() < 1 / 6;
-  // v239: the skip's 12s runoff (runLocalBotTurnInner) drains once
+  // v239: the skip's 9s runoff (runLocalBotTurnInner) drains once
   // per skip turn.
   game.botShotClockSkipDrained = false;
 }
 // v239: the bot's think time in shot-clock mode (human clock at 0, bot
 // still has time, Fishstick/Doppelgänger). First bot move after the
-// human runs out of time: 3s think, then the remaining 9s runs off.
-// Every move after: 1s think, then the remaining 11s runs off — the
+// human runs out of time: 3s think, then the remaining 6s runs off.
+// Every move after: 1s think, then the remaining 8s runs off — the
 // bot plays super fast and the human's shot clock ticks down at
 // animation runoff speed. Outside shot-clock mode the old rule
 // stands: 5s normally, 2s once the human clock is at 0. Shared by
@@ -8434,7 +8451,7 @@ async function doLocalPlay() {
     settleLocalClock();
     offlinePlays.push({ side: 'human', rack: rackBefore, placements: placements.map((p) => ({ row: p.row, col: p.col, letter: p.letter })) });
     applyLocalMove('human', v, null);
-    resetByoyomi('human'); // v157: a move by the countdown player refreshes the 12s.
+    resetByoyomi('human'); // v157: a move by the countdown player refreshes the 9s.
     pending = []; selectedRack = null;
     if (game.clocks.bot <= 0) { game.clocks.turn = 'human'; game.clocks.turnStartedAt = Date.now(); gameFetchAt = Date.now(); }
     else startLocalBotTurn();
@@ -8565,10 +8582,10 @@ async function runLocalBotTurnInner() {
   // the tick's byoyomi expiry ends the game (winner by score).
   // The flag is NOT cleared here: the watchdog re-invokes this turn
   // while the countdown runs, and every invocation must skip, or
-  // the bot would play before the 12s expires.
-  // v239: even when he runs out of time, the full 12s runs off at
-  // animation runoff speed — drain the remainder of the 12s window
-  // (12s minus the think time already elapsed) off the bot's clock
+  // the bot would play before the 9s expires.
+  // v239: even when he runs out of time, the full 9s runs off at
+  // animation runoff speed — drain the remainder of the 9s window
+  // (9s minus the think time already elapsed) off the bot's clock
   // via the animated runoff, once per skip turn (the per-turn flag
   // guards the drain; the watchdog re-invokes this branch).
   if (game.botShotClockSkip) {
@@ -8603,8 +8620,8 @@ async function runLocalBotTurnInner() {
     game.clocks.bot = 0; game.clocks.turn = 'human'; game.clocks.turnStartedAt = Date.now(); gameFetchAt = Date.now(); game.botThinkUntil = null; game.botThinkMs = null;
     renderGame(); finishLocalIfNeeded(); return;
   }
-  // v248 (Jeff, Dec 4, 2026): Doppelganger under 12s in shot-clock
-  // mode must NOT move — he cannot complete a 12s period. Fast-animate
+  // v248 (Jeff, Dec 4, 2026): Doppelganger under 9s in shot-clock
+  // mode must NOT move — he cannot complete a 9s period. Fast-animate
   // his clock to 0 and end the game. Winner is by score, like every
   // other clock expiry (not a forfeit). The game ends only after the
   // animation lands, so the clock is seen hitting 0.
@@ -8644,7 +8661,7 @@ async function runLocalBotTurnInner() {
     // v222: the bot's no-moves pass is a review step too, same
     // shape as the human's (no plays entry — see the human branch).
     (game.moveLog = game.moveLog || []).push({ side: 'bot', passed: true, auto: true, noMoves: true, placements: [], clocks: { human: game.clocks.human, bot: game.clocks.bot } });
-    resetByoyomi('bot'); // v157: an auto-pass is the bot acting — refresh the 12s.
+    resetByoyomi('bot'); // v157: an auto-pass is the bot acting — refresh the 9s.
     game.clocks.turn = 'human'; game.clocks.turnStartedAt = Date.now(); gameFetchAt = Date.now(); game.botThinkUntil = null; game.botThinkMs = null;
     // Backstop: the pre-check above already ends the game when the
     // human has no move; consecutiveNoMoves >= 2 covers the same
@@ -8665,15 +8682,15 @@ async function runLocalBotTurnInner() {
   // whole pre-placement comes off the board. (This is the local
   // equivalent of the poll/stream conflict resolution.)
   resolvePreplacedConflicts();
-  resetByoyomi('bot'); // v157: a move by the countdown player refreshes the 12s.
-  // v161: in shot-clock mode Fishstick drains exactly 12s off the
+  resetByoyomi('bot'); // v157: a move by the countdown player refreshes the 9s.
+  // v161: in shot-clock mode Fishstick drains exactly 9s off the
   // clock per move instead of the normal 20s step. v182: Doppelgänger
-  // does the same (5s think + the rest of the 12s as runoff).
+  // does the same (5s think + the rest of the 9s as runoff).
   // The think + solve already drained E = preThinkBot - fromMs in
   // real time (folded by the settles above), so the animated runoff
   // is the remainder (BYOYOMI_MS - E) — the move lands ~5s after the
   // turn starts (5s think + a fast solve) and the clock still drops
-  // 12s total. Measured off the clock itself: settleLocalClock resets
+  // 9s total. Measured off the clock itself: settleLocalClock resets
   // turnStartedAt, so a timestamp would read ~0 elapsed and
   // double-count the think.
   // Outside shot-clock mode, the normal 20s step stands.
@@ -8689,7 +8706,7 @@ async function runLocalBotTurnInner() {
   }
   // Re-stamp the clocks on the move just logged (v126): the inline
   // capture in applyLocalMove ran before the step-down, so the
-  // bot clock there is up to 20s high (12s in shot-clock mode).
+  // bot clock there is up to 20s high (9s in shot-clock mode).
   // After the step-down these are the exact post-move values the
   // replay must show.
   if (game.moveLog && game.moveLog.length) game.moveLog[game.moveLog.length - 1].clocks = { human: game.clocks.human, bot: game.clocks.bot };
@@ -9857,7 +9874,7 @@ async function doPlay() {
   const prevHuman = game.clocks.human, prevFetchAt = gameFetchAt;
   const prevScore = game.scores.human, prevLastHuman = game.lastHuman, prevLastBy = game.lastBy, prevRack = game.humanRack.slice();
   const prevLastCells = (game.lastCells || []).slice(), prevLastPlacedCells = (game.lastPlacedCells || []).slice();
-  // v157: the move is committed at the tap — refresh the 12s now, not
+  // v157: the move is committed at the tap — refresh the 9s now, not
   // when the POST returns, or a slow round-trip could expire a
   // countdown the player had already beaten. A failed Play restores
   // the pre-tap state below, and the fresh window stands for the

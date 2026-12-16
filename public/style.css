@@ -160,18 +160,18 @@ name or a big score never reflows the board. Names never wrap. */
 .panel .elo{color:#03eaff;font-size:12px;line-height:1.25;white-space:nowrap}
 .panel .elo.inf{font-size:20px;line-height:15px}
 .panel .clock{font-size:32px;line-height:1.1}
-/* v157 byoyomi: the 12s countdown sits on the scoreboard outside the
+/* v157 byoyomi: the 9s countdown sits on the scoreboard outside the
    regular clock, on the side closer to the PFP (left of the human
    clock, right of the bot clock — the panels are mirrored). The
    clock-row keeps the two on one line; the clock must not take the
    full row width (the .panel .clock width:100% rule below would),
    or the countdown is pushed out. Red #ff1303: urgent at a glance. */
-/* v212 (item 4): the clock-row is a FIXED 123px wide — badge 44 +
-   clock-side margin 7 + gap 6 + clock 66 — flex none, min-width 0,
+/* v212 (item 4): the clock-row is a FIXED 117px wide — badge 32 +
+   clock-side margin 13 + gap 6 + clock 66 — flex none, min-width 0,
    and its children pack to the row's EDGES (space-between), not
    against each other. Root cause (measured Nov 28, probe-badge.js):
-   the badge box is fixed 44px and its glyph centre is pinned at
-   22.00px for "1"/"9"/"12", so the badge's own digit change cannot
+   the badge box is fixed 32px and its glyph centre is pinned at
+   16.00px for "1"/"9", so the badge's own digit change cannot
    move the background — but the badge's x was a direct function of
    the clock's used width: with the pre-v211 width:auto clock the
    badge slid 286.5 -> 284.55 (1.95px) as the clock box shrank to its
@@ -181,10 +181,11 @@ name or a big score never reflows the board. Names never wrap. */
    the phone, a WebKit intrinsic-sizing difference) moved the
    in-flow badge 1:1. Now the badge is pinned to the row's far edge
    and the clock's width cannot reach it: even with a width:auto
-   clock the badge stays at 286.5 (bot) / 62.5 (human). The row is
+   clock the badge's glyph centre stays put (v307: the 13px margin
+   compensates the 12px badge shrink exactly). The row is
    wider than its 86px clock-col and still overflows into the
    identity column exactly as before. */
-.clock-row{display:flex;flex-direction:row;align-items:center;gap:6px;justify-content:space-between;width:123px;flex:0 0 auto;min-width:0}
+.clock-row{display:flex;flex-direction:row;align-items:center;gap:6px;justify-content:space-between;width:117px;flex:0 0 auto;min-width:0}
 /* With the badge hidden the human clock would pack left under
    space-between (a lone item goes to the start), so its left margin
    is auto: it stays pinned to the row's right edge, exactly where it
@@ -201,7 +202,7 @@ name or a big score never reflows the board. Names never wrap. */
    in-flow badge slid with it (1.7px in headless, more on iOS).
    Fixed width + the clock-col's text-align (right human, left bot)
    anchors the digits to the outer edge, so the badge — centred by
-   the 7px/3px margin + 6px gap — never moves. Duo scales it with
+   the 13px/9px margin + 6px gap — never moves. Duo scales it with
    --gs (see the v211 block). */
 .panel .clock-row .clock{width:66px;flex:0 0 auto}
 /* v158: the countdown is the same size and font as the regular
@@ -1728,27 +1729,30 @@ body.duo .puzzle-final-row #puzzleBoardHintBtn,body.duo .puzzle-final-row #puzzl
    the badge holds two digits — back to 44px wide (v163 had shrunk
    it to 32px for the single-digit 9s badge). "12" is ~31px at 28px,
    so 44px leaves ~6.5px each side. Height stays 26px (v164). */
-.byoyomi{width:44px;height:35px;font-size:28px}
+/* v307 (Jeff, Dec 15, 2026): the shot clock is 9 seconds again,
+   so the badge holds one digit — back to 32px wide, as v163 had
+   it for the single-digit 9s badge. */
+.byoyomi{width:32px;height:35px;font-size:28px}
 /* v164: the badge is the same height as the clock's digits (26px —
    the clock's line box is 35.2px but the visible digits are 26px
    tall, so the 35px gold box looked taller than the clock). The
    28px numbers (22.75px glyphs) still fit, with ~1.6px above and
    below. The badge is centred between the clock and the pfp: the
-   gap is 70px at 390/393 (62.5px at 375), the badge is 44px (v207,
-   was 32px), so 13px each side; the clock-row gap is 6px, so a 7px
-   margin on the badge's clock side makes it 13px. At 375 it is off
+   gap is 70px at 390/393 (62.5px at 375), the badge is 32px (v307,
+   was 44px), so 19px each side; the clock-row gap is 6px, so a 13px
+   margin on the badge's clock side makes it 19px. At 375 it is off
    by ~4px. */
 .byoyomi{height:26px}
-.player-panel .byoyomi{margin-right:7px}
-.bot-panel .byoyomi{margin-left:7px}
-/* The 7px margin centres the badge at 390/393 (the gap is 70px
-   there); at 375 the gap is 62.5px so the badge needs 3px instead.
+.player-panel .byoyomi{margin-right:13px}
+.bot-panel .byoyomi{margin-left:13px}
+/* The 13px margin centres the badge at 390/393 (the gap is 70px
+   there); at 375 the gap is 62.5px so the badge needs 9px instead.
    The screen is capped at 390px wide, so 390 and 393 are the same. */
 @media (max-width:375px){
-.player-panel .byoyomi{margin-right:3px}
-.bot-panel .byoyomi{margin-left:3px}
-/* v212 (item 4): the 3px margins make the row content 119px (44+3+6+66). */
-.clock-row{width:119px}
+.player-panel .byoyomi{margin-right:9px}
+.bot-panel .byoyomi{margin-left:9px}
+/* v212 (item 4): the 9px margins make the row content 113px (32+9+6+66). */
+.clock-row{width:113px}
 }
 
 /* v166: the searching-screen Cancel / Back to Friends button is
@@ -1958,10 +1962,10 @@ body.duo .panel .elo{font-size:calc(var(--gs) * 12)}
 body.duo .panel .elo.inf{font-size:calc(var(--gs) * 20);line-height:calc(var(--gs) * 15)}
 body.duo .panel .clock{font-size:calc(var(--gs) * 32)}
 body.duo .panel .game-score{font-size:calc(var(--gs) * 32)}
-body.duo .clock-row{gap:calc(var(--gs) * 6);width:calc(var(--gs) * 123)}
-body.duo .byoyomi{width:calc(var(--gs) * 44);height:calc(var(--gs) * 26);font-size:calc(var(--gs) * 28);border-radius:calc(var(--gs) * 9)}
-body.duo .player-panel .byoyomi{margin-right:calc(var(--gs) * 7)}
-body.duo .bot-panel .byoyomi{margin-left:calc(var(--gs) * 7)}
+body.duo .clock-row{gap:calc(var(--gs) * 6);width:calc(var(--gs) * 117)}
+body.duo .byoyomi{width:calc(var(--gs) * 32);height:calc(var(--gs) * 26);font-size:calc(var(--gs) * 28);border-radius:calc(var(--gs) * 9)}
+body.duo .player-panel .byoyomi{margin-right:calc(var(--gs) * 13)}
+body.duo .bot-panel .byoyomi{margin-left:calc(var(--gs) * 13)}
 body.duo .lastplay{font-size:calc(var(--gs) * 11);line-height:calc(var(--gs) * 14);height:calc(var(--gs) * 18);padding:calc(var(--gs) * 2) calc(var(--gs) * 6)}
 body.duo .status{font-size:calc(var(--gs) * 14);min-height:calc(var(--gs) * 22);padding:calc(var(--gs) * 8) 0;margin:calc(var(--gs) * 3) 0}
 body.duo .rack{gap:calc(var(--gs) * 6);margin:calc(var(--gs) * 8) 0;min-height:0}
@@ -2806,10 +2810,10 @@ body.duo-open-p #friendsScreen.ct-visible{padding-bottom:calc(171px + env(safe-a
      line 1842, which was written as an invalid px-squared calc
      (falls back to auto, harmless there). */
   #gameScreen .panel .clock-row .clock{width:calc(var(--gs) * 66)}
-  .clock-row{gap:calc(var(--gs) * 6);width:calc(var(--gs) * 123)}
-  .byoyomi{width:calc(var(--gs) * 44);height:calc(var(--gs) * 26);font-size:calc(var(--gs) * 28);border-radius:calc(var(--gs) * 9)}
-  .player-panel .byoyomi{margin-right:calc(var(--gs) * 7)}
-  .bot-panel .byoyomi{margin-left:calc(var(--gs) * 7)}
+  .clock-row{gap:calc(var(--gs) * 6);width:calc(var(--gs) * 117)}
+  .byoyomi{width:calc(var(--gs) * 32);height:calc(var(--gs) * 26);font-size:calc(var(--gs) * 28);border-radius:calc(var(--gs) * 9)}
+  .player-panel .byoyomi{margin-right:calc(var(--gs) * 13)}
+  .bot-panel .byoyomi{margin-left:calc(var(--gs) * 13)}
   .lastplay{font-size:calc(var(--gs) * 11);line-height:calc(var(--gs) * 14);height:calc(var(--gs) * 18);padding:calc(var(--gs) * 2) calc(var(--gs) * 6)}
   #gameScreen #status{font-size:calc(var(--gs) * 14)}
   #gameScreen #rack{gap:calc(var(--gs) * 10);width:92%;margin-left:auto;margin-right:auto}

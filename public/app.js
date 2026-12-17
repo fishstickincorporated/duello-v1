@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 312;
+const APP_VERSION = 313;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2202,44 +2202,43 @@ async function drawShareCardCanvas() {
     ctx.fillStyle = '#e8ecf1'; ctx.font = '800 58px Comfortaa, sans-serif';
     ctx.fillText(name, 600, 330);
     if (me.pro) {
-      // v295: the crown-only badge on the rendered share image —
+      // v313: the black diamond gem on the rendered share image —
       // moved from the @handle line to the end of the NAME line
       // (Jeff, Dec 14, 2026: badge after the name, not the
-      // username, everywhere). Gold tile with the black crown
-      // CENTERED in it (the picked crown-only icon), same .8x
-      // ratio as the DOM badge (58px name -> 46px tile, 5px gap at
-      // canvas scale). No PRO text. The card re-renders on every
-      // share tap, so a Pro change flows into the next shared card.
+      // username, everywhere). The gem (Jeff, Dec 16, 2026: the
+      // black gem with gold outline replaces the crown tile
+      // everywhere) is drawn in the same 68-unit space as the DOM
+      // badge, same .8x ratio as the DOM badge (58px name ->
+      // 46px box, 5px gap at canvas scale). No PRO text. The card
+      // re-renders on every share tap, so a Pro change flows into
+      // the next shared card.
       const nameW = ctx.measureText(name).width;
-      // v298 (Jeff, Dec 14, 2026): the tile rests on the same text
-      // line as the name — gold height = the 58px cap height
+      // v298 (Jeff, Dec 14, 2026): the badge rests on the same text
+      // line as the name — badge height = the 58px cap height
       // (0.781*58 = 45.3) and centered on the cap band, like the
       // DOM badges. Canvas textBaseline 'middle' at y=330 puts the
       // baseline 0.3235em below 330 (Comfortaa ascent 881, descent
       // -234: the ascent/descent midpoint sits 0.3235em above the
-      // baseline), so the cap band's center is 3.9px above 330 —
-      // the old 46px tile centered on 330 sat ~4px low (verified
+      // baseline), so the cap band's center is 3.9px above 330 — the
+      // old 46px tile centered on 330 sat ~4px low (verified
       // against the Dec 14 share-card screenshot).
       const cs = 45.3, cx0 = 600 + nameW / 2 + 5, cy0 = 330 - cs / 2 - 3.9;
       ctx.save();
-      ctx.beginPath();
-      const cr = cs * 12 / 64;
-      ctx.moveTo(cx0 + cr, cy0);
-      ctx.lineTo(cx0 + cs - cr, cy0);
-      ctx.arcTo(cx0 + cs, cy0, cx0 + cs, cy0 + cr, cr);
-      ctx.lineTo(cx0 + cs, cy0 + cs - cr);
-      ctx.arcTo(cx0 + cs, cy0 + cs, cx0 + cs - cr, cy0 + cs, cr);
-      ctx.lineTo(cx0 + cr, cy0 + cs);
-      ctx.arcTo(cx0, cy0 + cs, cx0, cy0 + cs - cr, cr);
-      ctx.lineTo(cx0, cy0 + cr);
-      ctx.arcTo(cx0, cy0, cx0 + cr, cy0, cr);
-      ctx.closePath();
-      ctx.fillStyle = '#ffd166'; ctx.fill();
-      ctx.translate(cx0 + 8.8 * cs / 68, cy0 + 18.25 * cs / 68);
-      ctx.scale(1.05 * cs / 68, 1.05 * cs / 68);
+      ctx.translate(cx0, cy0);
+      ctx.scale(cs / 68, cs / 68);
       ctx.fillStyle = '#000';
-      ctx.fill(new Path2D('M4 28 L9 8 L16 17 L24 5 L32 17 L39 8 L44 28 Z'));
-      ctx.beginPath(); ctx.arc(9, 7, 2, 0, Math.PI * 2); ctx.arc(24, 4, 2, 0, Math.PI * 2); ctx.arc(39, 7, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+      ctx.fill(new Path2D('M20 16 L48 16 L55 28 L34 54 L13 28 Z'));
+      ctx.stroke(new Path2D('M20 16 L48 16 L55 28 L34 54 L13 28 Z'));
+      ctx.beginPath();
+      ctx.moveTo(26, 30); ctx.lineTo(20, 16);
+      ctx.moveTo(42, 30); ctx.lineTo(48, 16);
+      ctx.moveTo(26, 30); ctx.lineTo(42, 30);
+      ctx.moveTo(13, 28); ctx.lineTo(26, 30);
+      ctx.moveTo(42, 30); ctx.lineTo(55, 28);
+      ctx.moveTo(26, 30); ctx.lineTo(34, 54);
+      ctx.moveTo(42, 30); ctx.lineTo(34, 54);
+      ctx.stroke();
       ctx.restore();
     }
     ctx.fillStyle = '#b3b2b1'; ctx.font = '400 38px Comfortaa, sans-serif';
@@ -2386,16 +2385,18 @@ function show(id) {
 // up 0.5, equalising both gaps at 3.5. Every pfp-less avatar goes
 // through this one helper, so the fix lands everywhere at once.
 function silhouetteSVG(size) { return `<svg viewBox="0 0.5 24 24" width="${size}" height="${size}"><circle cx="12" cy="8" r="4" fill="#b3b2b1"/><path d="M4 21 C4 16 7 13 12 13 C17 13 20 16 20 21 Z" fill="#b3b2b1"/></svg>`; }
-// v293: Pro badge — the crown-only gold tile (Jeff, Dec 14, 2026:
-// the crown-only badge, crown scale 1.05 CENTERED in the tile —
-// the v292 crown sat high at scale 0.95. This badge is used on
-// the leaderboard, player card, share card, profile tab and
-// in-game scoreboards. The HOME indicator is the DIFFERENT text
-// symbol (crown + "PRO" inside, index.html:20) — home only.
-// Inline SVG sized .8em (see .pro-crown in style.css) so it
+// v313: Pro badge — the black diamond gem (Jeff, Dec 16, 2026:
+// the black gem with gold outline replaces the crown tile
+// everywhere). This badge is used on the leaderboard, player card,
+// share card, profile tab and in-game scoreboards. The HOME
+// indicator is the DIFFERENT gem alone (index.html:20) — home
+// only. Inline SVG sized .8em (see .pro-crown in style.css) so it
 // tracks each surface's real text size. Non-Pro users get nothing.
-function proCrownSVG() { return `<svg class="pro-crown" viewBox="0 0 68 68" aria-hidden="true"><rect x="2" y="2" width="64" height="64" rx="12" fill="#ffd166"/><g transform="translate(8.8,18.25) scale(1.05)" fill="#000"><path d="M4 28 L9 8 L16 17 L24 5 L32 17 L39 8 L44 28 Z"/><circle cx="9" cy="7" r="2"/><circle cx="24" cy="4" r="2"/><circle cx="39" cy="7" r="2"/></g></svg>`; }
-// Idempotent: a name element re-rendered every tick keeps one crown
+// v313: gold lock used wherever a locked Pro stat replaces its
+// number (profile rows, chart-modal average).
+function proCrownSVG() { return `<svg class="pro-crown" viewBox="0 0 68 68" aria-hidden="true"><path d="M20 16 L48 16 L55 28 L34 54 L13 28 Z" fill="#000" stroke="#ffd166" stroke-width="2" stroke-linejoin="round"/><g stroke="#ffd166" stroke-width="2" fill="none"><path d="M26 30 L20 16"/><path d="M42 30 L48 16"/><path d="M26 30 L42 30"/><path d="M13 28 L26 30"/><path d="M42 30 L55 28"/><path d="M26 30 L34 54"/><path d="M42 30 L34 54"/></g></svg>`; }
+function lockSVG(size) { return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="vertical-align:middle" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z" fill="#ffd166"/></svg>`; }
+// Idempotent: a name element re-rendered every tick keeps one gem
 // (or none for Free) without rebuilding the node each time.
 function appendProCrown(el, isPro) {
   if (!el) return;
@@ -3263,7 +3264,7 @@ function toLbRow(u) {
     // v293 (Jeff, Dec 14, 2026): the badge never showed on build
     // 234 because this rebuild dropped `pro` — the server returns
     // it on /api/leaderboard, /api/friends and /api/users/search,
-    // but every row flows through here, so lbRowHTML's crown was
+    // but every row flows through here, so lbRowHTML's gem was
     // always falsy and the modal opened from a row had no pro
     // either. Carry it through, like every other row field.
     pro: !!u.pro,
@@ -5863,7 +5864,7 @@ function renderGame() {
   const isPersonaGame = game.botType === 'persona';
   const isHumanGame = game.botType === 'human';
   $('botName').textContent = isFish ? 'Fishstick' : isPersonaGame ? (game.persona?.firstName || 'Player') : isHumanGame ? (game.opponent?.firstName || 'Player') : 'Doppelgänger';
-  // v292: Pro crown on both scoreboard panels — persona Pro from
+  // v292: Pro gem on both scoreboard panels — persona Pro from
   // the persona snapshot, human opponent Pro from the opponent
   // snapshot (viewer-flipped, so the challenger's flag rides along
   // for the recipient). Bots never have Pro.
@@ -11582,7 +11583,13 @@ function renderStatsList() {
   // the background when they don't; the stats above already count
   // unsynced games through the local merge, so the user sees no
   // difference either way.
-  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10-letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === '50+ point words' ? ' data-fifty-plus="1"' : ''}${k === '100+ point words' ? ' data-hundred-plus="1"' : ''}${k === 'Bingos' ? ' data-bingos="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average puzzle score' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${numify(v)}</b></div>`).join('');
+  // v313 (Jeff, Dec 16, 2026): basic users see a gold lock instead
+  // of the number on the four chart rows — those charts are Pro
+  // only. Labels stay, rows stay tappable (the tap opens the
+  // upgrade modal). Pro users see numbers as before.
+  const gatedPerfKeys = ['Average game score', 'Average word score', 'Optimal word %', 'Average puzzle score'];
+  const statsLocked = !(me && me.pro);
+  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10-letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === '50+ point words' ? ' data-fifty-plus="1"' : ''}${k === '100+ point words' ? ' data-hundred-plus="1"' : ''}${k === 'Bingos' ? ' data-bingos="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average puzzle score' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${(statsLocked && gatedPerfKeys.includes(k)) ? lockSVG(22) : numify(v)}</b></div>`).join('');
   const tenRow = $('statsList').querySelector('[data-ten-letter]');
   if (tenRow) tenRow.onclick = () => openTenLetterModal(st.tenLetterWords || []);
   // v295 (Jeff, Dec 14, 2026): the 50+ and 100+ rows open their
@@ -12135,13 +12142,39 @@ function openPerfChartModal(chartId) {
   perfChartRanges = { game: '1m', word: '1m', opt: '1m', puzzle: '1m' };
   const st = mergedStatsForScope('aggregate');
   $('perfChartModalTitle').textContent = def.title;
-  const avgEl = $(def.avgEl); if (avgEl) avgEl.textContent = def.avgFmt((st && st[def.avgKey]) || 0);
+  // v313 (Jeff, Dec 16, 2026): basic users get the upgrade modal
+  // instead of the chart — gold lock where the average would be,
+  // toggles hidden, the REAL chart still drawn behind (dimmed), and
+  // the paywall panel over it. Pro users are unaffected.
+  const locked = !(me && me.pro);
+  const avgEl = $(def.avgEl);
+  const cv = $(def.cv);
+  const paywall = $('perfChartPaywall');
+  if (locked) {
+    if (avgEl) avgEl.innerHTML = lockSVG(22);
+    $('perfChartModalToggles').classList.add('hidden');
+    if (cv) { cv.style.height = '200px'; cv.style.opacity = '0.2'; cv.style.filter = 'blur(1px)'; }
+    if (paywall) paywall.style.display = 'flex';
+    const note = $('perfChartPaywallNote'); if (note) note.style.display = 'none';
+  } else {
+    if (avgEl) avgEl.textContent = def.avgFmt((st && st[def.avgKey]) || 0);
+    $('perfChartModalToggles').classList.remove('hidden');
+    if (cv) { cv.style.height = ''; cv.style.opacity = ''; cv.style.filter = ''; }
+    if (paywall) paywall.style.display = 'none';
+  }
   document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((b) => b.classList.toggle('active', b.dataset.perfRange === '1m'));
   $('perfChartModal').classList.remove('hidden');
   lockBodyScroll('perfChartModal'); // v306: freeze the page behind the chart
   drawPerfChart(def);
 }
-function closePerfChartModal() { $('perfChartModal').classList.add('hidden'); perfChartModalDef = null; unlockBodyScroll('perfChartModal'); }
+function closePerfChartModal() {
+  $('perfChartModal').classList.add('hidden'); perfChartModalDef = null; unlockBodyScroll('perfChartModal');
+  // v313: leave the modal exactly as the next open expects — toggles
+  // back, canvas undimmed at its normal height, paywall hidden.
+  $('perfChartModalToggles').classList.remove('hidden');
+  const cv = $('perfChartModalCv'); if (cv) { cv.style.height = ''; cv.style.opacity = ''; cv.style.filter = ''; }
+  const paywall = $('perfChartPaywall'); if (paywall) paywall.style.display = 'none';
+}
 $('perfChartCloseBtn').onclick = closePerfChartModal;
 $('perfChartModal').addEventListener('click', e => { if (e.target === $('perfChartModal')) closePerfChartModal(); });
 document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((b) => { b.onclick = () => {
@@ -12150,6 +12183,9 @@ document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((b) =>
   document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((x) => x.classList.toggle('active', x === b));
   drawPerfChart(def);
 }; });
+// v313: no payment is wired yet (Pro is still just a flag) — tapping
+// Go Pro only notes that checkout isn't live. It never toggles Pro.
+$('perfChartGoProBtn').onclick = () => { const note = $('perfChartPaywallNote'); if (note) note.style.display = 'block'; };
 // The modal is narrower than the old page and the canvas is sized
 // from its rect on every draw — redraw at the new width if the
 // viewport changes while the modal is open.
@@ -12614,7 +12650,7 @@ function renderEditList() {
   $('editRowLastName').textContent = u.lastName || '';
   $('editRowUsername').textContent = '@' + (u.username || '');
   $('editRowPro').textContent = u.pro ? 'Duello Pro' : 'Duello Free';
-  // v294 (Jeff, Dec 14, 2026): crown-only badge tight against the
+  // v294 (Jeff, Dec 14, 2026): gem badge tight against the
   // value text (2px gap via .pro-crown), shown ONLY on Duello Pro
   // — appendProCrown removes it for Free. Must run AFTER the
   // textContent assignment above, which wipes the span's children.
@@ -14123,7 +14159,7 @@ function renderProScreen() {
   // checks on the two options say which tier you are on.
   $('proFreeCheck').textContent = on ? '' : '✓';
   $('proProCheck').textContent = on ? '✓' : '';
-  // v294 (Jeff, Dec 14, 2026): crown-only badge tight against the
+  // v294 (Jeff, Dec 14, 2026): gem badge tight against the
   // "Duello Pro" label (2px gap via .pro-crown, no extra space).
   // It marks the Pro tier itself, so it shows on this row whether
   // or not the user is currently Pro — the checkmark still says

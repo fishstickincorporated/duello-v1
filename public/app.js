@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 313;
+const APP_VERSION = 314;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2207,25 +2207,31 @@ async function drawShareCardCanvas() {
       // (Jeff, Dec 14, 2026: badge after the name, not the
       // username, everywhere). The gem (Jeff, Dec 16, 2026: the
       // black gem with gold outline replaces the crown tile
-      // everywhere) is drawn in the same 68-unit space as the DOM
-      // badge, same .8x ratio as the DOM badge (58px name ->
-      // 46px box, 5px gap at canvas scale). No PRO text. The card
-      // re-renders on every share tap, so a Pro change flows into
-      // the next shared card.
+      // everywhere) is drawn in the same 68-unit path space as the
+      // DOM badge, scaled so the VISIBLE gem (38 units tall) is
+      // the 45.3px cap height (0.781*58), bottom on the baseline,
+      // 5px after the name — like the DOM badges (v314). No PRO
+      // text. The card re-renders on every share tap, so a Pro
+      // change flows into the next shared card.
       const nameW = ctx.measureText(name).width;
-      // v298 (Jeff, Dec 14, 2026): the badge rests on the same text
-      // line as the name — badge height = the 58px cap height
-      // (0.781*58 = 45.3) and centered on the cap band, like the
-      // DOM badges. Canvas textBaseline 'middle' at y=330 puts the
-      // baseline 0.3235em below 330 (Comfortaa ascent 881, descent
-      // -234: the ascent/descent midpoint sits 0.3235em above the
-      // baseline), so the cap band's center is 3.9px above 330 — the
-      // old 46px tile centered on 330 sat ~4px low (verified
-      // against the Dec 14 share-card screenshot).
-      const cs = 45.3, cx0 = 600 + nameW / 2 + 5, cy0 = 330 - cs / 2 - 3.9;
+      // v314 (Jeff, Dec 16, 2026): the drawn gem itself is
+      // cap-height now, bottom on the baseline — the old code
+      // scaled the whole 68-unit box to the 45.3px cap height, so
+      // the visible gem (only 38 of those 68 units) rendered
+      // 25.3px tall, barely over half the cap height. Scale by
+      // the VISIBLE height instead (45.3/38) and anchor the gem's
+      // visible bounds (x 13–55, y 16–54) to the cap band: the
+      // visible left edge 5px after the name, the visible bottom
+      // on the baseline. Canvas textBaseline 'middle' at y=330
+      // puts the baseline 0.3235em below 330 (Comfortaa ascent
+      // 881, descent -234), i.e. at 348.8. The stroke stays 2
+      // path units — it scales with the gem, so its proportion to
+      // the visible gem is unchanged from the DOM badge.
+      const cs = 45.3, gs = cs / 38;
+      const cx0 = 600 + nameW / 2 + 5 - gs * 13, cy0 = 330 + 0.3235 * 58 - gs * 54;
       ctx.save();
       ctx.translate(cx0, cy0);
-      ctx.scale(cs / 68, cs / 68);
+      ctx.scale(gs, gs);
       ctx.fillStyle = '#000';
       ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2; ctx.lineJoin = 'round';
       ctx.fill(new Path2D('M20 16 L48 16 L55 28 L34 54 L13 28 Z'));
@@ -2295,12 +2301,34 @@ let currentScreenId = null;
 const screenScrollTops = {};
 let restoreScrollOnShow = false;
 function goBackTo(id) { restoreScrollOnShow = true; show(id); }
+// v314 (Jeff, Dec 16, 2026): the scroll-freeze backstop. The v306
+// lock is a holder set, and navigation (show/goHome/tab taps/game
+// entry) never touched it — so abandoning a word-list review for a
+// game (a challenge accepted while the review was open, or a live
+// game auto-opened under it) stranded the tenLetterModal holder
+// forever: body stayed position:fixed and EVERY screen froze with
+// no modal visible. The one intentional exception is the word-list
+// modal, which keeps its holder through a review it returns to
+// (v299/v306) — while a review is active with a return modal, that
+// holder stays. Every other hidden modal holding the lock is a
+// leak: release it here, on every navigation, so a frozen page can
+// never survive past the next screen change. A modal that IS on
+// screen keeps its lock — this only ever releases holders whose
+// modal is hidden. Releasing a holder that isn't held is a no-op.
+function releaseStaleScrollLocks() {
+  ['personModal', 'challengeModal', 'tenLetterModal', 'perfChartModal', 'cropModal', 'signOutModal', 'deleteModal'].forEach((id) => {
+    if (id === 'tenLetterModal' && reviewMode && reviewReturnModal) return;
+    const el = $(id);
+    if (el && el.classList.contains('hidden')) unlockBodyScroll(id);
+  });
+}
 function show(id) {
   // v293: save the leaving screen's scroll position BEFORE the
   // toggle — hiding it shrinks the document and the browser
   // clamps scrollY, so reading it after would lose the position.
   if (currentScreenId && currentScreenId !== id) { try { screenScrollTops[currentScreenId] = window.scrollY || 0; } catch {} }
   currentScreenId = id;
+  releaseStaleScrollLocks(); // v314: never leave a stale holder behind on navigation
   // Leaving the board closes the live game stream (a new game opens
   // its own in enterGameScreen); the stat window is an overlay on
   // the game screen, so it never closes the stream.
@@ -2390,11 +2418,16 @@ function silhouetteSVG(size) { return `<svg viewBox="0 0.5 24 24" width="${size}
 // everywhere). This badge is used on the leaderboard, player card,
 // share card, profile tab and in-game scoreboards. The HOME
 // indicator is the DIFFERENT gem alone (index.html:20) — home
-// only. Inline SVG sized .8em (see .pro-crown in style.css) so it
-// tracks each surface's real text size. Non-Pro users get nothing.
+// only. v314 (Jeff, Dec 16, 2026): the viewBox is TIGHT around
+// the gem's actual bounds (path x 13–55, y 16–54, plus 1 unit
+// for the stroke: "12 15 44 40") so the SVG element IS the
+// visible gem — the old 68-unit box rendered a gem barely over
+// half cap height (38/68 of the element). Sized .781em tall in
+// .pro-crown (the Comfortaa cap height), bottom on the baseline.
+// Non-Pro users get nothing.
 // v313: gold lock used wherever a locked Pro stat replaces its
 // number (profile rows, chart-modal average).
-function proCrownSVG() { return `<svg class="pro-crown" viewBox="0 0 68 68" aria-hidden="true"><path d="M20 16 L48 16 L55 28 L34 54 L13 28 Z" fill="#000" stroke="#ffd166" stroke-width="2" stroke-linejoin="round"/><g stroke="#ffd166" stroke-width="2" fill="none"><path d="M26 30 L20 16"/><path d="M42 30 L48 16"/><path d="M26 30 L42 30"/><path d="M13 28 L26 30"/><path d="M42 30 L55 28"/><path d="M26 30 L34 54"/><path d="M42 30 L34 54"/></g></svg>`; }
+function proCrownSVG() { return `<svg class="pro-crown" viewBox="12 15 44 40" aria-hidden="true"><path d="M20 16 L48 16 L55 28 L34 54 L13 28 Z" fill="#000" stroke="#ffd166" stroke-width="2" stroke-linejoin="round"/><g stroke="#ffd166" stroke-width="2" fill="none"><path d="M26 30 L20 16"/><path d="M42 30 L48 16"/><path d="M26 30 L42 30"/><path d="M13 28 L26 30"/><path d="M42 30 L55 28"/><path d="M26 30 L34 54"/><path d="M42 30 L34 54"/></g></svg>`; }
 function lockSVG(size) { return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="vertical-align:middle" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z" fill="#ffd166"/></svg>`; }
 // Idempotent: a name element re-rendered every tick keeps one gem
 // (or none for Free) without rebuilding the node each time.
@@ -4465,6 +4498,14 @@ function showGameGone() {
   $('searchCancelBtn').textContent = 'Back to Friends';
 }
 async function joinChallengeGame(gameId) {
+  // v314: a challenge accepted while a word-list review was open
+  // abandons that review — the modal never reopens, so its scroll
+  // lock must be released here, or the body stays position:fixed
+  // and every screen freezes with no modal visible.
+  // enterGameScreen clears reviewMode below but never touched the
+  // lock (that was the leak). Releasing a holder that isn't held
+  // is a no-op, so this is safe on every other entry too.
+  reviewReturnModal = null; unlockBodyScroll('tenLetterModal');
   currentBot = 'human'; botTurnTapTime = Date.now();
   try {
     game = await api(`/api/games/${gameId}`);
@@ -4516,6 +4557,12 @@ function openAcceptedGameFromPush(gameId) {
 async function maybeOpenActiveHumanGame(source, preferGameId) {
   if (!token || activeHumanCheckInFlight) return false;
   if (game && game.status === 'active') return false;
+  // v314: a game review is a deliberate viewing state like the
+  // puzzle screen — the poll must not yank the player out of it
+  // for a waiting game (it retries on the next cycle once the
+  // review ends). Yanking also abandoned the review without
+  // releasing its scroll lock, freezing every screen.
+  if (reviewMode) return false;
   // The challenge waiting screen and the rematch wait own their
   // join (their 1s poll); a Play Online matchmaking search does
   // not — a live accepted game preempts it below.
@@ -4543,6 +4590,7 @@ async function maybeOpenActiveHumanGame(source, preferGameId) {
     // Re-check the guards after the fetch: the player may have
     // started a game or opened a challenge window meanwhile.
     if (game && game.status === 'active') return false;
+    if (reviewMode) return false; // v314: a review opened meanwhile — don't yank it
     if ((searchingActive && searchMode !== 'random') || rematchWaiting || joinRetryGameId || challengeModalChallenge) return false;
     if (searchingActive) cancelSearch(); // matchmaking search yields to the live game
     try { localStorage.removeItem('duello-pending-accepted-game'); } catch {}
@@ -10660,8 +10708,16 @@ function exitReviewToOrigin() {
       openWordListModal(m.title, m.words, m.opts);
       const listEl = $('tenLetterList'); if (listEl) listEl.scrollTop = m.scrollTop || 0;
     }
-  } else if (reviewOrigin === 'game') { goHome(); }
-  else { restoreScrollOnShow = true; showPastGamesCached(); }
+  } else if (reviewOrigin === 'game') {
+    // v314: a return modal that isn't reopened below must release
+    // its scroll lock here, or the page stays frozen with no modal
+    // (only the 'profile' branch reopens it).
+    if (reviewReturnModal) { reviewReturnModal = null; unlockBodyScroll('tenLetterModal'); }
+    goHome();
+  } else {
+    if (reviewReturnModal) { reviewReturnModal = null; unlockBodyScroll('tenLetterModal'); }
+    restoreScrollOnShow = true; showPastGamesCached();
+  }
 }
 $('reviewExitBtn').onclick = () => exitReviewToOrigin();
 $('reviewStatsBtn').onclick = () => { if (game && game.stats) showStatWindow(game.stats); };
@@ -12155,7 +12211,6 @@ function openPerfChartModal(chartId) {
     $('perfChartModalToggles').classList.add('hidden');
     if (cv) { cv.style.height = '200px'; cv.style.opacity = '0.2'; cv.style.filter = 'blur(1px)'; }
     if (paywall) paywall.style.display = 'flex';
-    const note = $('perfChartPaywallNote'); if (note) note.style.display = 'none';
   } else {
     if (avgEl) avgEl.textContent = def.avgFmt((st && st[def.avgKey]) || 0);
     $('perfChartModalToggles').classList.remove('hidden');
@@ -12183,9 +12238,17 @@ document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((b) =>
   document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((x) => x.classList.toggle('active', x === b));
   drawPerfChart(def);
 }; });
-// v313: no payment is wired yet (Pro is still just a flag) — tapping
-// Go Pro only notes that checkout isn't live. It never toggles Pro.
-$('perfChartGoProBtn').onclick = () => { const note = $('perfChartPaywallNote'); if (note) note.style.display = 'block'; };
+// v314 (Jeff, Dec 16, 2026): the buttons work now — no payment.
+// Tapping Go Pro turns Pro ON at once (the same /api/me/pro flag
+// the Subscription screen uses), then the paywall closes and the
+// chart the user tapped opens unlocked. A failed switch leaves
+// the paywall up so the user can retry.
+$('perfChartGoProBtn').onclick = async () => {
+  const btn = $('perfChartGoProBtn'); if (btn) btn.disabled = true;
+  await setPro(true);
+  if (btn) btn.disabled = false;
+  if (me && me.pro && perfChartModalDef) openPerfChartModal(perfChartModalDef.id);
+};
 // The modal is narrower than the old page and the canvas is sized
 // from its rect on every draw — redraw at the new width if the
 // viewport changes while the modal is open.
@@ -14150,24 +14213,43 @@ function openPasswordScreen() {
   // v232 (Jeff): no auto-focus on open — the keyboard stays down
   // until the user taps a field.
 }
-// v147: Duello Pro is a real account flag. Tapping an option applies
-// it at once (Apple-style selection list) — no Save button. A failed
-// switch puts the checkmark back where it was.
+// v314 (Jeff, Dec 16, 2026): the tier selector is gone — the
+// Subscription screen is a swipeable two-card banner carousel
+// (Chess-style): Pro card (gold border, gem straddling the top,
+// 50% OFF pill above the features, price) and Free card (grey
+// border, "Paying for crossword games? In this economy?" — no
+// features, no price). The buttons are state-dependent and work
+// at once via setPro — no payment is wired. The carousel opens
+// on the Pro card; swiping, dots, or a tap on a peeked card
+// switches cards. A failed switch puts the buttons back where
+// they were (setPro re-renders from its catch). Idempotent
+// across re-renders.
+let proCarouselIndex = 0;
+// The 24px gem flanking "Go Pro" (stroke-width 2.5, like the
+// chart-paywall button's 26px gems — not proCrownSVG, whose
+// stroke is 2 and whose size is em-driven).
+function subGemSVG() { return `<svg viewBox="0 0 68 68" width="24" height="24" aria-hidden="true"><path d="M20 16 L48 16 L55 28 L34 54 L13 28 Z" fill="#000" stroke="#ffd166" stroke-width="2.5" stroke-linejoin="round"/><g stroke="#ffd166" stroke-width="2.5" fill="none"><path d="M26 30 L20 16"/><path d="M42 30 L48 16"/><path d="M26 30 L42 30"/><path d="M13 28 L26 30"/><path d="M42 30 L55 28"/><path d="M26 30 L34 54"/><path d="M42 30 L34 54"/></g></svg>`; }
 function renderProScreen() {
   const on = !!(me && me.pro);
-  // v154: the "You're on Duello Pro" line is gone (index.html) — the
-  // checks on the two options say which tier you are on.
-  $('proFreeCheck').textContent = on ? '' : '✓';
-  $('proProCheck').textContent = on ? '✓' : '';
-  // v294 (Jeff, Dec 14, 2026): gem badge tight against the
-  // "Duello Pro" label (2px gap via .pro-crown, no extra space).
-  // It marks the Pro tier itself, so it shows on this row whether
-  // or not the user is currently Pro — the checkmark still says
-  // which tier is selected. Idempotent across re-renders.
-  const proLabel = $('proProRow') && $('proProRow').querySelector('.settings-label');
-  appendProCrown(proLabel, true);
+  const proBtn = $('proCardBtn'), freeBtn = $('freeCardBtn');
+  if (proBtn) {
+    if (on) { proBtn.className = 'sub-btn sub-btn-active'; proBtn.textContent = 'Active'; }
+    else { proBtn.className = 'sub-btn sub-btn-gopro'; proBtn.innerHTML = subGemSVG() + 'Go Pro' + subGemSVG(); }
+  }
+  if (freeBtn) {
+    if (on) { freeBtn.className = 'sub-btn sub-btn-downgrade'; freeBtn.textContent = 'Downgrade'; }
+    else { freeBtn.className = 'sub-btn sub-btn-active'; freeBtn.textContent = 'Active'; }
+  }
+  // One card pitch is 280px (270px card + 10px gap); the in-view
+  // card sits at left 40px, so Pro in view peeks Free by 40px on
+  // the right and Free in view peeks Pro's right edge by 30px on
+  // the left, with a 10px gap — the cards never overlap.
+  const track = $('proCarouselTrack');
+  if (track) track.style.transform = 'translateX(' + (40 - proCarouselIndex * 280) + 'px)';
+  document.querySelectorAll('#proCarouselDots .sub-dot').forEach((d) => d.classList.toggle('active', Number(d.dataset.subDot) === proCarouselIndex));
   $('proError').textContent = '';
 }
+function setProCarouselIndex(i) { proCarouselIndex = (i === 1) ? 1 : 0; renderProScreen(); }
 // v218 (Jeff, Nov 30, 2026): the Subscription page's Back button
 // returns to wherever it was opened from — Home when opened from
 // the Home screen's "Upgrade to Pro" pill, Settings when opened
@@ -14175,7 +14257,7 @@ function renderProScreen() {
 // defaults to Settings, so a future opener that forgets to pass
 // one still lands somewhere sensible.
 let proScreenReturnTo = 'profileEditScreen';
-function openProScreen(from) { proScreenReturnTo = (from === 'homeScreen') ? 'homeScreen' : 'profileEditScreen'; renderProScreen(); show('profileProScreen');
+function openProScreen(from) { proScreenReturnTo = (from === 'homeScreen') ? 'homeScreen' : 'profileEditScreen'; proCarouselIndex = 0; renderProScreen(); show('profileProScreen');
   // v231 item 13: the fixed bottom back button's height drives the
   // fade mask + bottom padding (same as the Dictionary list).
   const proPill = $('proBackBtn');
@@ -14195,8 +14277,33 @@ async function setPro(on) {
     $('proError').textContent = err.message || 'Could not change plan.';
   }
 }
-$('proFreeRow').onclick = () => setPro(false);
-$('proProRow').onclick = () => setPro(true);
+// v314: the card buttons apply the tier at once (no Save, no
+// payment). Tapping the button for the tier you are already on
+// is a no-op — setPro's guard re-renders and returns.
+$('proCardBtn').onclick = () => setPro(true);
+$('freeCardBtn').onclick = () => setPro(false);
+// v314: dots jump straight to a card.
+document.querySelectorAll('#proCarouselDots .sub-dot').forEach((d) => { d.onclick = () => setProCarouselIndex(Number(d.dataset.subDot)); });
+// v314: swipe left/right between the two cards (touch). A tap on
+// a peeked card also jumps to it — the in-view card's own taps
+// (e.g. its button) are untouched.
+(function () {
+  const vp = $('proCarousel'); if (!vp) return;
+  let sx = null, sy = null, swiped = false;
+  vp.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; sx = t.clientX; sy = t.clientY; swiped = false; }, { passive: true });
+  vp.addEventListener('touchmove', (e) => { if (sx === null) return; if (Math.abs(e.changedTouches[0].clientX - sx) > 10) swiped = true; }, { passive: true });
+  vp.addEventListener('touchend', (e) => {
+    if (sx === null) return;
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    sx = null; sy = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) { setProCarouselIndex(dx < 0 ? 1 : 0); return; }
+    if (!swiped) {
+      const card = e.target && e.target.closest ? e.target.closest('.sub-card') : null;
+      if (card && card.id === 'freeCard' && proCarouselIndex === 0) setProCarouselIndex(1);
+      else if (card && card.id === 'proCard' && proCarouselIndex === 1) setProCarouselIndex(0);
+    }
+  }, { passive: true });
+})();
 // Photo crop (v92): after picking a photo, the user frames it in a
 // circular viewport — drag to move, slider to zoom — before it is
 // saved. Pfps display round everywhere, so the crop preview is what

@@ -586,46 +586,33 @@ same 52px column, right-aligned, on every row including your own
 .lb-pfp{flex:0 0 36px}.lb-pfp svg{display:block}
 .lb-row .lb-name{color:#03eaff;font-weight:800;font-size:18px}
 .lb-row .lb-user{color:#b3b2b1;font-size:14px}
-/* v292: Pro crown badge — gold crown tile after a Pro user's
-   NAME. Sized in em (.8x the surrounding text) so it tracks
-   each surface's real size and its Duo/iPad scaling: 14px at the
-   18px leaderboard/modal name, 18px at the 22px profile name
-   (20px at the 25px iPad name), 8px at the 10px scoreboard name.
-   2px gap; sits on the text line. The crown is flex:none so a
-   long leaderboard name ellipsizes in .lb-name-text instead of
-   pushing the crown out of view. */
-.pro-crown{display:inline-block;width:.8em;height:.8em;flex:none;margin-left:2px;vertical-align:-.12em}
-/* v297 (Jeff, Dec 14, 2026): on the leaderboard and profile tab the
-   gold tile rests on the same text line as the name — same height as
-   a capital letter, top flush with the cap top, bottom flush with
-   the baseline. The visible gold rect is only 64/68 of the SVG box,
-   so the SVG is sized .83em (gold = .83 * 64/68 = .781em = the
-   Comfortaa cap height, sCapHeight 781/1000, measured from the real
-   font file). Leaderboard .lb-name is flex, which centers the tile
-   on the 1.115em line box — .067em below the cap-band center — so
-   the tile shifts up .067em (transform; vertical-align is ignored
-   on a flex item). Profile .profile-name is inline, so the base
-   vertical-align:-.12em is replaced with -.024em, which puts the
-   gold bottom on the baseline. Em-based, so the 22px profile and
-   25px iPad sizes scale automatically. 2px gap kept. (v298
-   extends the same alignment to every other crown-only spot —
-   see below; home and share card are not covered by this rule.) */
-.lb-name .pro-crown,.profile-name .pro-crown{width:.83em;height:.83em}
+/* v314 (Jeff, Dec 16, 2026): Pro gem badge — the VISIBLE gem is
+   as tall as a capital letter, bottom on the baseline, everywhere
+   it sits beside a name. The gem path spans y 16–54 (38 units) in
+   the old 68-unit viewBox, so sizing the 68-box to cap height
+   rendered a gem barely over half cap height (38/68) — that is
+   what Jeff's screenshots showed. proCrownSVG now uses a tight
+   viewBox ("12 15 44 40": the gem's actual bounds plus 1 unit for
+   the stroke), so the element IS the visible gem: height .781em
+   (the Comfortaa cap height, sCapHeight 781/1000, measured from
+   the real font file — the same number v297 used for the crown),
+   width .859em (.781 x 44/40, the tight box's aspect). One size
+   for every spot — the old .8em/.83em sizes are gone. Inline
+   contexts need no shift any more: the element's bottom edge is
+   the gem's bottom, so the default baseline alignment puts it on
+   the baseline (the old -.12em/-.024em shifts are gone).
+   Leaderboard .lb-name is flex, which centers the badge on the
+   1.115em line box — .067em below the cap-band center (v297) —
+   so it still shifts up .067em (transform; vertical-align is
+   ignored on a flex item). The badge is flex:none so a long
+   leaderboard name ellipsizes in .lb-name-text instead of
+   pushing the badge out of view. 2px gap kept. Em-based, so the
+   22px profile and 25px iPad sizes scale automatically. The
+   home-screen symbol and the share-card canvas gem are NOT
+   covered here (separate code; see the canvas note at the
+   share-card draw). */
+.pro-crown{display:inline-block;width:.859em;height:.781em;flex:none;margin-left:2px;vertical-align:baseline}
 .lb-name .pro-crown{transform:translateY(-.067em)}
-.profile-name .pro-crown{vertical-align:-.024em}
-/* v298 (Jeff, Dec 14, 2026): the same cap-height + baseline
-   alignment for every remaining crown-only badge — player card
-   (.person-name, 18px), in-game scoreboards (.panel .name,
-   10px, Duo-scaled), Settings subscription value
-   (.settings-val, 17px) and the subscription page's "Duello Pro"
-   label (#proProRow .settings-label, 17px). All four are inline
-   contexts (the crown rides inside the name/value text, not as a
-   flex item), so the same vertical-align:-.024em as the profile
-   tab puts the gold bottom on the baseline — no transform. The
-   home-screen symbol (PRO text inside) and the share-card canvas
-   crown are NOT covered here (separate code; see the canvas
-   note at the share-card draw). */
-.person-name .pro-crown,.panel .name .pro-crown,.settings-val .pro-crown,#proProRow .pro-crown{width:.83em;height:.83em;vertical-align:-.024em}
 /* v255 (Jeff, Dec 6, 2026): the incoming friend-request row uses
    the same name/handle styling as a leaderboard row — larger blue
    name, smaller grey handle — instead of inheriting plain white.
@@ -1162,7 +1149,7 @@ squares are the premium colours, spread out across the whole screen. */
    (gold tile + crown + "Duello / Pro" text, inline SVG, 220:68) —
    height-driven: 40px tall, width auto (~130px), so the lockup
    scales by height everywhere and never gets a hardcoded width. */
-.home-pro{margin-left:auto;flex:0 0 auto;width:40px;height:40px;display:flex;align-items:center;justify-content:center}
+.home-pro{margin-left:auto;align-self:center;flex:0 0 auto;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
 .home-pro svg{display:block;height:100%;width:auto}
 /* v149: when the account is on Free, the badge gives way to a blue
    pill that opens the Duello Pro screen. The fill is a translucent
@@ -2264,7 +2251,7 @@ body.duo-open-l .home-stat-value{font-size:calc(var(--hs) * 30)}
 body.duo-open-l .home-stat-label{font-size:calc(var(--hs) * 17)}
 body.duo-open-l .home-stat-icon{width:calc(var(--hs) * 24);flex:0 0 calc(var(--hs) * 24)}
 body.duo-open-l .home-stat-icon svg{width:calc(var(--hs) * 24);height:calc(var(--hs) * 24)}
-body.duo-open-l .home-pro{flex-basis:auto;width:auto;height:calc(var(--hs) * 80)}
+body.duo-open-l .home-pro{flex-basis:auto;width:auto;height:calc(var(--hs) * 88)}
 body.duo-open-l .home-pro svg{height:100%;width:auto}
 body.duo-open-l .home-upgrade-pill{padding:12px 20px;font-size:calc(var(--hs) * 19)}
 /* Home buttons: two columns, same 28px gaps, taller (65.2 -> 114.6)
@@ -2359,7 +2346,7 @@ body.duo-open-l{--pbw:min(var(--cw), calc((100svh - 16px - var(--sat)) / 1.82))}
   .home-stat-label{font-size:calc(var(--hs) * 17)}
   .home-stat-icon{width:calc(var(--hs) * 24);flex:0 0 calc(var(--hs) * 24)}
   .home-stat-icon svg{width:calc(var(--hs) * 24);height:calc(var(--hs) * 24)}
-  .home-pro{flex-basis:auto;width:auto;height:calc(var(--hs) * 80)}
+  .home-pro{flex-basis:auto;width:auto;height:calc(var(--hs) * 88)}
   .home-pro svg{height:100%;width:auto}
   .home-upgrade-pill{padding:12px 20px;font-size:calc(var(--hs) * 19)}
   /* Home buttons: two columns, same 28px gaps, taller + narrower. */
@@ -2420,7 +2407,7 @@ body.duo-open-l{--pbw:min(var(--cw), calc((100svh - 16px - var(--sat)) / 1.82))}
   .home-pfp svg{width:calc(var(--hs) * 47);height:calc(var(--hs) * 47)}
   .home-stat-value{font-size:calc(var(--hs) * 18)}
   .home-stat-label{font-size:calc(var(--hs) * 11)}
-  .home-pro{flex:0 0 auto;width:auto;height:calc(var(--hs) * 40)}
+  .home-pro{flex:0 0 auto;width:auto;height:calc(var(--hs) * 44)}
   .home-pro svg{height:100%;width:auto}
   .home-upgrade-pill{padding:calc(var(--hs) * 8) calc(var(--hs) * 13);font-size:calc(var(--hs) * 12)}
   .home-stat-icon{width:calc(var(--hs) * 18);flex:0 0 calc(var(--hs) * 18)}
@@ -2653,7 +2640,7 @@ body.duo-open-p #friendsScreen.ct-visible{padding-bottom:calc(171px + env(safe-a
   .home-stat-label{font-size:calc(var(--hs) * 15)}
   .home-stat-icon{width:calc(var(--hs) * 21);flex:0 0 calc(var(--hs) * 21)}
   .home-stat-icon svg{width:calc(var(--hs) * 21);height:calc(var(--hs) * 21)}
-  .home-pro{flex-basis:auto;width:auto;height:calc(var(--hs) * 68)}
+  .home-pro{flex-basis:auto;width:auto;height:calc(var(--hs) * 74.8)}
   .home-pro svg{height:100%;width:auto}
   .home-upgrade-pill{font-size:calc(var(--hs) * 17)}
   /* Home + bot buttons 145hs -> 132hs (196.6 -> 179px). */
@@ -2912,3 +2899,45 @@ body.duo .puzzle-timer-pill{transform:none}
    home — the transform is on the span, the press shift is on
    the button, so no conflict. */
 #botScreen .bot-opt .chev{transform:translateY(-0.06em)}
+
+/* v314 (Jeff, Dec 16, 2026): Subscription screen — the tier
+   selector is a swipeable two-card banner carousel (Chess-style).
+   The viewport is 360px wide (the approved rendering's frame);
+   cards are 270px with a 10px gap, one pitch is 280px, and the
+   in-view card sits at left 40px — so Pro in view peeks Free by
+   40px on the right and Free in view peeks Pro's vertical right
+   edge by 30px on the left. The track's transform is set from
+   renderProScreen; the transition makes the slide animate. The
+   Pro card's gem straddles its top edge (60px, half above the
+   card — the card's 30px top margin inside the 400px viewport
+   leaves room for it). Both cards share the 34px top padding so
+   "Duello Free" sits at exactly the same height as "Duello Pro".
+   The screen itself carries the dotted dark background from the
+   rendering (#1b1e25, #262b35 dots, 22px grid) and is at least
+   viewport-tall so the dots run edge to edge. */
+#profileProScreen{background-color:#1b1e25;background-image:radial-gradient(#262b35 1.2px,transparent 1.2px);background-size:22px 22px;min-height:100svh}
+#profileProScreen .auth-heading{font-size:26px}
+.sub-carousel{position:relative;max-width:360px;margin:0 auto;overflow:hidden;height:400px}
+.sub-track{position:absolute;top:0;left:0;display:flex;gap:10px;transition:transform .25s ease}
+.sub-card{position:relative;flex:none;width:270px;height:360px;margin-top:30px;background:#262a33;border:3px solid;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;padding:34px 16px 16px}
+.sub-card-pro{border-color:#ffd166}
+.sub-card-free{border-color:#7a808c}
+.sub-gem{position:absolute;top:-30px;left:50%;transform:translateX(-50%);width:60px;height:60px}
+.sub-title{color:#fff;font-size:26px;font-weight:800}
+.sub-pill{background:#ffd166;color:#000;font-size:11px;font-weight:800;padding:4px 10px;border-radius:20px}
+.sub-features{width:100%;padding:0 6px}
+.sub-feature{display:flex;align-items:center;gap:8px;margin-bottom:11px}
+.sub-feature:last-child{margin-bottom:0}
+.sub-feature span{color:#fff;font-size:14px;font-weight:700}
+.sub-price{text-align:center}
+.sub-price-was{color:#b3b2b1;font-size:13px;text-decoration:line-through}
+.sub-price-now{color:#fff;font-size:24px;font-weight:900}
+.sub-joke{color:#fff;font-size:14px;font-weight:700;line-height:1.5;text-align:center}
+.sub-btn{display:inline-flex;align-items:center;gap:3px;padding:7px 18px;border-radius:10px;font-size:16px;font-weight:800;cursor:pointer}
+.sub-btn-gopro{background:#000;border:2px solid #ffd166;color:#ffd166}
+.sub-btn-active{background:transparent;border:2px solid #555;color:#b3b2b1}
+.sub-btn-downgrade{background:transparent;border:2px solid #7a808c;color:#e8ecf1}
+.sub-btn:disabled{opacity:.5}
+.sub-dots{display:flex;justify-content:center;gap:8px;margin-top:6px}
+.sub-dot{width:8px;height:8px;border-radius:50%;background:#555;cursor:pointer}
+.sub-dot.active{background:#fff}

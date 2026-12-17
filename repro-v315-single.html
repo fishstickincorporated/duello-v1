@@ -3628,18 +3628,18 @@ body.duo .puzzle-timer-pill{transform:none}
   } catch (e) {}
 })();
 </script>
-<script src="/engine.js?v=315" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
-  <!-- v227 Phase 3 fix: the definition popover used to live inside
+<!-- v227 Phase 3 fix: the definition popover used to live inside
        #gameScreen, so it rendered 0x0 on the Dictionary screen (its
        ancestor was display:none) — the word-tap definition was set in
        the DOM but invisible. It is position:fixed (viewport-relative),
        so living at top level changes nothing about its placement in
        the game; it is now visible from every screen. -->
   <div id="defPopover" class="def-popover hidden"></div>
-<script src="/app.js?v=315" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script><script>
+<script>
 window.addEventListener('load', function () {
   setTimeout(function () {
     document.querySelectorAll('.screen').forEach(function (s) { s.classList.add('hidden'); });
+    var ov = document.getElementById('introOverlay'); if (ov) ov.style.display = 'none';
     var sc = document.getElementById('profileProScreen');
     sc.classList.remove('hidden');
     sc.style.setProperty('--sat', '37px');

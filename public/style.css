@@ -2942,23 +2942,27 @@ body.duo .puzzle-timer-pill{transform:none}
 .sub-dot{width:8px;height:8px;border-radius:50%;background:#555;cursor:pointer}
 .sub-dot.active{background:#fff}
 
-/* v315 (Jeff, Dec 17, 2026): the banners stretch to fill the page.
-   The screen is a flex column and the carousel takes the free
-   height (flex:1, min 390px so short screens scroll instead of
-   clipping); the track fills it and each card is the track height
-   minus the 30px gem margin — so the cards run from below the
-   header to just above the dots and the dead dotted gap between
-   the cards and the Back button is gone. Cards use space-between
-   (was space-evenly): the title sits at the 34px top padding on
-   BOTH cards and the button at the bottom on both, so the titles
-   still line up when swiping — space-evenly pushed the Free title
-   down because the Free card has fewer items. The top gap (screen
-   top to header, 28px + --sat) and the bottom gap (Back button to
-   screen bottom) are equal by construction: the button's bottom
-   offset is 28px + --sat + half its height, and the screen's
-   bottom padding clears its top edge plus 12px. */
-#profileProScreen{display:flex;flex-direction:column;padding-bottom:calc(28px + var(--sat) + var(--dict-pill-h,33px) + 12px)}
+/* v316 (Jeff, Dec 17, 2026): the banners still stretch to fill the
+   page, but WITHOUT display:flex on the screen — the v315 flex
+   column HID the cards entirely (proven by browser binary search
+   in Chromium and WebKit: screen block renders, screen flex does
+   not, with identical carousel/track/card rules). The carousel
+   instead gets a definite height from calc: 100svh minus the top
+   pad (28px + --sat), the h1 line box (~36px), the dots (6px
+   margin + 8px), the error line (20px min-height), and the bottom
+   pad (28px + --sat + pill + 12px) — 115px of fixed chrome. That
+   reproduces the v315 flex carousel height (681px at 100svh=926)
+   with no flex anywhere on the path. The track pins top/bottom
+   against that definite height and the cards stretch to it minus
+   the 30px gem margin. Cards still use space-between: the title
+   sits at the 34px top padding on BOTH cards and the button at the
+   bottom on both, so the titles still line up when swiping. The
+   top gap (screen top to header, 28px + --sat) and the bottom gap
+   (Back button to screen bottom) are equal by construction: the
+   button's bottom offset is 28px + --sat + half its height, and
+   the screen's bottom padding clears its top edge plus 12px. */
+#profileProScreen{padding-bottom:calc(28px + var(--sat) + var(--dict-pill-h,33px) + 12px)}
 #proBackBtn{bottom:calc(28px + var(--sat) + var(--dict-pill-h,33px)/2)}
-.sub-carousel{flex:1 1 auto;height:auto;min-height:390px}
-.sub-track{height:100%}
-.sub-card{height:calc(100% - 30px);justify-content:space-between}
+.sub-carousel{height:calc(100svh - 2*(28px + var(--sat)) - 115px);min-height:390px}
+.sub-track{top:0;bottom:0;height:auto}
+.sub-card{height:auto;justify-content:space-between}

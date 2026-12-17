@@ -203,7 +203,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 315;
+const APP_VERSION = 316;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2200,7 +2200,15 @@ async function drawShareCardCanvas() {
     const name = [me.firstName, me.lastName].filter(Boolean).join(' ') || me.username;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#e8ecf1'; ctx.font = '800 58px Comfortaa, sans-serif';
-    ctx.fillText(name, 600, 330);
+    const nameW = ctx.measureText(name).width;
+    // v316 (Jeff, Dec 17, 2026): center the name+gem GROUP, not the
+    // name alone — the gem hangs 5px after the name's right edge, so
+    // the group sat ~27.5px right of center (like the profile tab
+    // centers the group). Shift the name left by half the gem's
+    // visible width + gap. No gem (non-Pro): no shift.
+    const gemVisibleW = (55 - 13) * (45.3 / 38);
+    const nameCx = me.pro ? 600 - (gemVisibleW + 5) / 2 : 600;
+    ctx.fillText(name, nameCx, 330);
     if (me.pro) {
       // v313: the black diamond gem on the rendered share image —
       // moved from the @handle line to the end of the NAME line
@@ -2213,7 +2221,6 @@ async function drawShareCardCanvas() {
       // 5px after the name — like the DOM badges (v314). No PRO
       // text. The card re-renders on every share tap, so a Pro
       // change flows into the next shared card.
-      const nameW = ctx.measureText(name).width;
       // v314 (Jeff, Dec 16, 2026): the drawn gem itself is
       // cap-height now, bottom on the baseline — the old code
       // scaled the whole 68-unit box to the 45.3px cap height, so
@@ -2227,8 +2234,10 @@ async function drawShareCardCanvas() {
       // 881, descent -234), i.e. at 348.8. The stroke stays 2
       // path units — it scales with the gem, so its proportion to
       // the visible gem is unchanged from the DOM badge.
+      // v316: the gem hangs off nameCx (the group-centered name),
+      // not the canvas center — see the nameCx computation above.
       const cs = 45.3, gs = cs / 38;
-      const cx0 = 600 + nameW / 2 + 5 - gs * 13, cy0 = 330 + 0.3235 * 58 - gs * 54;
+      const cx0 = nameCx + nameW / 2 + 5 - gs * 13, cy0 = 330 + 0.3235 * 58 - gs * 54;
       ctx.save();
       ctx.translate(cx0, cy0);
       ctx.scale(gs, gs);
@@ -2317,7 +2326,12 @@ function goBackTo(id) { restoreScrollOnShow = true; show(id); }
 // modal is hidden. Releasing a holder that isn't held is a no-op.
 function releaseStaleScrollLocks() {
   ['personModal', 'challengeModal', 'tenLetterModal', 'perfChartModal', 'cropModal', 'signOutModal', 'deleteModal'].forEach((id) => {
-    if (id === 'tenLetterModal' && reviewMode && reviewReturnModal) return;
+    // v316: only keep the tenLetterModal lock while still ON the
+    // review (currentScreenId is already the navigation target here)
+    // — a review abandoned for another screen must release it, or
+    // the holder stays stranded with the modal hidden and the whole
+    // app stays frozen.
+    if (id === 'tenLetterModal' && reviewMode && reviewReturnModal && currentScreenId === 'gameScreen') return;
     const el = $(id);
     if (el && el.classList.contains('hidden')) unlockBodyScroll(id);
   });
@@ -11806,11 +11820,14 @@ function openWordListModal(title, words, opts) {
       // fixed modal, so its scrollTop is the position to restore.
       const listEl = $('tenLetterList');
       const returnModal = { title, words, opts, scrollTop: listEl ? listEl.scrollTop : 0 };
-      // v306: the modal stays open behind the review — hide it but
-      // keep its scroll-lock holder, so the background stays frozen
-      // while the review is up and the modal re-locks (a no-op) on
-      // exit instead of double-locking.
-      closeTenLetterModal(true);
+      // v316: release the modal's scroll lock when the review opens —
+      // the v306 keep-lock carried the body's top:-Y offset into the
+      // review, shifting the board up by the profile's scroll, and a
+      // review abandoned mid-way stranded the lock with no modal
+      // visible (whole app frozen). The profile behind a full-screen
+      // review can't scroll anyway, and the exit path re-locks when
+      // the modal reopens.
+      closeTenLetterModal();
       openStatWordBoard(Number(el.dataset.game), el.dataset.move ? Number(el.dataset.move) : null, el.dataset.word || el.textContent, returnModal);
     };
   });
@@ -12214,7 +12231,10 @@ function openPerfChartModal(chartId) {
   } else {
     if (avgEl) avgEl.textContent = def.avgFmt((st && st[def.avgKey]) || 0);
     $('perfChartModalToggles').classList.remove('hidden');
-    if (cv) { cv.style.height = ''; cv.style.opacity = ''; cv.style.filter = ''; }
+    // v316 (Jeff, Dec 17, 2026): unlocked charts are 200px tall like
+    // the locked paywall panel — the cleared height fell back to the
+    // canvas attribute ratio (~90px). Elo chart untouched.
+    if (cv) { cv.style.height = '200px'; cv.style.opacity = ''; cv.style.filter = ''; }
     if (paywall) paywall.style.display = 'none';
   }
   document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((b) => b.classList.toggle('active', b.dataset.perfRange === '1m'));
@@ -12645,6 +12665,10 @@ function enterReviewScreen() {
   $('gameDim').classList.remove('dimmed');
   $('countdownOverlay').classList.add('hidden');
   $('gameScreen').classList.remove('counting');
+  // v316: defensive release — a word-list review must never carry
+  // the tenLetterModal lock into the game screen (see the
+  // closeTenLetterModal change in openWordListModal).
+  unlockBodyScroll('tenLetterModal');
   show('gameScreen');
   renderGame();
 }

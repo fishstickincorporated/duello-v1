@@ -2941,3 +2941,24 @@ body.duo .puzzle-timer-pill{transform:none}
 .sub-dots{display:flex;justify-content:center;gap:8px;margin-top:6px}
 .sub-dot{width:8px;height:8px;border-radius:50%;background:#555;cursor:pointer}
 .sub-dot.active{background:#fff}
+
+/* v315 (Jeff, Dec 17, 2026): the banners stretch to fill the page.
+   The screen is a flex column and the carousel takes the free
+   height (flex:1, min 390px so short screens scroll instead of
+   clipping); the track fills it and each card is the track height
+   minus the 30px gem margin — so the cards run from below the
+   header to just above the dots and the dead dotted gap between
+   the cards and the Back button is gone. Cards use space-between
+   (was space-evenly): the title sits at the 34px top padding on
+   BOTH cards and the button at the bottom on both, so the titles
+   still line up when swiping — space-evenly pushed the Free title
+   down because the Free card has fewer items. The top gap (screen
+   top to header, 28px + --sat) and the bottom gap (Back button to
+   screen bottom) are equal by construction: the button's bottom
+   offset is 28px + --sat + half its height, and the screen's
+   bottom padding clears its top edge plus 12px. */
+#profileProScreen{display:flex;flex-direction:column;padding-bottom:calc(28px + var(--sat) + var(--dict-pill-h,33px) + 12px)}
+#proBackBtn{bottom:calc(28px + var(--sat) + var(--dict-pill-h,33px)/2)}
+.sub-carousel{flex:1 1 auto;height:auto;min-height:390px}
+.sub-track{height:100%}
+.sub-card{height:calc(100% - 30px);justify-content:space-between}

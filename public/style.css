@@ -40,11 +40,11 @@ input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #
 .pw-wrap{position:relative}.pw-wrap input{padding-right:44px}.pw-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:0;width:32px;height:32px;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:1;touch-action:manipulation}.pw-eye svg{display:block}.pw-eye.on svg{stroke:#03eaff}
 .pw-reqs{list-style:none;margin:2px 0 8px;padding:0;text-align:left}.pw-reqs li{color:#b3b2b1;font-size:12px;line-height:1.6}.pw-reqs li::before{content:"○ "}.pw-reqs li.met{color:#03eaff}.pw-reqs li.met::before{content:"✓ "}
 .modes{display:flex;flex-direction:column;gap:24px;margin-top:24px}
-.mode{background:linear-gradient(180deg,#404552 0%,#2b303c 100%);color:#fff;height:64px;padding:0 8px 0 14px;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;font-size:18px;border:2px solid #03eaff;border-radius:18px;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 8px 0 #005a6e}
+.mode{position:relative;background:linear-gradient(180deg,#404552 0%,#2b303c 100%);color:#fff;height:64px;padding:0 8px 0 14px;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;font-size:18px;border:2px solid #03eaff;border-radius:18px;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 8px 0 #005a6e}
 .mode.greyed{background:linear-gradient(180deg,#404552 0%,#2b303c 100%);color:#b3b2b1;border:2px solid #3c424e;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 8px 0 #1e222b;cursor:not-allowed;opacity:.55}
 .mode .label{flex:1;text-align:left}
 .mode .sym{flex:0 0 auto}
-.mode .chev{font-size:30px;line-height:1;color:#03eaff}
+.mode .chev{font-size:30px;line-height:1;color:#fff}
 .mode.greyed .chev{color:#b3b2b1}
 .mode .soon{background:#23262e;color:#b3b2b1;border-radius:20px;padding:4px 10px;font-size:11px;letter-spacing:1px;white-space:nowrap}
 /* v148: the Daily Puzzle countdown pill is a FIXED width, the same
@@ -63,7 +63,7 @@ input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #
 .sym.fishstick::after{content:"• •";position:absolute;left:16px;top:18px;font-size:14px;color:#222}
 .sym.fishstick-img{width:52px;height:52px;border-radius:50%;object-fit:cover}
 .bot-options{display:flex;flex-direction:column;gap:24px;margin-top:24px;align-items:center}
-.bot-opt{background:linear-gradient(180deg,#404552 0%,#2b303c 100%);color:#fff;padding:0 8px 0 14px;height:64px;width:100%;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;font-size:18px;border:2px solid #03eaff;border-radius:18px;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 8px 0 #005a6e}
+.bot-opt{position:relative;background:linear-gradient(180deg,#404552 0%,#2b303c 100%);color:#fff;padding:0 8px 0 14px;height:64px;width:100%;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;font-size:18px;border:2px solid #03eaff;border-radius:18px;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 8px 0 #005a6e}
 .bot-opt .label{flex:1;text-align:left}
 .bot-opt .label-col{flex:1;text-align:left;display:flex;flex-direction:column;gap:2px;min-width:0}
 .bot-opt .label-col .label{flex:none}
@@ -85,14 +85,15 @@ input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #
    button's compressed edge read blueish, including the green
    Friends button, the orange Bots button and the purple Puzzle
    button. Same 2px compression, same inset highlight, just the
-   colour each button already uses unpressed (Online #1c6270,
-   Friends #22741c, Bots #88541c, Puzzle #761c6f). These sit after
+   colour each button already uses unpressed (Online #346058,
+   Friends #516d3f, Bots #865f38, Puzzle #604062, Quest #404b7b). These sit after
    the generic rule and win on source order (equal specificity).
    Invite Friends is .mode-friends, so it takes the green edge. */
-.mode-online:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #1c6270}
-.mode-friends:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #22741c}
-.mode-bots:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #88541c}
-.mode-puzzle:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #761c6f}
+.mode-online:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #346058}
+.mode-friends:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #516d3f}
+.mode-bots:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #865f38}
+.mode-puzzle:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #604062}
+.mode-quest:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #404b7b}
 /* v251: Invite Friends (.challenge-text-btn) is position:fixed and
    centred with translateX(-50%) — the generic .mode.pressed rule's
    translateY(6px) REPLACES that transform (one property), so
@@ -102,14 +103,14 @@ input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #
    .mode-friends rules. */
 .mode.challenge-text-btn:not(.greyed).pressed{transform:translateX(-50%) translateY(6px)}
 /* v200 (caught by the render check, same defect): the two bot
-   buttons carry ID-level colours (#competitiveBtn #88541c orange,
-   #fishstickBtn #671410 dark red), which outrank the generic
+   buttons carry ID-level colours (#competitiveBtn #865f38 terracotta,
+   #fishstickBtn #7c3527 muted red), which outrank the generic
    .bot-opt.pressed class rule — so in v199 their 8px shadow never
    compressed at all (the button sank 6px into its own thick
    edge). ID-level pressed rules, same 2px compression, each
    button's own colour. */
-#competitiveBtn.pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #88541c}
-#fishstickBtn.pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #671410}
+#competitiveBtn.pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #865f38}
+#fishstickBtn.pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #7c3527}
 .back-pill{display:block;background:#6b7280;color:#fff;padding:8px 18px;border-radius:20px;margin:22px auto 0;font-size:14px}
 .scoreboard{display:flex;flex-direction:row;gap:6px;margin-top:4px;margin-bottom:0;width:auto;margin-left:0;margin-right:0}
 /* Each player's panel is three columns with NO visible separation
@@ -1137,6 +1138,8 @@ squares are the premium colours, spread out across the whole screen. */
    centres over its button column (blocks at the end of this file). */
 .home-head-group{display:contents}
 .home-spacer{flex:1 1 0;min-height:8px}
+/* v318: the first two spacers are pinned at 38px (shrinkable, so short screens still work) — the first button's top stays at ~262px on Jeff's phone, as in the approved rendering. The third spacer stays flexible. */
+.home-spacer.pin{flex:0 1 38px}
 .home-pfp{width:52px;height:52px;flex:0 0 52px;border-radius:50%;overflow:hidden;background:#3a3f4b;display:flex;align-items:center;justify-content:center;font-size:26px;cursor:pointer}
 .home-pfp img{width:100%;height:100%;object-fit:cover;display:block}
 .home-pfp svg{width:52px;height:52px;display:block}
@@ -1170,7 +1173,7 @@ squares are the premium colours, spread out across the whole screen. */
    with 24px gaps, centered in the available space. v148: a bit
    shorter with a bit more space between them — 92px with 28px gaps
    (4×92 + 3×28 = 452px, down from 472px, so the stack still fits). */
-#homeScreen .modes{flex:none;display:flex;flex-direction:column;gap:28px;margin-top:0}
+#homeScreen .modes{flex:none;display:flex;flex-direction:column;gap:32px;margin-top:0}
 /* v139: icons even bigger and slightly further right, at Jeff's
    request ("getting greedy"). Icons 44px→48px and left padding
    8px→14px on both home and bot buttons (right padding stays 8px,
@@ -1182,7 +1185,7 @@ squares are the premium colours, spread out across the whole screen. */
    12.25px would fit by only 0.5px, too tight to trust). Title
    stays 22px. The title/subtitle keep white-space:nowrap so they
    can never wrap. */
-#homeScreen .mode{flex:0 1 92px;height:auto;font-size:22px}
+#homeScreen .mode{flex:0 1 66px;height:auto;font-size:22px}
 #homeScreen .mode .sym svg{width:48px;height:48px}
 /* v132: home buttons are big glossy gradient cards (Jeff's screenshot).
    v133: darkened so the white text pops way more — each gradient runs
@@ -1199,8 +1202,8 @@ squares are the premium colours, spread out across the whole screen. */
    Borders, bottom shadows, textures, icons and text sizes unchanged.
    The v131 textures are kept as a faint white overlay so the gradient
    color dominates. */
-.mode-online{background:repeating-linear-gradient(115deg,rgba(255,255,255,.05) 0 6px,transparent 6px 14px),linear-gradient(180deg,rgba(30,211,227,.8) 0%,rgba(28,140,159,.8) 100%);border-color:#1c7b8c;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #1c6270}
-.mode-friends{background:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(180deg,rgba(50,227,30,.8) 0%,rgba(40,168,28,.8) 100%);background-size:22px 22px,22px 22px,100% 100%;border-color:#26911c;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #22741c}
+.mode-online{background:repeating-linear-gradient(115deg,rgba(255,255,255,.05) 0 6px,transparent 6px 14px),linear-gradient(180deg,rgba(106,172,165,.8) 0%,rgba(67,122,115,.8) 100%);border-color:#518a82;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #346058}
+.mode-friends{background:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(180deg,rgba(151,179,123,.8) 0%,rgba(104,140,85,.8) 100%);background-size:22px 22px,22px 22px,100% 100%;border-color:#789d62;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #516d3f}
 /* v188: Challenge via Text — fixed above the tab bar, only on the
    Friends leaderboard. Same width (100% - 32px, max 358px) and
    0.75x the 92px home height = 69px as the Play Friends home
@@ -1208,7 +1211,7 @@ squares are the premium colours, spread out across the whole screen. */
    (22px bold label + shadow, 48px icon + drop-shadow, white
    chevron at the right edge) and the green gradient is the SAME
    as .mode-friends (same grid texture, same .8-alpha gradient —
-   rgba(50,227,30,.8) -> rgba(40,168,28,.8) — so the button is the
+   rgba(151,179,123,.8) -> rgba(104,140,85,.8) — so the button is the
    exact same slightly muted green as Play Friends. v188 had made
    it fully OPAQUE here (solid #32e31e -> #28a81c) so nothing
    showed through; v189 goes back to the .8 gradient because
@@ -1243,7 +1246,7 @@ squares are the premium colours, spread out across the whole screen. */
    row is visible anywhere below the dissolve. The screen's bottom
    padding stays 186px + safe-area (65 tab + 24 gap + 69 button +
    12 gap + 16) so the last row can scroll clear of the mask's top edge. */
-.challenge-text-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(65px + env(safe-area-inset-bottom) + 24px);width:calc(100% - 20px);max-width:358px;height:62.1px;font-size:19.8px;z-index:41;background:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(180deg,rgba(50,227,30,.8) 0%,rgba(40,168,28,.8) 100%);background-size:22px 22px,22px 22px,100% 100%}
+.challenge-text-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(65px + env(safe-area-inset-bottom) + 24px);width:calc(100% - 20px);max-width:358px;height:62.1px;font-size:19.8px;z-index:41;background:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(180deg,rgba(151,179,123,.8) 0%,rgba(104,140,85,.8) 100%);background-size:22px 22px,22px 22px,100% 100%}
 .challenge-text-btn .sym svg{width:2.18em;height:2.18em;filter:none;transform:translateY(0.136em);fill:#fff;stroke:none}/* v269: .sym svg (line 902) sets fill:none + a 1.8 white stroke for stroke-based icons; the L1 swords are FILL shapes, so without fill:#fff;stroke:none here the stroke outlines every shape ~1.8 units thick, doubling the ink and merging the hilts into a blob */
 /* v231 item 1+4 (fix): .sym is font-size:34px (line 60), so the svg's
    em above resolved against 34px and the icon rendered 74.1px on
@@ -1268,15 +1271,27 @@ squares are the premium colours, spread out across the whole screen. */
 #challengeTextBtn .chev{font-size:1.36em}
 .ct-mask{position:fixed;left:0;right:0;bottom:calc(65px + env(safe-area-inset-bottom));height:114.1px;background-color:transparent;background-image:radial-gradient(rgba(3,234,255,.07) 1px,transparent 1.4px),linear-gradient(to bottom,rgba(26,29,36,0) 0,#1a1d24 28px);background-size:16px 16px,100% 100%;background-position:0 calc(-100vh + 179.1px + env(safe-area-inset-bottom)),0 0;pointer-events:none;z-index:40}
 #friendsScreen.ct-visible{padding-bottom:calc(179.1px + env(safe-area-inset-bottom))}
-.mode-bots{background:radial-gradient(rgba(255,255,255,.07) 1.5px,transparent 1.5px),linear-gradient(180deg,rgba(227,138,30,.8) 0%,rgba(197,118,28,.8) 100%);background-size:16px 16px,100% 100%;border-color:#ac661c;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #88541c}
-.mode-puzzle{background:repeating-linear-gradient(45deg,rgba(255,255,255,.06) 0 10px,transparent 10px 20px),linear-gradient(180deg,rgba(227,30,214,.8) 0%,rgba(178,28,167,.8) 100%);border-color:#971c8d;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #761c6f}
+.mode-bots{background:radial-gradient(rgba(255,255,255,.07) 1.5px,transparent 1.5px),linear-gradient(180deg,rgba(215,155,103,.8) 0%,rgba(168,116,71,.8) 100%);background-size:16px 16px,100% 100%;border-color:#ba8656;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #865f38}
+.mode-puzzle{background:repeating-linear-gradient(45deg,rgba(255,255,255,.06) 0 10px,transparent 10px 20px),linear-gradient(180deg,rgba(175,121,178,.8) 0%,rgba(122,81,125,.8) 100%);border-color:#8b6090;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #604062}
+.mode-quest{background:repeating-linear-gradient(-45deg,rgba(255,255,255,.05) 0 8px,transparent 8px 16px),linear-gradient(180deg,rgba(122,140,206,.8) 0%,rgba(82,95,157,.8) 100%);border-color:#606faf;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #404b7b}
 /* Text must pop on the bright gradients: bold white title and near-white
    subtitle, both with a dark shadow; white chevron with a shadow too. */
 #homeScreen .mode .label-col{flex:1;text-align:left;display:flex;flex-direction:column;gap:2px;min-width:0;justify-content:center}
 #homeScreen .mode .label-col .label{flex:none;font-weight:700;text-shadow:0 2px 3px rgba(0,0,0,.45);white-space:nowrap}
 #homeScreen .mode .label-col .sub{font-size:12px;color:rgba(255,255,255,.95);font-weight:400;text-shadow:0 1px 2px rgba(0,0,0,.55);white-space:nowrap}
 #homeScreen .mode .chev{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.5)}
-#homeScreen .mode .sym svg{filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
+#homeScreen .mode .sym svg{filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}
+/* v318 (Jeff, Dec 17, 2026): home redesign — 5th button (Puzzle Quest, no-op for now), muted + slightly brighter colours, mini tiles + deco SVGs, icon discs + per-button tilts. The decos/tiles are absolutely positioned inside the buttons (position:relative on .mode/.bot-opt, base rules above); the content rides above them at z-index 1. Disc + tilt are scoped to .modes .mode and #botScreen .bot-opt ONLY — Invite Friends (.challenge-text-btn) gets neither, and no tilt touches its .sym svg (own translateY transform). */
+.mini-tile{position:absolute;z-index:2;top:-9px;right:16px;width:28px;height:28px;border-radius:7px;background:rgba(255,255,255,.24);border:1.5px solid rgba(255,255,255,.55);display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:800;color:#fff;transform:rotate(10deg);box-shadow:0 3px 6px rgba(0,0,0,.35)}
+.deco{position:absolute;right:46px;top:50%;transform:translateY(-50%);opacity:.3;pointer-events:none;z-index:0}
+.deco-full{position:absolute;inset:0;width:100%;height:100%;opacity:.28;pointer-events:none;z-index:0}
+.modes .mode .sym,.modes .mode .label-col,.modes .mode .soon,.modes .mode .chev{position:relative;z-index:1}
+.modes .mode .sym::before{content:"";position:absolute;inset:-2px;border-radius:50%;background:rgba(0,0,0,.18)}
+.modes .mode:nth-child(1) .sym svg{transform:rotate(-6deg)}
+.modes .mode:nth-child(2) .sym svg{transform:rotate(5deg)}
+.modes .mode:nth-child(3) .sym svg{transform:rotate(-5deg)}
+.modes .mode:nth-child(4) .sym svg{transform:rotate(6deg)}
+.modes .mode:nth-child(5) .sym svg{transform:rotate(-6deg)}
 /* Subtle background texture (v133–v134): the letter tiles are gone —
    just faint Duello-blue dots. v134: the texture moved to the body so
    it covers EVERY page, not just Home — it is a body background-image,
@@ -1291,11 +1306,11 @@ squares are the premium colours, spread out across the whole screen. */
    placement under the logo), Back below them. */
 #botScreen{position:relative;display:flex;flex-direction:column;height:100dvh;height:100svh;min-height:100svh;padding-bottom:128px}
 #botScreen .logo-img.home-logo{width:72%;position:relative;z-index:1}
-#botScreen .bot-options{flex:1;display:flex;flex-direction:column;gap:28px;margin-top:0;position:relative;z-index:1;justify-content:center}
+#botScreen .bot-options{flex:1;display:flex;flex-direction:column;gap:32px;margin-top:0;position:relative;z-index:1;justify-content:center}
 /* v146: bot buttons are the same fixed 100px as the home buttons — the
    v137 calc (matching the old flex:1 home height) is gone, both now
    match by the same number. v148: 92px / 28px, same as home. */
-#botScreen .bot-opt{flex:0 1 92px;height:auto;min-height:88px;font-size:22px}
+#botScreen .bot-opt{flex:0 1 66px;height:auto;min-height:66px;font-size:22px}
 /* v146: the v137 calc is gone — home and bot buttons are both a fixed
    100px now, so they match by the same number instead of arithmetic.
    (History: the v137 percentage basis `calc((100% - 64.4px)/4)` silently
@@ -1306,12 +1321,17 @@ squares are the premium colours, spread out across the whole screen. */
 #botScreen .bot-opt .label-col .label{font-weight:700;text-shadow:0 2px 3px rgba(0,0,0,.45);white-space:nowrap}
 #botScreen .bot-opt .label-col .sub{font-size:12px;color:rgba(255,255,255,.95);text-shadow:0 1px 2px rgba(0,0,0,.55);white-space:nowrap}
 #botScreen .bot-opt .chev{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+/* v318: bot selector in the same style — mini tiles + deco-full SVGs, icon discs + tilts (Doppelgänger -5deg, Fishstick +5deg). The bot icon filter stays 1px 1px (rule above), unlike home's 2px. */
+#botScreen .bot-opt .sym,#botScreen .bot-opt .label-col,#botScreen .bot-opt .chev{position:relative;z-index:1}
+#botScreen .bot-opt .sym::before{content:"";position:absolute;inset:-2px;border-radius:50%;background:rgba(0,0,0,.18)}
+#competitiveBtn .sym svg{transform:rotate(-5deg)}
+#fishstickBtn .sym svg{transform:rotate(5deg)}
 /* Bot buttons in the Home Screen style: colorful gradients, muted
    like the home buttons (v134, ~22% toward grey). Doppelgänger gets
    the orange base (brand #ff8d03), Fishstick the red base (brand
    #ff1303). Faint white textures overlay each gradient. */
-#competitiveBtn{background:radial-gradient(rgba(255,255,255,.07) 1.5px,transparent 1.5px),linear-gradient(180deg,rgba(227,138,30,.8) 0%,rgba(197,118,28,.8) 100%);background-size:16px 16px,100% 100%;border-color:#ac661c;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #88541c}
-#fishstickBtn{background:repeating-linear-gradient(115deg,rgba(255,255,255,.05) 0 6px,transparent 6px 14px),linear-gradient(180deg,rgba(227,43,30,.8) 0%,rgba(168,39,30,.8) 100%);border-color:#8a1e15;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #671410}
+#competitiveBtn{background:radial-gradient(rgba(255,255,255,.07) 1.5px,transparent 1.5px),linear-gradient(180deg,rgba(215,155,103,.8) 0%,rgba(168,116,71,.8) 100%);background-size:16px 16px,100% 100%;border-color:#ba8656;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #865f38}
+#fishstickBtn{background:repeating-linear-gradient(115deg,rgba(255,255,255,.05) 0 6px,transparent 6px 14px),linear-gradient(180deg,rgba(230,101,84,.8) 0%,rgba(174,78,67,.8) 100%);border-color:#a8513f;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #7c3527}
 /* Offline grey-out must win over the gradients (same specificity, later in file). */
 #homeScreen .mode.greyed{background:linear-gradient(180deg,#404552 0%,#2b303c 100%);color:#b3b2b1;border-color:#3c424e;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 8px 0 #1e222b;opacity:.55}
 #homeScreen .mode.greyed .chev{color:#b3b2b1}
@@ -2972,3 +2992,54 @@ body.duo .puzzle-timer-pill{transform:none}
 .sub-carousel{height:calc(100svh - 2*(28px + var(--sat)) - 139px);min-height:390px}
 .sub-track{top:0;bottom:0;height:auto}
 .sub-card{height:auto;justify-content:space-between}
+
+/* ================================================================
+   v318 (Jeff, Dec 17, 2026): LANDSCAPE home is a single centered column the width of a portrait iPad — NOT the two-column grid, NOT stretched full-width.
+   Portrait-iPad home column, verified from the code: 820px viewport, 36px side padding (iPad-portrait block) = 748px of buttons. The landscape column caps #homeScreen at min(800px, 100vw - 20px) with the standard 28px sides = 744px of buttons, 4px narrower — the same column for practical purposes. min(800px, 100vw - 20px) keeps narrower landscape screens fitting.
+   Sizes are re-based on the CAPPED width, not the viewport: the landscape rules sized the logo from --cw (0.40 x 1160 = 464px on iPad landscape) and the buttons/fonts from --hs (145hs/132hs = 179px buttons — five of those are 1007px tall, past the 744-1024px viewport height). The logo is now 0.40 of the capped width (320px at the cap); buttons are the v318 base 66px (iPad landscape) with base 22/48/30/12px text/icons/chevron/sub and the base 52px header. The --hs formulas in the blocks above are left alone — the bot/game/puzzle screens still use them, and no home rule below reads --hs anymore.
+   Vertical fit (worst case, sat=0): iPad mini landscape 1133x744 — 28 top + 83 logo + 52 header + 458 buttons + 79 bottom = 700, leaving 44px for the spacers (the pinned pair shrink from 38px to ~18px each; the 262px first-button top is a phone-layout target and does not hold here). 1180x820 leaves 120px (spacers at full 38px + 44px); 1366x1024 leaves 324px, of which the spacers absorb 210px at their 70px cap — the same slack the two-column layout left.
+   Dock: capped to the column while Home is showing (body:has(#homeScreen:not(.hidden))), the way the phone dock matches its 390px column. :has needs Safari 15.4+; older browsers simply keep the full-width dock. The dock widens again on Friends/Profile — those screens stay full-width by design, so the dock follows the visible screen. */
+@media (min-width:1024px) and (max-width:1400px) and (orientation:landscape) and (max-height:1100px){
+  #homeScreen{max-width:min(800px,100vw - 20px);margin-left:auto;margin-right:auto}
+  /* Single column, v318 gap (32px) — a 2x2 grid would strand the 5th button alone on a row. Pack to the top; the spacers absorb the slack (the v199 min-height floor is stale for one column). */
+  #homeScreen .modes{display:flex;flex-direction:column;gap:32px;justify-content:flex-start;min-height:0}
+  #homeScreen .mode{flex:0 1 66px;height:66px;min-height:48px;font-size:22px}
+  #homeScreen .mode .sym svg{width:48px;height:48px}
+  #homeScreen .mode .chev{font-size:30px}
+  #homeScreen .mode .label-col .sub{font-size:12px}
+  /* Logo 0.40 of the capped width, not --cw. The bot logo keeps its own 0.40 x --cw rule — home only here. */
+  #homeScreen .logo-img.home-logo{width:calc(min(800px,100vw - 20px) * 0.40)}
+  /* Header back to the base flex row at base sizes — the two-column header (grid + 84hs pfp) has no columns to centre over. */
+  #homeScreen .home-head{display:flex;gap:12px}
+  .home-head-group{display:contents}
+  #homeScreen .home-head-stats{flex:1}
+  .home-pfp{width:52px;height:52px;flex:0 0 52px;font-size:26px}
+  .home-pfp svg{width:52px;height:52px}
+  .home-stat-value{font-size:20px}
+  .home-stat-label{font-size:12px}
+  .home-stat-icon{width:18px;flex:0 0 18px}
+  .home-stat-icon svg{width:18px;height:18px}
+  #homeScreen .home-pro{flex:0 0 auto;width:44px;height:44px;margin-left:auto}
+  #homeScreen .home-upgrade-pill{margin-left:auto;padding:8px 13px;font-size:12px}
+  body:has(#homeScreen:not(.hidden)) .tab-bar{max-width:min(800px,100vw - 20px)}
+}
+/* Duo open landscape (951x669) — same single centred 800px column. Compromise, reported plainly: at 669px tall the 66px buttons do not fit with a phone-sized-or-bigger logo (28 + 83 + 52 + 458 + 47 = 668 before any spacer), so the buttons are 60px here (28 + 83 + 52 + 428 + 47 = 638, spacers ~10px each). Text/icons stay at the base 22/48px — 48px icons still fit a 60px button. */
+body.duo-open-l #homeScreen{max-width:min(800px,100vw - 20px);margin-left:auto;margin-right:auto}
+body.duo-open-l #homeScreen .modes{display:flex;flex-direction:column;gap:32px;justify-content:flex-start;min-height:0}
+body.duo-open-l #homeScreen .mode{flex:0 1 60px;height:60px;min-height:48px;font-size:22px}
+body.duo-open-l #homeScreen .mode .sym svg{width:48px;height:48px}
+body.duo-open-l #homeScreen .mode .chev{font-size:30px}
+body.duo-open-l #homeScreen .mode .label-col .sub{font-size:12px}
+body.duo-open-l #homeScreen .logo-img.home-logo{width:calc(min(800px,100vw - 20px) * 0.40)}
+body.duo-open-l #homeScreen .home-head{display:flex;gap:12px}
+body.duo-open-l .home-head-group{display:contents}
+body.duo-open-l #homeScreen .home-head-stats{flex:1}
+body.duo-open-l .home-pfp{width:52px;height:52px;flex:0 0 52px;font-size:26px}
+body.duo-open-l .home-pfp svg{width:52px;height:52px}
+body.duo-open-l .home-stat-value{font-size:20px}
+body.duo-open-l .home-stat-label{font-size:12px}
+body.duo-open-l .home-stat-icon{width:18px;flex:0 0 18px}
+body.duo-open-l .home-stat-icon svg{width:18px;height:18px}
+body.duo-open-l #homeScreen .home-pro{flex:0 0 auto;width:44px;height:44px;margin-left:auto}
+body.duo-open-l #homeScreen .home-upgrade-pill{margin-left:auto;padding:8px 13px;font-size:12px}
+body.duo-open-l:has(#homeScreen:not(.hidden)) .tab-bar{max-width:min(800px,100vw - 20px)}

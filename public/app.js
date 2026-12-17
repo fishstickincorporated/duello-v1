@@ -208,7 +208,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 317;
+const APP_VERSION = 318;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -254,15 +254,16 @@ async function api(path, opts = {}) {
     const e = new Error(j.error || 'Request failed'); e.status = r.status; if (j.invalidWords) e.invalidWords = j.invalidWords; throw e;
   }
 }
-// Play Online and Play Friends need the server, so they are greyed
+// Play Online, Play Friends and Puzzle Quest need the server, so they are greyed
 // out when there is no connection (Jeff, Nov 16, 2026). Bot games
 // stay available — they are always native (v116). Reuses the
 // existing .mode.greyed style. Called whenever the Home screen shows
 // and on every online/offline change, so the buttons follow
-// connectivity live.
+// connectivity live. Puzzle Quest greys out like the others but has
+// no action yet (v318) — grey-out yes, action no.
 function refreshOnlineButtons() {
   const offline = isOffline();
-  for (const id of ['playOnlineBtn', 'playFriendsBtn']) {
+  for (const id of ['playOnlineBtn', 'playFriendsBtn', 'questBtn']) {
     const b = $(id); if (!b) continue;
     b.disabled = offline;
     b.classList.toggle('greyed', offline);
@@ -3721,7 +3722,7 @@ function hapticLight() {
   } catch {}
 }
 // ---------- Press/depress effect (v199, ADD-ON 6) ----------
-// The big buttons (4 home, 2 bot, Invite Friends) visibly sink
+// The big buttons (5 home, 2 bot, Invite Friends) visibly sink
 // while held: pointerdown adds .pressed, pointerup /
 // pointercancel / pointerleave removes it. JS-driven, not
 // :active — iOS :active is flaky in the Capacitor WebView, and
@@ -4284,10 +4285,12 @@ $('dailyPuzzleBtn').onclick = () => {
   if (puzzleSolvedDates().has(localDateKey(new Date()))) openPuzzleLog();
   else openDailyPuzzle();
 };
-// v199 (ADD-ON 6): the 7 big buttons depress while held —
-// the 4 home buttons, the 2 bot buttons, Invite Friends.
-// (enablePress is defined near hapticLight, above.)
-['playOnlineBtn', 'playFriendsBtn', 'playBotsBtn', 'dailyPuzzleBtn', 'competitiveBtn', 'fishstickBtn', 'challengeTextBtn', 'profileShareBtn'].forEach((id) => enablePress($(id)));
+// v199 (ADD-ON 6): the 8 big buttons depress while held —
+// the 5 home buttons, the 2 bot buttons, Invite Friends.
+// (enablePress is defined near hapticLight, above.) Puzzle Quest
+// (v318) gets the press effect with NO action — no onclick is
+// wired for it anywhere, so tapping it does nothing for now.
+['playOnlineBtn', 'playFriendsBtn', 'playBotsBtn', 'dailyPuzzleBtn', 'questBtn', 'competitiveBtn', 'fishstickBtn', 'challengeTextBtn', 'profileShareBtn'].forEach((id) => enablePress($(id)));
 $('puzzleLogBackBtn').onclick = () => goBackTo('homeScreen');
 // v231 item 10b: endless scroll — the window scroll listener shows
 // the next 7 log rows when the log screen is showing and the scroll

@@ -32,6 +32,12 @@ let reviewHintStage = null, reviewHintMove = null, reviewHintStep = -1;
 // open instead (see reviewBoardHint); consumed by the Pro card's
 // Go Pro, cleared by backing out or leaving the review.
 let reviewOptimalGate = null;
+// v319 (Jeff, Dec 17, 2026): true while the subscription banners
+// are presented as a fixed overlay over a game review (see
+// openProOverlay) — as opposed to the navigation flow, where
+// profileProScreen is the current screen. Declared with the other
+// review state so the scroll-lock backstop can read it at any time.
+let proOverlayOpen = false;
 // v217 follow-up (Jeff, Nov 30, 2026): the Optimal button's hanging
 // bubble shows the step's optimal score, so the optimal for the
 // current review step is computed at render time, not just on tap —
@@ -208,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 318;
+const APP_VERSION = 319;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2341,6 +2347,13 @@ function releaseStaleScrollLocks() {
     const el = $(id);
     if (el && el.classList.contains('hidden')) unlockBodyScroll(id);
   });
+  // v319: the review Pro overlay is not an element id (its holder
+  // is 'proOverlay'), so the list above can't cover it — but any
+  // navigation means leaving the review, so close it here too.
+  // The overlay's own close paths (Back, backdrop, Go Pro,
+  // challenge accept) run first; this is the backstop for any
+  // other navigation while it is open.
+  if (proOverlayOpen) closeProOverlay();
 }
 function show(id) {
   // v293: save the leaving screen's scroll position BEFORE the
@@ -2353,16 +2366,17 @@ function show(id) {
   // reviewReturnModal set), so maybeOpenActiveHumanGame's
   // reviewMode guard refused to auto-open a live accepted game
   // forever — until the user tapped Home or started a game. Clear
-  // the review state on any navigation away from the board. The
-  // Pro banners are exempt: the review's own Optimal gate opens
-  // them over the review (item 8) and returns via
-  // goBackTo('gameScreen'), so the review must survive that trip.
+  // the review state on any navigation away from the board. (v319:
+  // the Pro banners used to be exempt — the review's Optimal gate
+  // navigated to them and back — but the gate is an overlay now,
+  // so no navigation to profileProScreen ever happens with a
+  // review open and the exemption is gone.)
   // The clear fires on reviewMode alone, not only when a return
   // modal is set — a review entered from Game History has
   // reviewReturnModal null and would otherwise stay stuck the same
   // way. exitReviewToOrigin already clears before its own show()
   // calls, so this never fires on a deliberate review exit.
-  if (id !== 'gameScreen' && id !== 'profileProScreen' && reviewMode) {
+  if (id !== 'gameScreen' && reviewMode) {
     reviewMode = false; reviewReturnModal = null; reviewOptimalGate = null; unlockBodyScroll('tenLetterModal');
   }
   releaseStaleScrollLocks(); // v314: never leave a stale holder behind on navigation
@@ -4563,6 +4577,12 @@ async function joinChallengeGame(gameId) {
   reviewReturnModal = null; unlockBodyScroll('tenLetterModal');
   closePersonModal();
   closePerfChartModal();
+  // v319: same strand for the review Pro overlay — a challenge
+  // accepted while it was open would leave it VISIBLE over the new
+  // game, holder held, body frozen. Close it here too. (The gate
+  // itself is cleared by enterGameScreen / the show() review clear
+  // as the abandoned review is left.)
+  closeProOverlay();
   currentBot = 'human'; botTurnTapTime = Date.now();
   try {
     game = await api(`/api/games/${gameId}`);
@@ -5692,10 +5712,12 @@ function reviewBoardHint() {
   // users fall straight through to the reveal below. The gate sits
   // after every guard above, so it only fires on a tap the button
   // actually allows (your move, not already optimal, a move
-  // exists).
+  // exists). v319: the banners are an OVERLAY now (openProOverlay)
+  // — the review never leaves; the v317 navigation to the
+  // Subscription screen is gone.
   if (!(me && me.pro)) {
     reviewOptimalGate = { n };
-    openProScreen('gameScreen');
+    openProOverlay();
     return;
   }
   if (reviewHintStep !== n || !reviewHintMove) {
@@ -11598,18 +11620,23 @@ async function renderProfileUI(prefetched) {
 // preloading" the post-game path had. Fire and forget: the screen
 // is hidden while the user is on an edit screen, so the blank-and-
 // fill is invisible, and the next Profile tap is instant again.
-function rewarmProfile() {
-  try { renderProfileUI().catch(() => {}); } catch {}
-  // v209: a profile change (a username above all) must reach the
-  // leaderboards at once — the Friends/Global rows used to render
-  // from caches that still held the old name, so @ceo sat on the
-  // Friends list after the server already had @jeff. Invalidate both
-  // caches and re-render in the background, so the next tab tap
-  // already shows the new name. When the lists were never rendered
-  // this session there is nothing to re-render; the invalidation
-  // alone makes the next visit fetch fresh.
+// v209: a profile change (a username above all) must reach the
+// leaderboards at once — the Friends/Global rows used to render
+// from caches that still held the old name, so @ceo sat on the
+// Friends list after the server already had @jeff. Invalidate both
+// caches and re-render in the background, so the next tab tap
+// already shows the new name. When the lists were never rendered
+// this session there is nothing to re-render; the invalidation
+// alone makes the next visit fetch fresh. (v319: split out of
+// rewarmProfile so the chart-exit path can invalidate without the
+// blank-and-refetch — see closePerfChartModal.)
+function invalidateLeaderboardCaches() {
   try { globalRows = null; globalRowsVersion = null; globalRowsEpoch++; friendsStale = true; } catch {}
   try { if (friendsRenderedScope !== null) renderFriendsUI().catch(() => {}); } catch {}
+}
+function rewarmProfile() {
+  try { renderProfileUI().catch(() => {}); } catch {}
+  invalidateLeaderboardCaches();
 }
 // v205: light profile refresh after a live online game ends (see the
 // renderGame hook). Re-fetches /api/me and replaces the frozen
@@ -12194,12 +12221,21 @@ function rolling30Daily(series) {
 // the puzzle chart has no scope (puzzles are the same in every
 // scope, like the profile's Average puzzle score row).
 const PERF_CHARTS = [
-  { id: 'game', title: 'Average Game Score', avgKey: 'avgGameScore', avgEl: 'perfChartModalAvg', seriesKey: 'gameScore', cv: 'perfChartModalCv', pct: false, fmt: (v) => String(Math.round(v)), avgFmt: (v) => String(v) },
-  { id: 'word', title: 'Average Word Score', avgKey: 'avgWordScore', avgEl: 'perfChartModalAvg', seriesKey: 'wordScore', cv: 'perfChartModalCv', pct: false, fmt: (v) => v.toFixed(1), avgFmt: (v) => fmt1(v) },
-  { id: 'opt', title: 'Optimal Word %', avgKey: 'optimalPct', avgEl: 'perfChartModalAvg', seriesKey: 'optimalPct', cv: 'perfChartModalCv', pct: true, fmt: (v) => Math.round(v) + '%', avgFmt: (v) => fmt1(v) + '%' },
-  { id: 'puzzle', title: 'Average Puzzle Score', avgKey: 'avgPuzzleScore', avgEl: 'perfChartModalAvg', seriesKey: 'puzzleScore', cv: 'perfChartModalCv', pct: true, fmt: (v) => Math.round(v) + '%', avgFmt: (v) => fmt1(v) + '%' },
+  { id: 'game', title: 'Average Game Score', avgKey: 'avgGameScore', avgEl: 'perfChartModalAvg', seriesKey: 'gameScore', cv: 'perfChartModalCv', pct: false, fmt: (v) => String(Math.round(v)), avgFmt: (v) => String(v), sampleLo: 140, sampleHi: 290 },
+  { id: 'word', title: 'Average Word Score', avgKey: 'avgWordScore', avgEl: 'perfChartModalAvg', seriesKey: 'wordScore', cv: 'perfChartModalCv', pct: false, fmt: (v) => v.toFixed(1), avgFmt: (v) => fmt1(v), sampleLo: 9, sampleHi: 17.5 },
+  { id: 'opt', title: 'Optimal Word %', avgKey: 'optimalPct', avgEl: 'perfChartModalAvg', seriesKey: 'optimalPct', cv: 'perfChartModalCv', pct: true, fmt: (v) => Math.round(v) + '%', avgFmt: (v) => fmt1(v) + '%', sampleLo: 12, sampleHi: 34 },
+  { id: 'puzzle', title: 'Average Puzzle Score', avgKey: 'avgPuzzleScore', avgEl: 'perfChartModalAvg', seriesKey: 'puzzleScore', cv: 'perfChartModalCv', pct: true, fmt: (v) => Math.round(v) + '%', avgFmt: (v) => fmt1(v) + '%', sampleLo: 58, sampleHi: 91 },
 ];
 let perfChartRanges = { game: '1m', word: '1m', opt: '1m', puzzle: '1m' };
+// v319 (Jeff, Dec 17, 2026): the locked paywall's background chart
+// is SAMPLE data, not the user's real chart — a fixed, deterministic
+// series that always runs lower-left to upper-right, so the teaser
+// always looks like a rising chart whatever the real data does.
+// 30 fractions, strictly increasing 0 -> 1 with varying steps so
+// the line reads as a real climb, not a ruler. Mapped per stat
+// through sampleLo/sampleHi above (plausible ranges in each stat's
+// own unit — the y-axis labels derive from the sample while locked).
+const PERF_SAMPLE_SHAPE = [0, .02, .05, .07, .11, .13, .17, .19, .23, .26, .29, .33, .35, .39, .42, .46, .49, .53, .56, .60, .63, .67, .70, .74, .77, .81, .84, .88, .92, 1];
 function drawPerfChart(def) {
   const cv = $(def.cv); if (!cv) return;
   const ctx = cv.getContext('2d');
@@ -12212,14 +12248,27 @@ function drawPerfChart(def) {
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const st = mergedStatsForScope('aggregate');
-  // v293: plot the ROLLING 30-game daily average, not per-game
-  // values — per-game points are jumpy; one point per day, the
-  // mean of the last 30 games as of that day (puzzle chart: last
-  // 30 solves). The header "current average" is still the last-30
-  // average from the stats, so it agrees with the line's end.
-  const series = rolling30Daily((st && st.chartSeries && st.chartSeries[def.seriesKey]) || []);
   const now = Date.now();
+  // v319 (Jeff, Dec 17, 2026): locked (Free) users see the SAMPLE
+  // series behind the paywall — never the real games — so the
+  // teaser always climbs lower-left to upper-right. Unlocked users
+  // (and the post-Go-Pro reveal redraw) always get the real
+  // rolling series below. The sample spans the last 30 days, so
+  // the 1m/1y window filters keep all 30 points and the y-axis
+  // labels derive from the sample values while locked.
+  const locked = !(me && me.pro);
+  let series;
+  if (locked) {
+    series = PERF_SAMPLE_SHAPE.map((f, i) => [now - (29 - i) * 86400000, def.sampleLo + f * (def.sampleHi - def.sampleLo)]);
+  } else {
+    const st = mergedStatsForScope('aggregate');
+    // v293: plot the ROLLING 30-game daily average, not per-game
+    // values — per-game points are jumpy; one point per day, the
+    // mean of the last 30 games as of that day (puzzle chart: last
+    // 30 solves). The header "current average" is still the last-30
+    // average from the stats, so it agrees with the line's end.
+    series = rolling30Daily((st && st.chartSeries && st.chartSeries[def.seriesKey]) || []);
+  }
   const range = perfChartRanges[def.id] || '1m';
   // Mirror the Elo chart's anchor (v262): the 1-month view starts
   // at the last value before the window, not at the first
@@ -12271,9 +12320,11 @@ function drawPerfChart(def) {
 // scope-following); the puzzle chart was already scope-independent.
 let perfChartModalDef = null;
 // v317 (Jeff, Dec 17, 2026): set while the chart paywall's Go Pro
-// defers the profile refresh — the background refresh runs once
+// defers the profile refresh — the in-place re-render runs once
 // the modal closes (see closePerfChartModal), never while the
-// reveal is on screen.
+// reveal is on screen. v319: the deferred step is an in-place
+// re-render from the patched cache, not a rewarm — the profile
+// behind the modal is visible, so a blank-and-refetch would show.
 let perfChartProChanged = false;
 function openPerfChartModal(chartId) {
   const def = PERF_CHARTS.find((c) => c.id === chartId); if (!def) return;
@@ -12310,11 +12361,26 @@ function openPerfChartModal(chartId) {
 }
 function closePerfChartModal() {
   $('perfChartModal').classList.add('hidden'); perfChartModalDef = null; unlockBodyScroll('perfChartModal');
-  // v317: if Pro was turned on from this modal's paywall, the
-  // background refresh was deferred so the reveal stayed put —
-  // run it now that the modal is gone, so the profile behind it
-  // (locks, badges) is fresh on the next look.
-  if (perfChartProChanged) { perfChartProChanged = false; rewarmProfile(); }
+  // v319 (Jeff, Dec 17, 2026): if Pro was turned on from this
+  // modal's paywall, do NOT rewarmProfile() here — renderProfileUI
+  // always blankProfileUI()s first (name/Elo/stats/chart wiped,
+  // then a /api/me round-trip before repaint), and the profile tab
+  // is the VISIBLE screen behind this modal, so the user watched
+  // the whole tab blank out and wait for a reload; the stats-list
+  // collapse also shifted the page. The v317 defer already patched
+  // profileData.user.pro and me.pro in place, so the data is fresh
+  // — just re-render the pro-dependent bits in place from the
+  // patched cache: the stat rows (locks -> numbers, same
+  // fixed-height rows, so no shift) and the gem next to the name.
+  // No null, no fetch, no blank. Leaderboard caches still
+  // invalidate in the background so the gem shows on the next
+  // Friends/Global visit.
+  if (perfChartProChanged) {
+    perfChartProChanged = false;
+    try { renderStatsList(); } catch {}
+    try { appendProCrown($('profileName'), !!(me && me.pro)); } catch {}
+    invalidateLeaderboardCaches();
+  }
   // v313: leave the modal exactly as the next open expects — toggles
   // back, canvas undimmed at its normal height, paywall hidden.
   $('perfChartModalToggles').classList.remove('hidden');
@@ -14126,7 +14192,18 @@ $('dictThreeBtn').onclick = () => openDictList(3);
 $('fieldBackBtn').onclick = () => goBackTo('profileEditScreen');
 $('editPhotoBackBtn').onclick = () => goBackTo('profileEditScreen');
 $('editPasswordBackBtn').onclick = () => goBackTo('profileEditScreen');
-$('proBackBtn').onclick = () => { if (proScreenReturnTo === 'gameScreen') reviewOptimalGate = null; goBackTo(proScreenReturnTo); };
+$('proBackBtn').onclick = () => {
+  // v319: in the review overlay, Back closes the overlay and drops
+  // the pending reveal — the review underneath is untouched.
+  if (proOverlayOpen) { reviewOptimalGate = null; closeProOverlay(); return; }
+  if (proScreenReturnTo === 'gameScreen') reviewOptimalGate = null; goBackTo(proScreenReturnTo);
+};
+// v319: in the review overlay, a tap on the empty backdrop (the
+// screen itself, outside the carousel/cards/pill) closes the
+// overlay and drops the pending reveal — the same backdrop-tap
+// close the chart modal uses. Guarded by proOverlayOpen, so the
+// navigation flow is untouched.
+$('profileProScreen').addEventListener('click', e => { if (proOverlayOpen && e.target === $('profileProScreen')) { reviewOptimalGate = null; closeProOverlay(); } });
 // v147: one field at a time. Each editor saves that field alone via
 // /api/me/update (the endpoint always sets first/last/username, so
 // the untouched ones are sent back unchanged; email is only sent
@@ -14371,6 +14448,38 @@ function openProScreen(from) { proScreenReturnTo = (from === 'homeScreen') ? 'ho
   const proPill = $('proBackBtn');
   if (proPill) $('profileProScreen').style.setProperty('--dict-pill-h', proPill.offsetHeight + 'px');
 }
+// v319 (Jeff, Dec 17, 2026): the review Optimal gate presents the
+// banners as a fixed overlay over the game review instead of
+// navigating to the Subscription screen — the user never leaves
+// the review, and closing the overlay returns to the exact same
+// review state. Same element, same single copy of the banners:
+// #profileProScreen just gains the .pro-overlay class (fixed,
+// inset 0, z-index 70) instead of becoming the current screen
+// via show(). currentScreenId stays 'gameScreen', the tab bar
+// stays hidden, the game stream stays open, and the overlay takes
+// the 'proOverlay' scroll lock while it is up. The normal
+// Subscription flow (openProScreen above) is untouched.
+function openProOverlay() {
+  proOverlayOpen = true;
+  proScreenReturnTo = 'gameScreen';
+  proCarouselIndex = 0; renderProScreen();
+  const el = $('profileProScreen');
+  el.classList.remove('hidden');
+  el.classList.add('pro-overlay');
+  lockBodyScroll('proOverlay');
+  // Same pill-height measurement as openProScreen, after unhiding
+  // (offsetHeight is 0 while hidden).
+  const proPill = $('proBackBtn');
+  if (proPill) el.style.setProperty('--dict-pill-h', proPill.offsetHeight + 'px');
+}
+function closeProOverlay() {
+  if (!proOverlayOpen) return;
+  const el = $('profileProScreen');
+  el.classList.add('hidden');
+  el.classList.remove('pro-overlay');
+  unlockBodyScroll('proOverlay');
+  proOverlayOpen = false;
+}
 async function setPro(on, opts) {
   if (!me || !!me.pro === on) { renderProScreen(); return; }
   $('proError').textContent = '';
@@ -14379,8 +14488,8 @@ async function setPro(on, opts) {
   // rewarming would blank the chart (drawPerfChart reads the
   // cache) and repaint the profile behind the modal mid-reveal.
   // Instead the cached user's pro flag is patched in place so
-  // every render stays correct, and the refresh runs when the
-  // modal closes (see closePerfChartModal). The Subscription
+  // every render stays correct, and the in-place re-render runs
+  // when the modal closes (see closePerfChartModal). The Subscription
   // screen's Go Pro does not defer — its old behaviour is kept.
   const deferRefresh = !!(opts && opts.deferProfileRefresh);
   try {
@@ -14406,12 +14515,16 @@ async function setPro(on, opts) {
 // reviewBoardHint re-runs past the gate with the gold tiles.
 // The reviewMode check guards the case where the review was
 // abandoned (challenge, new game) while the banners were up.
+// v319: the banners are an overlay now — close the overlay and
+// reveal in place. No goBackTo: the review never left. (The
+// navigation branch is kept for any future flow that navigates
+// with a gate; only the overlay sets one today.)
 $('proCardBtn').onclick = async () => {
   await setPro(true);
   if (reviewOptimalGate && me && me.pro && reviewMode) {
     reviewOptimalGate = null;
-    goBackTo('gameScreen');
-    reviewBoardHint();
+    if (proOverlayOpen) { closeProOverlay(); reviewBoardHint(); }
+    else { goBackTo('gameScreen'); reviewBoardHint(); }
   }
 };
 $('freeCardBtn').onclick = () => setPro(false);
@@ -14633,6 +14746,12 @@ function wipeAccountScreens() {
   // for unheld ids). This one place fixes deadSession, sign-out,
   // and account-delete together.
   ['personModal', 'tenLetterModal', 'perfChartModal', 'cropModal', 'signOutModal', 'deleteModal'].forEach((mid) => { const el = $(mid); if (el) el.classList.add('hidden'); unlockBodyScroll(mid); });
+  // v319: same for the review Pro overlay (its holder is
+  // 'proOverlay', not an element id, so the forEach above can't
+  // cover it) — a dead session must not strand it over the auth
+  // screen either. The pending Optimal reveal is void with the
+  // account, so the gate goes too.
+  closeProOverlay(); reviewOptimalGate = null;
   $('leaderboardList').innerHTML = '';
   $('friendRequests').innerHTML = '';
   $('challengeRequests').innerHTML = '';

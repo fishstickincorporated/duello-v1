@@ -27,6 +27,11 @@ let replayIndex = null, reviewMode = false;
 // is cached per replay step (reviewHintStep) so stepping away and
 // back re-solves; any board rebuild (renderReplay) clears it.
 let reviewHintStage = null, reviewHintMove = null, reviewHintStep = -1;
+// v317 (Jeff, Dec 17, 2026): pending Optimal reveal gated on Pro —
+// set when a Free user taps Optimal in a review and the banners
+// open instead (see reviewBoardHint); consumed by the Pro card's
+// Go Pro, cleared by backing out or leaving the review.
+let reviewOptimalGate = null;
 // v217 follow-up (Jeff, Nov 30, 2026): the Optimal button's hanging
 // bubble shows the step's optimal score, so the optimal for the
 // current review step is computed at render time, not just on tap —
@@ -203,7 +208,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 316;
+const APP_VERSION = 317;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -2342,6 +2347,23 @@ function show(id) {
   // clamps scrollY, so reading it after would lose the position.
   if (currentScreenId && currentScreenId !== id) { try { screenScrollTops[currentScreenId] = window.scrollY || 0; } catch {} }
   currentScreenId = id;
+  // v317 (audit, Jeff: "scroll still got broken in 258"): a review
+  // abandoned by navigating away left reviewMode true (and
+  // reviewReturnModal set), so maybeOpenActiveHumanGame's
+  // reviewMode guard refused to auto-open a live accepted game
+  // forever — until the user tapped Home or started a game. Clear
+  // the review state on any navigation away from the board. The
+  // Pro banners are exempt: the review's own Optimal gate opens
+  // them over the review (item 8) and returns via
+  // goBackTo('gameScreen'), so the review must survive that trip.
+  // The clear fires on reviewMode alone, not only when a return
+  // modal is set — a review entered from Game History has
+  // reviewReturnModal null and would otherwise stay stuck the same
+  // way. exitReviewToOrigin already clears before its own show()
+  // calls, so this never fires on a deliberate review exit.
+  if (id !== 'gameScreen' && id !== 'profileProScreen' && reviewMode) {
+    reviewMode = false; reviewReturnModal = null; reviewOptimalGate = null; unlockBodyScroll('tenLetterModal');
+  }
   releaseStaleScrollLocks(); // v314: never leave a stale holder behind on navigation
   // Leaving the board closes the live game stream (a new game opens
   // its own in enterGameScreen); the stat window is an overlay on
@@ -4519,7 +4541,25 @@ async function joinChallengeGame(gameId) {
   // enterGameScreen clears reviewMode below but never touched the
   // lock (that was the leak). Releasing a holder that isn't held
   // is a no-op, so this is safe on every other entry too.
+  // v317 (audit, strand path 1 — the most likely freeze): the same
+  // applies to the person card — a challenge accepted while it was
+  // open left it VISIBLE over the new game, holder held, body
+  // frozen until dismissed. Close it here; its renderFriendsUI()
+  // side effect is harmless on game entry.
+  // v317 (Jeff, Dec 17, 2026 — "scroll still got broken in 258",
+  // profile tab, chart taps): the SAME strand for the chart modal.
+  // The chart open/close itself is balanced (X, backdrop and wipe
+  // all unlock; the paywall Go Pro takes no lock; repeated cycles
+  // simulate clean) — but a challenge accepted while the chart was
+  // open left the chart VISIBLE over the new game, holder held, and
+  // the backstop never releases a visible modal, so the body stayed
+  // frozen under it. Close it here too, next to the person card;
+  // its reset leaves the modal exactly as the next open expects,
+  // and the deferred background refresh (if Pro was just turned on
+  // from its paywall) is a harmless background fetch on game entry.
   reviewReturnModal = null; unlockBodyScroll('tenLetterModal');
+  closePersonModal();
+  closePerfChartModal();
   currentBot = 'human'; botTurnTapTime = Date.now();
   try {
     game = await api(`/api/games/${gameId}`);
@@ -4685,7 +4725,11 @@ function enterGameScreen() {
   // accepted while a review was open used to leak reviewMode into
   // the fresh game (the old Play Again path cleared it; the new
   // flow has no Play Again, so the shared game entry clears it).
-  reviewMode = false;
+  // v317: a pending Optimal gate is review state too — a challenge
+  // accepted while the gate's banners were up must not leave a
+  // stale gate behind (the Pro-card handler also guards on
+  // reviewMode, this is the belt-and-braces clear).
+  reviewMode = false; reviewOptimalGate = null;
   // v258 (Jeff, Dec 6, 2026): the replay index is review state too —
   // a stale index leaked into a fresh game through Play Again (this
   // entry never cleared it), and when that game ended 0-0 by
@@ -5637,6 +5681,20 @@ function reviewBoardHint() {
   // board). The revealed branch above runs first, so Hide always
   // works.
   if (replayMoveIsOptimal(n)) return;
+  // v317 (Jeff, Dec 17, 2026): Reveal Optimal Words is a Pro
+  // feature. A Free user tapping Optimal here gets the full-height
+  // Pro/Free banners over the review instead of the reveal — going
+  // Pro there dismisses the banners and the reveal runs (see the
+  // Pro card's Go Pro handler); backing out reveals nothing. Pro
+  // users fall straight through to the reveal below. The gate sits
+  // after every guard above, so it only fires on a tap the button
+  // actually allows (your move, not already optimal, a move
+  // exists).
+  if (!(me && me.pro)) {
+    reviewOptimalGate = { n };
+    openProScreen('gameScreen');
+    return;
+  }
   if (reviewHintStep !== n || !reviewHintMove) {
     // v217 follow-up (item 3): reuse the render-time cache when it
     // already holds this step's optimal for the CURRENT rack (the
@@ -10713,7 +10771,7 @@ $('reviewHintBtn').onclick = () => reviewBoardHint();
 // screen, Home, Game History list — all with their scroll
 // restored via goBackTo / restoreScrollOnShow).
 function exitReviewToOrigin() {
-  reviewMode = false; clearReplay();
+  reviewMode = false; reviewOptimalGate = null; clearReplay();
   if (reviewOrigin === 'profile') {
     goBackTo('profileScreen');
     if (!profileData) renderProfileUI(); else drawEloChart();
@@ -12209,6 +12267,11 @@ function drawPerfChart(def) {
 // left it on. The Elo chart is not part of this (it stays
 // scope-following); the puzzle chart was already scope-independent.
 let perfChartModalDef = null;
+// v317 (Jeff, Dec 17, 2026): set while the chart paywall's Go Pro
+// defers the profile refresh — the background refresh runs once
+// the modal closes (see closePerfChartModal), never while the
+// reveal is on screen.
+let perfChartProChanged = false;
 function openPerfChartModal(chartId) {
   const def = PERF_CHARTS.find((c) => c.id === chartId); if (!def) return;
   perfChartModalDef = def;
@@ -12244,6 +12307,11 @@ function openPerfChartModal(chartId) {
 }
 function closePerfChartModal() {
   $('perfChartModal').classList.add('hidden'); perfChartModalDef = null; unlockBodyScroll('perfChartModal');
+  // v317: if Pro was turned on from this modal's paywall, the
+  // background refresh was deferred so the reveal stayed put —
+  // run it now that the modal is gone, so the profile behind it
+  // (locks, badges) is fresh on the next look.
+  if (perfChartProChanged) { perfChartProChanged = false; rewarmProfile(); }
   // v313: leave the modal exactly as the next open expects — toggles
   // back, canvas undimmed at its normal height, paywall hidden.
   $('perfChartModalToggles').classList.remove('hidden');
@@ -12259,15 +12327,28 @@ document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((b) =>
   drawPerfChart(def);
 }; });
 // v314 (Jeff, Dec 16, 2026): the buttons work now — no payment.
-// Tapping Go Pro turns Pro ON at once (the same /api/me/pro flag
-// the Subscription screen uses), then the paywall closes and the
-// chart the user tapped opens unlocked. A failed switch leaves
-// the paywall up so the user can retry.
+// v317 (Jeff, Dec 17, 2026): the reveal is IN PLACE — the same
+// modal, the same 200px canvas, no close/reopen. setPro runs with
+// the profile refresh deferred (see setPro), so profileData stays
+// loaded and drawPerfChart draws the real data at once — no
+// refetch wait, no blank frame from a nulled cache, and the
+// profile behind the modal does not re-render mid-reveal. A
+// failed switch leaves the paywall up so the user can retry.
 $('perfChartGoProBtn').onclick = async () => {
   const btn = $('perfChartGoProBtn'); if (btn) btn.disabled = true;
-  await setPro(true);
+  await setPro(true, { deferProfileRefresh: true });
   if (btn) btn.disabled = false;
-  if (me && me.pro && perfChartModalDef) openPerfChartModal(perfChartModalDef.id);
+  if (!(me && me.pro && perfChartModalDef)) return;
+  const def = perfChartModalDef;
+  const st = mergedStatsForScope('aggregate');
+  const avgEl = $(def.avgEl);
+  if (avgEl) avgEl.textContent = def.avgFmt((st && st[def.avgKey]) || 0);
+  $('perfChartModalToggles').classList.remove('hidden');
+  const cv = $(def.cv);
+  if (cv) { cv.style.height = '200px'; cv.style.opacity = ''; cv.style.filter = ''; }
+  const paywall = $('perfChartPaywall'); if (paywall) paywall.style.display = 'none';
+  perfChartProChanged = true;
+  drawPerfChart(def);
 };
 // The modal is narrower than the old page and the canvas is sized
 // from its rect on every draw — redraw at the new width if the
@@ -14042,7 +14123,7 @@ $('dictThreeBtn').onclick = () => openDictList(3);
 $('fieldBackBtn').onclick = () => goBackTo('profileEditScreen');
 $('editPhotoBackBtn').onclick = () => goBackTo('profileEditScreen');
 $('editPasswordBackBtn').onclick = () => goBackTo('profileEditScreen');
-$('proBackBtn').onclick = () => goBackTo(proScreenReturnTo);
+$('proBackBtn').onclick = () => { if (proScreenReturnTo === 'gameScreen') reviewOptimalGate = null; goBackTo(proScreenReturnTo); };
 // v147: one field at a time. Each editor saves that field alone via
 // /api/me/update (the endpoint always sets first/last/username, so
 // the untouched ones are sent back unchanged; email is only sent
@@ -14281,19 +14362,31 @@ function setProCarouselIndex(i) { proCarouselIndex = (i === 1) ? 1 : 0; renderPr
 // defaults to Settings, so a future opener that forgets to pass
 // one still lands somewhere sensible.
 let proScreenReturnTo = 'profileEditScreen';
-function openProScreen(from) { proScreenReturnTo = (from === 'homeScreen') ? 'homeScreen' : 'profileEditScreen'; proCarouselIndex = 0; renderProScreen(); show('profileProScreen');
+function openProScreen(from) { proScreenReturnTo = (from === 'homeScreen') ? 'homeScreen' : (from === 'gameScreen' ? 'gameScreen' : 'profileEditScreen'); proCarouselIndex = 0; renderProScreen(); show('profileProScreen');
   // v231 item 13: the fixed bottom back button's height drives the
   // fade mask + bottom padding (same as the Dictionary list).
   const proPill = $('proBackBtn');
   if (proPill) $('profileProScreen').style.setProperty('--dict-pill-h', proPill.offsetHeight + 'px');
 }
-async function setPro(on) {
+async function setPro(on, opts) {
   if (!me || !!me.pro === on) { renderProScreen(); return; }
   $('proError').textContent = '';
+  // v317 (Jeff, Dec 17, 2026): the chart paywall's Go Pro passes
+  // { deferProfileRefresh: true } — nulling profileData and
+  // rewarming would blank the chart (drawPerfChart reads the
+  // cache) and repaint the profile behind the modal mid-reveal.
+  // Instead the cached user's pro flag is patched in place so
+  // every render stays correct, and the refresh runs when the
+  // modal closes (see closePerfChartModal). The Subscription
+  // screen's Go Pro does not defer — its old behaviour is kept.
+  const deferRefresh = !!(opts && opts.deferProfileRefresh);
   try {
     const d = await api('/api/me/pro', { method: 'POST', body: JSON.stringify({ pro: on }) });
-    me = d.user; persistMe(); profileData = null;
-    renderProScreen(); renderEditList(); renderHomeHeader(); rewarmProfile();
+    me = d.user; persistMe();
+    if (deferRefresh) { if (profileData && profileData.user) profileData.user.pro = on; }
+    else profileData = null;
+    renderProScreen(); renderEditList(); renderHomeHeader();
+    if (!deferRefresh) rewarmProfile();
   } catch (err) {
     // Re-render first (it restores the checkmark AND clears the error
     // line), then set the error — the other order wipes the message.
@@ -14304,7 +14397,20 @@ async function setPro(on) {
 // v314: the card buttons apply the tier at once (no Save, no
 // payment). Tapping the button for the tier you are already on
 // is a no-op — setPro's guard re-renders and returns.
-$('proCardBtn').onclick = () => setPro(true);
+// v317 (Jeff, Dec 17, 2026): a Free user who opened the banners
+// from a game review's Optimal button (reviewOptimalGate) gets
+// the reveal now that they're Pro — the banners close and
+// reviewBoardHint re-runs past the gate with the gold tiles.
+// The reviewMode check guards the case where the review was
+// abandoned (challenge, new game) while the banners were up.
+$('proCardBtn').onclick = async () => {
+  await setPro(true);
+  if (reviewOptimalGate && me && me.pro && reviewMode) {
+    reviewOptimalGate = null;
+    goBackTo('gameScreen');
+    reviewBoardHint();
+  }
+};
 $('freeCardBtn').onclick = () => setPro(false);
 // v314: dots jump straight to a card.
 document.querySelectorAll('#proCarouselDots .sub-dot').forEach((d) => { d.onclick = () => setProCarouselIndex(Number(d.dataset.subDot)); });
@@ -14517,7 +14623,13 @@ function wipeAccountScreens() {
   blankProfileUI();
   pendingRemove = null;
   friendsStale = true; friendsRenderedScope = null;
-  hideChallengeModal();
+  hideChallengeModal(); // hides + unlocks challengeModal
+  // v317 (audit, strand path 2): a dead session must not strand
+  // any modal over the auth screen — hide the other six account
+  // modals and release their scroll holders (unlock is a no-op
+  // for unheld ids). This one place fixes deadSession, sign-out,
+  // and account-delete together.
+  ['personModal', 'tenLetterModal', 'perfChartModal', 'cropModal', 'signOutModal', 'deleteModal'].forEach((mid) => { const el = $(mid); if (el) el.classList.add('hidden'); unlockBodyScroll(mid); });
   $('leaderboardList').innerHTML = '';
   $('friendRequests').innerHTML = '';
   $('challengeRequests').innerHTML = '';

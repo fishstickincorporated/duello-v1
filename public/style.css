@@ -55,8 +55,13 @@ input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #
    wobbled as it ticked even inside the fixed pill. In Arial the
    widest countdown ("23:59:59") is ~43px, so 72px has ample slack,
    and the text is centred in it (box-sizing is border-box globally,
-   so 72px includes the padding). */
-#puzzleSolvedTag{width:72px;text-align:center;font-variant-numeric:tabular-nums}
+   so 72px includes the padding). v321: the pill is the solved-only
+   clock pill now ("16h 14m" + clock icon), so the fixed 72px becomes
+   a min-width — the pill grows to fit the icon + text. */
+#puzzleSolvedTag{width:auto;min-width:72px;text-align:center;font-variant-numeric:tabular-nums}
+/* v321 (Jeff, Dec 18, 2026): the Daily Puzzle pill is a purple clock pill now — it shows only once today's puzzle is solved (the solved indicator), counting down to the next puzzle as "16h 14m". Plum #c891cb (the puzzle button's own colour), black text + black clock icon. */
+.clock-pill{background:#c891cb;color:#000;border-radius:20px;padding:4px 10px;font-size:11px;font-weight:700;letter-spacing:1px;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.clock-pill svg{flex:none;display:block}
 .sym{font-size:34px;line-height:1}.sym.white{color:#fff}.sym.red-disc{background:#ff1303;border-radius:50%;width:52px;height:52px;display:flex;align-items:center;justify-content:center;font-size:30px}
 .sym.fishstick{width:52px;height:52px;border-radius:50%;background:#bfe3ff;position:relative;display:block}
 .sym.fishstick::before{content:"";position:absolute;left:8px;top:14px;width:36px;height:24px;background:#e0a83c;border-radius:12px}
@@ -1218,8 +1223,8 @@ squares are the premium colours, spread out across the whole screen. */
    Borders, bottom shadows, textures, icons and text sizes unchanged.
    The v131 textures are kept as a faint white overlay so the gradient
    color dominates. */
-.mode-online{background:repeating-linear-gradient(115deg,rgba(255,255,255,.04) 0 6px,transparent 6px 14px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);border-color:#82c8c0;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(130,200,192,.38)}
-.mode-friends{background:linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);background-size:22px 22px,22px 22px,100% 100%;border-color:#b0d091;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(176,208,145,.38)}
+.mode-online{background:repeating-linear-gradient(115deg,rgba(255,255,255,.04) 0 6px,transparent 6px 14px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);border-color:#82c8c0;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 12px rgba(130,200,192,.28)}
+.mode-friends{background:linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);background-size:22px 22px,22px 22px,100% 100%;border-color:#b0d091;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 12px rgba(176,208,145,.28)}
 /* v188: Challenge via Text — fixed above the tab bar, only on the
    Friends leaderboard. Same width (100% - 32px, max 358px) and
    0.75x the 92px home height = 69px as the Play Friends home
@@ -1287,9 +1292,9 @@ squares are the premium colours, spread out across the whole screen. */
 #challengeTextBtn .chev{font-size:1.36em}
 .ct-mask{position:fixed;left:0;right:0;bottom:calc(65px + env(safe-area-inset-bottom));height:114.1px;background-color:transparent;background-image:radial-gradient(rgba(3,234,255,.07) 1px,transparent 1.4px),linear-gradient(to bottom,rgba(26,29,36,0) 0,#1a1d24 28px);background-size:16px 16px,100% 100%;background-position:0 calc(-100vh + 179.1px + env(safe-area-inset-bottom)),0 0;pointer-events:none;z-index:40}
 #friendsScreen.ct-visible{padding-bottom:calc(179.1px + env(safe-area-inset-bottom))}
-.mode-bots{background:radial-gradient(rgba(255,255,255,.05) 1.5px,transparent 1.5px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);background-size:16px 16px,100% 100%;border-color:#eeb67e;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(238,182,126,.38)}
-.mode-puzzle{background:repeating-linear-gradient(45deg,rgba(255,255,255,.04) 0 10px,transparent 10px 20px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);border-color:#c891cb;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(200,145,203,.38)}
-.mode-quest{background:repeating-linear-gradient(-45deg,rgba(255,255,255,.04) 0 8px,transparent 8px 16px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);border-color:#92a6e4;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(146,166,228,.38)}
+.mode-bots{background:radial-gradient(rgba(255,255,255,.05) 1.5px,transparent 1.5px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);background-size:16px 16px,100% 100%;border-color:#eeb67e;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 12px rgba(238,182,126,.28)}
+.mode-puzzle{background:repeating-linear-gradient(45deg,rgba(255,255,255,.04) 0 10px,transparent 10px 20px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);border-color:#c891cb;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 12px rgba(200,145,203,.28)}
+.mode-quest{background:repeating-linear-gradient(-45deg,rgba(255,255,255,.04) 0 8px,transparent 8px 16px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);border-color:#92a6e4;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 12px rgba(146,166,228,.28)}
 /* Text must pop on the bright gradients: bold white title and near-white
    subtitle, both with a dark shadow; white chevron with a shadow too. */
 #homeScreen .mode .label-col{flex:1;text-align:left;display:flex;flex-direction:column;gap:2px;min-width:0;justify-content:center}
@@ -1300,7 +1305,7 @@ squares are the premium colours, spread out across the whole screen. */
 /* v318 (Jeff, Dec 17, 2026): home redesign — 5th button (Puzzle Quest, no-op for now), muted + slightly brighter colours, deco SVGs, icon discs + per-button tilts (mini tiles removed in v320). The decos/tiles are absolutely positioned inside the buttons (position:relative on .mode/.bot-opt, base rules above); the content rides above them at z-index 1. Disc + tilt are scoped to .modes .mode and #botScreen .bot-opt ONLY — Invite Friends (.challenge-text-btn) gets neither, and no tilt touches its .sym svg (own translateY transform). */
 .deco{position:absolute;right:46px;top:50%;transform:translateY(-50%);opacity:.3;pointer-events:none;z-index:0}
 .deco-full{position:absolute;inset:0;width:100%;height:100%;opacity:.28;pointer-events:none;z-index:0}
-.modes .mode .sym,.modes .mode .label-col,.modes .mode .soon,.modes .mode .chev{position:relative;z-index:1}
+.modes .mode .sym,.modes .mode .label-col,.modes .mode .soon,.modes .mode .clock-pill,.modes .mode .chev{position:relative;z-index:1}
 .modes .mode .sym::before{content:"";position:absolute;inset:-2px;border-radius:50%;background:rgba(0,0,0,.18)}
 .modes .mode:nth-child(1) .sym svg{transform:rotate(-6deg)}
 .modes .mode:nth-child(2) .sym svg{transform:rotate(5deg);stroke-width:2.1}
@@ -1345,8 +1350,8 @@ squares are the premium colours, spread out across the whole screen. */
    Doppelgänger terracotta border + glow (#eeb67e), Fishstick red
    border + glow (#f87e6a), icons + decos tinted to match. Faint
    white textures overlay each body, same as home. */
-#competitiveBtn{background:radial-gradient(rgba(255,255,255,.05) 1.5px,transparent 1.5px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);background-size:16px 16px,100% 100%;border-color:#eeb67e;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(238,182,126,.38)}
-#fishstickBtn{background:repeating-linear-gradient(115deg,rgba(255,255,255,.04) 0 6px,transparent 6px 14px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);border-color:#f87e6a;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(248,126,106,.38)}
+#competitiveBtn{background:radial-gradient(rgba(255,255,255,.05) 1.5px,transparent 1.5px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);background-size:16px 16px,100% 100%;border-color:#eeb67e;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 12px rgba(238,182,126,.28)}
+#fishstickBtn{background:repeating-linear-gradient(115deg,rgba(255,255,255,.04) 0 6px,transparent 6px 14px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);border-color:#f87e6a;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 12px rgba(248,126,106,.28)}
 /* v320 (Jeff, Dec 17, 2026 — option 4, midnight neon, black ledge):
    Home, bot selector, and Invite Friends go near-black: bodies
    linear-gradient(180deg,#14161c -> #0e1013), 2px borders in each
@@ -1363,7 +1368,10 @@ squares are the premium colours, spread out across the whole screen. */
    inheritance (bot + invite renderings already carry the [stroke]
    rule); and the disc rules are scoped to match the real app's base
    specificity (.modes .mode / #botScreen #id), which is higher than
-   the renderings' base. */
+   the renderings' base.
+   v321 (Jeff, Dec 18, 2026): glow softened on all 7 glow rules —
+   0 0 18px rgba(<colour>,.38) -> 0 0 12px rgba(<colour>,.28).
+   (Invite inherits .mode-friends, so 8 buttons, 7 rules.) */
 .deco,.deco-full{opacity:.12}
 .mode-online .sym svg{stroke:#82c8c0}
 .mode-online .sym svg [fill="#fff"]{fill:#82c8c0}
@@ -2530,8 +2538,10 @@ body.duo-open-l{--pbw:min(var(--cw), calc((100svh - 16px - var(--sat)) / 1.82))}
   #puzzleBoard{border-radius:calc(var(--ps) * 10)}
   /* (4) Solved tag scales with the button (--hs): 72x20/11px ->
      72hs/11hs with 4hs/10hs padding, so it stays proportional to
-     the button height like the 20px tag on the 92px iPhone button. */
-  #puzzleSolvedTag{width:calc(var(--hs) * 72);font-size:calc(var(--hs) * 11);padding:calc(var(--hs) * 4) calc(var(--hs) * 10)}
+     the button height like the 20px tag on the 92px iPhone button.
+     v321: the tag is the clock pill now, so the fixed 72hs width
+     becomes a min-width — the pill grows for icon + text. */
+  #puzzleSolvedTag{width:auto;min-width:calc(var(--hs) * 72);font-size:calc(var(--hs) * 11);padding:calc(var(--hs) * 4) calc(var(--hs) * 10)}
   /* (5) Bot selector: same size as the home buttons — same 76hs
      flex-basis (10px side padding, as home, so the widths match
      too), same 22hs font so the name (22hs) is bigger than the
@@ -3019,8 +3029,13 @@ body.duo .puzzle-timer-pill{transform:none}
 .sub-track{position:absolute;top:0;left:0;display:flex;gap:10px;transition:transform .25s ease}
 .sub-card{position:relative;flex:none;width:270px;height:360px;margin-top:30px;background:#262a33;border:3px solid;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;padding:34px 16px 16px}
 .sub-card-pro{border-color:#ffd166;background-color:#000;isolation:isolate}
-.pro-speckles{position:absolute;inset:0;pointer-events:none;z-index:-1}
-.pro-speckles svg{position:absolute}
+/* v321 (Jeff, Dec 18, 2026 — option 8, chevron zigzag): the 240-speckle
+   layer is gone — the Pro card background is a gold chevron zigzag
+   (four 20px gradient tiles, .05 alpha), copied verbatim from the
+   approved v321-banner-8-chevron rendering. Same absolute/inset-0/
+   z-index:-1 placement, so it still paints behind the content on the
+   black card (isolation:isolate on .sub-card-pro). */
+.pro-chevron{position:absolute;inset:0;pointer-events:none;z-index:-1;background:linear-gradient(135deg,rgba(255,209,102,.05) 25%,transparent 25%) -10px 0/20px 20px,linear-gradient(225deg,rgba(255,209,102,.05) 25%,transparent 25%) -10px 0/20px 20px,linear-gradient(315deg,rgba(255,209,102,.05) 25%,transparent 25%) 0 0/20px 20px,linear-gradient(45deg,rgba(255,209,102,.05) 25%,transparent 25%) 0 0/20px 20px}
 .sub-card-free{border-color:#7a808c}
 .sub-gem{position:absolute;top:-30px;left:50%;transform:translateX(-50%);width:60px;height:60px}
 .sub-title{color:#fff;font-size:26px;font-weight:800}

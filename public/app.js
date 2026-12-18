@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 320;
+const APP_VERSION = 321;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -700,15 +700,16 @@ function renderHomeHeader() {
   // streak!🔥". Updated here so it refreshes on every home show and
   // right after a puzzle is solved (renderHomeHeader is called there).
   const psub = $('puzzleStreakSub'); if (psub) psub.textContent = puzzleStreak() + ' day streak!🔥';
-  // The tag shows a countdown to midnight Boston time while the
-  // puzzle is unsolved, and "Solved" once it is (v142). It is never
-  // hidden now; the 1s timer keeps the countdown ticking.
+  // v321 (Jeff, Dec 18, 2026): the pill IS the solved indicator now —
+  // it shows only once today's puzzle is solved, a purple clock pill
+  // counting down to the next puzzle at Boston midnight as "16h 14m".
+  // Unsolved, there is no pill at all (the v142 unsolved countdown is
+  // gone). The 1-minute timer keeps the text fresh while it is visible.
   const tag = $('puzzleSolvedTag');
   if (tag) {
     const solved = puzzleSolvedDates().has(localDateKey(new Date()));
-    tag.textContent = solved ? 'Solved' : puzzleCountdownText();
-    tag.classList.remove('hidden');
-    if (!solved) startPuzzleCountdown();
+    tag.classList.toggle('hidden', !solved);
+    if (solved) { updatePuzzleClockPill(); startPuzzleClockPill(); }
   }
 }
 // Daily Puzzle: a 10x10 board puzzle (v142). One puzzle a day, authored
@@ -740,7 +741,9 @@ function dailyPuzzleEntry(all) {
   return { dateKey: last, puzzle: all[last] };
 }
 // Countdown to midnight Boston time (v142): the Daily Puzzle button
-// shows this where "Solved" appears, until the puzzle is solved.
+// used to show this where "Solved" appears, until the puzzle was
+// solved. v321: the countdown now lives only in the solved clock
+// pill, as "16h 14m" (see puzzleClockPillText below).
 function msUntilBostonMidnight() {
   const now = new Date();
   const fmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -749,20 +752,27 @@ function msUntilBostonMidnight() {
   const intoDay = ((+parts.hour) % 24) * 3600 + (+parts.minute) * 60 + (+parts.second);
   return (86400 - intoDay) * 1000 - now.getMilliseconds();
 }
-function puzzleCountdownText() {
+// v321: the clock pill's text — hours + minutes to Boston midnight,
+// "16h 14m" (no seconds, no padding — the approved ##h ##m format).
+function puzzleClockPillText() {
   const ms = Math.max(0, msUntilBostonMidnight());
   const s = Math.floor(ms / 1000);
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-  return h + ':' + String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h + 'h ' + m + 'm';
 }
-let puzzleCountdownTimer = null;
-function startPuzzleCountdown() {
-  if (puzzleCountdownTimer) return;
-  puzzleCountdownTimer = setInterval(() => {
+function updatePuzzleClockPill() {
+  const t = $('puzzleClockText');
+  if (t) t.textContent = puzzleClockPillText();
+}
+let puzzleClockTimer = null;
+function startPuzzleClockPill() {
+  if (puzzleClockTimer) return;
+  puzzleClockTimer = setInterval(() => {
     const tag = $('puzzleSolvedTag');
-    if (!tag) return;
-    if (!puzzleSolvedDates().has(localDateKey(new Date()))) tag.textContent = puzzleCountdownText();
-  }, 1000);
+    if (!tag || tag.classList.contains('hidden')) return;
+    if (!puzzleSolvedDates().has(localDateKey(new Date()))) { tag.classList.add('hidden'); return; }
+    updatePuzzleClockPill();
+  }, 60000);
 }
 let puzzleBoardState = null;
 // Set while a puzzle tile drag is live: renderPuzzleBoard must not
@@ -12255,11 +12265,12 @@ let perfChartRanges = { game: '1m', word: '1m', opt: '1m', puzzle: '1m' };
 // is SAMPLE data, not the user's real chart — a fixed, deterministic
 // series that always runs lower-left to upper-right, so the teaser
 // always looks like a rising chart whatever the real data does.
-// 30 fractions, strictly increasing 0 -> 1 with varying steps so
-// the line reads as a real climb, not a ruler. Mapped per stat
+// 30 fractions, wavy but overall rising from 0.02 to exactly 1.00 —
+// dips after rises (v321, Jeff: the v319 straight climb looked too
+// perfect) so the line reads as a real chart, not a ruler. Mapped per stat
 // through sampleLo/sampleHi above (plausible ranges in each stat's
 // own unit — the y-axis labels derive from the sample while locked).
-const PERF_SAMPLE_SHAPE = [0, .02, .05, .07, .11, .13, .17, .19, .23, .26, .29, .33, .35, .39, .42, .46, .49, .53, .56, .60, .63, .67, .70, .74, .77, .81, .84, .88, .92, 1];
+const PERF_SAMPLE_SHAPE = [.02, .08, .06, .12, .18, .15, .22, .20, .27, .33, .30, .37, .43, .40, .47, .45, .52, .58, .55, .62, .60, .67, .73, .70, .77, .75, .82, .80, .90, 1];
 function drawPerfChart(def) {
   const cv = $(def.cv); if (!cv) return;
   const ctx = cv.getContext('2d');

@@ -59,9 +59,10 @@ input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #
    clock pill now ("16h 14m" + clock icon), so the fixed 72px becomes
    a min-width — the pill grows to fit the icon + text. */
 #puzzleSolvedTag{width:auto;min-width:72px;text-align:center;font-variant-numeric:tabular-nums}
-/* v321 (Jeff, Dec 18, 2026): the Daily Puzzle pill is a purple clock pill now — it shows only once today's puzzle is solved (the solved indicator), counting down to the next puzzle as "16h 14m". Plum #c891cb (the puzzle button's own colour), black text + black clock icon. */
+/* v322 (Jeff, Dec 18, 2026): the Daily Puzzle pill is ALWAYS visible — clock + "16h 14m" countdown until today's puzzle is solved, then the text "Solved" (clock icon hidden). Plum #c891cb (the puzzle button's own colour), black text + black clock icon. v321 had it backwards (pill only when solved). */
 .clock-pill{background:#c891cb;color:#000;border-radius:20px;padding:4px 10px;font-size:11px;font-weight:700;letter-spacing:1px;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
 .clock-pill svg{flex:none;display:block}
+.clock-pill.solved svg{display:none}
 .sym{font-size:34px;line-height:1}.sym.white{color:#fff}.sym.red-disc{background:#ff1303;border-radius:50%;width:52px;height:52px;display:flex;align-items:center;justify-content:center;font-size:30px}
 .sym.fishstick{width:52px;height:52px;border-radius:50%;background:#bfe3ff;position:relative;display:block}
 .sym.fishstick::before{content:"";position:absolute;left:8px;top:14px;width:36px;height:24px;background:#e0a83c;border-radius:12px}
@@ -1371,7 +1372,10 @@ squares are the premium colours, spread out across the whole screen. */
    the renderings' base.
    v321 (Jeff, Dec 18, 2026): glow softened on all 7 glow rules —
    0 0 18px rgba(<colour>,.38) -> 0 0 12px rgba(<colour>,.28).
-   (Invite inherits .mode-friends, so 8 buttons, 7 rules.) */
+   (Invite inherits .mode-friends, so 8 buttons, 7 rules.)
+   v322 (Jeff, Dec 18, 2026): the Daily Puzzle clock pill is always
+   visible now — countdown while unsolved, "Solved" once solved
+   (v321 had it solved-only, backwards). */
 .deco,.deco-full{opacity:.12}
 .mode-online .sym svg{stroke:#82c8c0}
 .mode-online .sym svg [fill="#fff"]{fill:#82c8c0}

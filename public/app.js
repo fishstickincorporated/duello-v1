@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 321;
+const APP_VERSION = 322;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -700,17 +700,13 @@ function renderHomeHeader() {
   // streak!🔥". Updated here so it refreshes on every home show and
   // right after a puzzle is solved (renderHomeHeader is called there).
   const psub = $('puzzleStreakSub'); if (psub) psub.textContent = puzzleStreak() + ' day streak!🔥';
-  // v321 (Jeff, Dec 18, 2026): the pill IS the solved indicator now —
-  // it shows only once today's puzzle is solved, a purple clock pill
-  // counting down to the next puzzle at Boston midnight as "16h 14m".
-  // Unsolved, there is no pill at all (the v142 unsolved countdown is
-  // gone). The 1-minute timer keeps the text fresh while it is visible.
+  // v322 (Jeff, Dec 18, 2026): the pill is ALWAYS visible — clock +
+  // countdown ("16h 14m") until today's puzzle is solved, then the
+  // text "Solved". v321 had it backwards (pill only when solved,
+  // showing the clock then). The 1-minute timer keeps it fresh and
+  // flips it at midnight.
   const tag = $('puzzleSolvedTag');
-  if (tag) {
-    const solved = puzzleSolvedDates().has(localDateKey(new Date()));
-    tag.classList.toggle('hidden', !solved);
-    if (solved) { updatePuzzleClockPill(); startPuzzleClockPill(); }
-  }
+  if (tag) { renderPuzzleClockPill(); startPuzzleClockPill(); }
 }
 // Daily Puzzle: a 10x10 board puzzle (v142). One puzzle a day, authored
 // in public/daily-puzzles.json keyed by local date: { board: [[r,c,letter]...],
@@ -741,9 +737,9 @@ function dailyPuzzleEntry(all) {
   return { dateKey: last, puzzle: all[last] };
 }
 // Countdown to midnight Boston time (v142): the Daily Puzzle button
-// used to show this where "Solved" appears, until the puzzle was
-// solved. v321: the countdown now lives only in the solved clock
-// pill, as "16h 14m" (see puzzleClockPillText below).
+// shows this where "Solved" appears, until the puzzle is solved.
+// v322: the countdown lives in the pill while unsolved, as "16h 14m"
+// (see puzzleClockPillText below); once solved the pill reads "Solved".
 function msUntilBostonMidnight() {
   const now = new Date();
   const fmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -760,19 +756,22 @@ function puzzleClockPillText() {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h + 'h ' + m + 'm';
 }
-function updatePuzzleClockPill() {
+// v322: the pill's content — "Solved" once today's puzzle is solved,
+// otherwise the clock countdown to the next puzzle. Called on every
+// home show and once a minute, so it flips at midnight on its own.
+function renderPuzzleClockPill() {
+  const tag = $('puzzleSolvedTag');
+  if (!tag) return;
+  const solved = puzzleSolvedDates().has(localDateKey(new Date()));
+  tag.classList.remove('hidden');
+  tag.classList.toggle('solved', solved);
   const t = $('puzzleClockText');
-  if (t) t.textContent = puzzleClockPillText();
+  if (t) t.textContent = solved ? 'Solved' : puzzleClockPillText();
 }
 let puzzleClockTimer = null;
 function startPuzzleClockPill() {
   if (puzzleClockTimer) return;
-  puzzleClockTimer = setInterval(() => {
-    const tag = $('puzzleSolvedTag');
-    if (!tag || tag.classList.contains('hidden')) return;
-    if (!puzzleSolvedDates().has(localDateKey(new Date()))) { tag.classList.add('hidden'); return; }
-    updatePuzzleClockPill();
-  }, 60000);
+  puzzleClockTimer = setInterval(renderPuzzleClockPill, 60000);
 }
 let puzzleBoardState = null;
 // Set while a puzzle tile drag is live: renderPuzzleBoard must not

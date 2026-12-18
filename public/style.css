@@ -3029,8 +3029,13 @@ body.duo .puzzle-timer-pill{transform:none}
    viewport-tall so the dots run edge to edge. */
 #profileProScreen{background-color:#1b1e25;background-image:radial-gradient(#262b35 1.2px,transparent 1.2px);background-size:22px 22px;min-height:100svh}
 #profileProScreen .auth-heading{font-size:26px}
-.sub-carousel{position:relative;max-width:360px;margin:0 auto;overflow:hidden;height:400px}
-.sub-track{position:absolute;top:0;left:0;display:flex;gap:10px;transition:transform .25s ease}
+/* v323 (Jeff, Dec 18, 2026 — peek option A): the carousel frame is
+   full-bleed — max-width:none and margin:0 -16px break it out of the
+   screen's 16px side padding, so the peeked card runs right to the
+   screen edge. The in-view card is centered by the 60px track
+   offset in renderProScreen; the track gap is 20px (pitch 290). */
+.sub-carousel{position:relative;max-width:none;margin:0 -16px;overflow:hidden;height:400px}
+.sub-track{position:absolute;top:0;left:0;display:flex;gap:20px;transition:transform .25s ease}
 .sub-card{position:relative;flex:none;width:270px;height:360px;margin-top:30px;background:#262a33;border:3px solid;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;padding:34px 16px 16px}
 .sub-card-pro{border-color:#ffd166;background-color:#000;isolation:isolate}
 /* v321 (Jeff, Dec 18, 2026 — option 8, chevron zigzag): the 240-speckle
@@ -3084,8 +3089,10 @@ body.duo .puzzle-timer-pill{transform:none}
    width:auto its fit-content width is 0 (its only child, the track,
    is absolutely positioned and contributes nothing), so without
    width:100% the carousel collapses to 0 wide and overflow:hidden
-   clips the cards away entirely. width:100% is capped by the
-   existing max-width:360px and centered by the auto margins. */
+   clips the cards away entirely. v323 (peek option A): the frame is
+   full-bleed — max-width:none and margin:0 -16px break it out of the
+   screen's 16px side padding, so the peeked card runs right to the
+   screen edge; the in-view card is centered by the 60px track offset. */
 #profileProScreen{display:flex;flex-direction:column;padding-bottom:calc(28px + var(--sat) + var(--dict-pill-h,33px) + 12px);overflow:hidden}
 #proBackBtn{bottom:calc(28px + var(--sat) + var(--dict-pill-h,33px)/2)}
 .sub-carousel{height:auto;flex:1 1 0;min-height:390px;width:100%}

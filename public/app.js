@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 322;
+const APP_VERSION = 323;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -14459,12 +14459,14 @@ function renderProScreen() {
     if (on) { freeBtn.className = 'sub-btn sub-btn-downgrade'; freeBtn.textContent = 'Downgrade'; }
     else { freeBtn.className = 'sub-btn sub-btn-active'; freeBtn.textContent = 'Active'; }
   }
-  // One card pitch is 280px (270px card + 10px gap); the in-view
-  // card sits at left 40px, so Pro in view peeks Free by 40px on
-  // the right and Free in view peeks Pro's right edge by 30px on
-  // the left, with a 10px gap — the cards never overlap.
+  // v323 (Jeff, Dec 18, 2026 — peek option A): one card pitch is
+  // 290px (270px card + 20px gap); the in-view card is centered
+  // (left 60px on a 390px screen), so Pro in view peeks Free by
+  // 40px flush to the right edge and Free in view peeks Pro by
+  // 40px flush to the left edge — the frame is full-bleed, so the
+  // peeked card runs right to the screen edge.
   const track = $('proCarouselTrack');
-  if (track) track.style.transform = 'translateX(' + (40 - proCarouselIndex * 280) + 'px)';
+  if (track) track.style.transform = 'translateX(' + (60 - proCarouselIndex * 290) + 'px)';
   document.querySelectorAll('#proCarouselDots .sub-dot').forEach((d) => d.classList.toggle('active', Number(d.dataset.subDot) === proCarouselIndex));
   $('proError').textContent = '';
 }

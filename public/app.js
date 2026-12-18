@@ -4743,7 +4743,7 @@ function enterGameScreen() {
   // floor instead of the old game's low value.
   clearByoyomi(); byoyomiEnding = false; byoyomiLastSide = null;
   { const ch = $('clockHuman'), cb = $('clockBot'); if (ch) ch.textContent = fmtClock(game.clocks.human); if (cb) cb.textContent = fmtClock(game.clocks.bot); }
-  clearStatDelay(); statShownGameId = null; provisionalStatGameId = null; provisionalStatGameObj = null;
+  clearStatDelay(); statShownGameId = null; provisionalStatGameId = null; provisionalStatGameObj = null; provisionalStatHadClockAtZero = false;
   // v218: a new game never starts in review mode — a challenge
   // accepted while a review was open used to leak reviewMode into
   // the fresh game (the old Play Again path cleared it; the new
@@ -6345,7 +6345,13 @@ function renderGame() {
   // moves', while every other game hides it). The status line is hidden
   // in ALL reviews now; the reason still shows in the stat window
   // ($('statReason')), and during a live game the status works as before.
-  $('gameDim').classList.toggle('dimmed', finished && !$('statWindow').classList.contains('hidden'));
+  // v320 (Jeff, Dec 17, 2026): the dim belongs to the window, not to
+  // the finish. renderGame used to derive it from `finished`, so any
+  // render while the provisional window was open (a poll landing with
+  // the game still active) stripped the dim and left the bright board
+  // behind the window — the light flash. The dim is on whenever the
+  // window is open, off whenever it is closed.
+  $('gameDim').classList.toggle('dimmed', !$('statWindow').classList.contains('hidden'));
   // Every finish shows the stats window at once now, including
   // time expiry (Nov 5, 2026 — the old 3s final-board view is
   // gone). Tapping the backdrop still dismisses it to the board.
@@ -6358,14 +6364,21 @@ function renderGame() {
   // An authoritative ACTIVE state (a fresh game object — replies
   // and polls replace it, optimistic renders reuse it) means the
   // local end call was wrong, so the provisional window closes
-  // and the game plays on.
+  // and the game plays on. v320: only when the end's own premise
+  // is gone — a clock that was at 0 when the window opened has
+  // risen again (the v258 Barbara correction). A both-0 / shot-clock
+  // end with the clock still at 0 is server-confirmed and never
+  // wrong, and a forfeit / double-pass end has no clock at 0 at
+  // all, so its POST decides it — a poll landing active in that
+  // window used to close the window and strip the dim, which was
+  // the light flash behind the stat window (Jeff, Dec 17, 2026).
   if (finished && game.stats) {
     if (provisionalStatGameId === game.id) {
       const wasOpen = !$('statWindow').classList.contains('hidden');
-      provisionalStatGameId = null; provisionalStatGameObj = null;
+      provisionalStatGameId = null; provisionalStatGameObj = null; provisionalStatHadClockAtZero = false;
       if (wasOpen) showStatWindow(game.stats, { patch: true });
     } else showStatWindowDelayed(game.stats);
-  } else if (!finished && provisionalStatGameId === game.id && game !== provisionalStatGameObj) {
+  } else if (!finished && provisionalStatGameId === game.id && game !== provisionalStatGameObj && provisionalStatHadClockAtZero && game.clocks.human > 0 && game.clocks.bot > 0) {
     closeProvisionalStatWindow();
   }
   // v205: a live online game that just finished — the server already
@@ -10366,6 +10379,13 @@ let statDelayTimer = null, statShownGameId = null;
 // object identity distinguishes optimistic renders (same object)
 // from authoritative replies/polls (fresh object) in renderGame.
 let provisionalStatGameId = null, provisionalStatGameObj = null;
+// v320 (Jeff, Dec 17, 2026): whether a clock was already at 0 when the
+// provisional window opened. A fresh ACTIVE object only proves the
+// local end call wrong when the 0 that ended the game has risen again
+// (the v258 Barbara correction); a forfeit / double-pass end has no
+// clock at 0, and its POST — not a poll — decides it, so it must never
+// close on a fresh object. See the close gate in renderGame.
+let provisionalStatHadClockAtZero = false;
 // v309 (Jeff, Dec 15, 2026): the provisional window shows the real Elo
 // moves at once instead of blank placeholders. The delta is exactly
 // computable client-side — same formula as engine.eloDelta (K=32) and
@@ -10384,6 +10404,7 @@ function openProvisionalStatWindow(reason, winnerSide) {
   if ($('gameScreen') && $('gameScreen').classList.contains('hidden')) return false;
   if (statShownGameId === game.id || provisionalStatGameId === game.id) return false;
   provisionalStatGameId = game.id; provisionalStatGameObj = game;
+  provisionalStatHadClockAtZero = game.clocks.human <= 0 || game.clocks.bot <= 0;
   // v309: the game just ended, so the review origin IS this game —
   // the Play Again button belongs on the provisional window too,
   // not only on the patched one (its 10s deadline is stamped at
@@ -10402,7 +10423,7 @@ function openProvisionalStatWindow(reason, winnerSide) {
 function closeProvisionalStatWindow() {
   if (!provisionalStatGameId) return;
   const gid = provisionalStatGameId;
-  provisionalStatGameId = null; provisionalStatGameObj = null;
+  provisionalStatGameId = null; provisionalStatGameObj = null; provisionalStatHadClockAtZero = false;
   // The game did not end after all: let the real finish show the
   // window, and do not let the false alarm eat the Play Again
   // window (its deadline was stamped at the provisional open).

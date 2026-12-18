@@ -463,7 +463,15 @@ button,input{font-family:"Comfortaa",sans-serif}
 .pfp.big{font-size:36px}.elo-move{font-weight:800;min-height:20px;line-height:20px}.elo-move.neg{color:#ff7a7a}.elo-move.pos{color:#4ade80}
 .stat-score{font-size:28px;font-weight:900}.stat-reason{text-align:center;margin:12px 0;color:#cbd5e1}
 .stat-grid{background:#262a33;border:2px solid #e8ecf1;border-radius:16px;padding:14px;text-align:left;font-size:14px;line-height:1.7}
-#gameDim.dimmed{filter:brightness(.35)}
+/* v320 (Jeff, Dec 17, 2026): the dim behind the stat window is a
+   solid veil, not a filter. filter:brightness(.35) forced the
+   compositor to re-rasterize the whole game screen when the class
+   landed, and on Jeff's iPhone the first frame(s) painted the
+   unfiltered bright board behind the already-up window — the
+   light flash. A 65%-black veil over opaque content is exactly
+   brightness(.35) (1 - .65 = .35) and paints in one pass, so the
+   background is dark from the very first frame the window shows. */
+#gameDim.dimmed::after{content:'';position:absolute;inset:0;background:rgba(0,0,0,.65);pointer-events:none;z-index:5}
 .def-popover{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);background:#262a33;border:1px solid #03eaff;border-radius:12px;padding:12px;max-width:360px;width:90%;z-index:20;text-align:left;font-size:13px;line-height:1.5}
 .def-popover .def-close{position:absolute;top:4px;right:8px;background:none;border:0;color:#e8ecf1;font-size:22px;line-height:1;cursor:pointer;padding:4px}
 .def-popover .def-body{padding-right:24px}
@@ -978,7 +986,14 @@ same 52px column, right-aligned, on every row including your own
    #rack). svh last so the height stays stable when Safari's toolbar
    hides; dvh/vh are the fallbacks. */
 #gameScreen{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;min-height:100svh;padding:calc(4px + var(--sat)) 10px calc(12px + env(safe-area-inset-bottom))}
-#gameScreen #gameDim{flex:1;display:flex;flex-direction:column;min-height:0}
+#gameScreen #gameDim{flex:1;display:flex;flex-direction:column;min-height:0;position:relative;background:#1a1d24}
+/* v320: the #1a1d24 background is the body's own colour, so it is
+   invisible while undimmed — but it makes the dim veil exact. The
+   old filter only darkened #gameDim's own paint, leaving the body's
+   background showing through its transparent spacers undimmed; a
+   veil over a transparent #gameDim would darken those spacers too
+   and the settled screen would read darker than v319. With the
+   background opaque, veil and filter agree pixel for pixel. */
 #gameScreen #rack{margin-top:auto}
 /* The rack + buttons sit a little closer to the status line: the
    auto margin above the rack absorbs 40px less free space, so the

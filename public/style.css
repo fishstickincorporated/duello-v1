@@ -84,16 +84,17 @@ input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #
    not the default #005a6e — the generic rule above made every
    button's compressed edge read blueish, including the green
    Friends button, the orange Bots button and the purple Puzzle
-   button. Same 2px compression, same inset highlight, just the
-   colour each button already uses unpressed (Online #346058,
-   Friends #516d3f, Bots #865f38, Puzzle #604062, Quest #404b7b). These sit after
-   the generic rule and win on source order (equal specificity).
-   Invite Friends is .mode-friends, so it takes the green edge. */
-.mode-online:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #40746c}
-.mode-friends:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #648851}
-.mode-bots:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #9d7043}
-.mode-puzzle:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #77527a}
-.mode-quest:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #515e8c}
+   button. Same 2px compression, same inset highlight. v320: all
+   seven buttons now share the black neon ledge #07080a unpressed,
+   so the pressed edge is #07080a for all of them (inset highlight
+   rgba(255,255,255,.14), matching unpressed). These sit after the
+   generic rule and win on source order (equal specificity).
+   Invite Friends is .mode-friends, so it takes the sage edge. */
+.mode-online:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 2px 0 #07080a}
+.mode-friends:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 2px 0 #07080a}
+.mode-bots:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 2px 0 #07080a}
+.mode-puzzle:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 2px 0 #07080a}
+.mode-quest:not(.greyed).pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 2px 0 #07080a}
 /* v251: Invite Friends (.challenge-text-btn) is position:fixed and
    centred with translateX(-50%) — the generic .mode.pressed rule's
    translateY(6px) REPLACES that transform (one property), so
@@ -109,8 +110,8 @@ input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #
    compressed at all (the button sank 6px into its own thick
    edge). ID-level pressed rules, same 2px compression, each
    button's own colour. */
-#competitiveBtn.pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #9d7043}
-#fishstickBtn.pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #934134}
+#competitiveBtn.pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 2px 0 #07080a}
+#fishstickBtn.pressed{box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 2px 0 #07080a}
 .back-pill{display:block;background:#6b7280;color:#fff;padding:8px 18px;border-radius:20px;margin:22px auto 0;font-size:14px}
 .scoreboard{display:flex;flex-direction:row;gap:6px;margin-top:4px;margin-bottom:0;width:auto;margin-left:0;margin-right:0}
 /* Each player's panel is three columns with NO visible separation
@@ -1202,17 +1203,17 @@ squares are the premium colours, spread out across the whole screen. */
    Borders, bottom shadows, textures, icons and text sizes unchanged.
    The v131 textures are kept as a faint white overlay so the gradient
    color dominates. */
-.mode-online{background:repeating-linear-gradient(115deg,rgba(255,255,255,.05) 0 6px,transparent 6px 14px),linear-gradient(180deg,rgba(130,200,192,1) 0%,rgba(86,150,142,1) 100%);border-color:#63a89e;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #40746c}
-.mode-friends{background:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(180deg,rgba(176,208,145,1) 0%,rgba(126,166,102,1) 100%);background-size:22px 22px,22px 22px,100% 100%;border-color:#93bd7c;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #648851}
+.mode-online{background:repeating-linear-gradient(115deg,rgba(255,255,255,.04) 0 6px,transparent 6px 14px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);border-color:#82c8c0;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(130,200,192,.38)}
+.mode-friends{background:linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);background-size:22px 22px,22px 22px,100% 100%;border-color:#b0d091;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(176,208,145,.38)}
 /* v188: Challenge via Text — fixed above the tab bar, only on the
    Friends leaderboard. Same width (100% - 32px, max 358px) and
    0.75x the 92px home height = 69px as the Play Friends home
    button, but the text/icon/chevron now match Home exactly
    (22px bold label + shadow, 48px icon + drop-shadow, white
-   chevron at the right edge) and the green gradient is the SAME
-   as .mode-friends (same grid texture, same .8-alpha gradient —
-   rgba(151,179,123,.8) -> rgba(104,140,85,.8) — so the button is the
-   exact same slightly muted green as Play Friends. v188 had made
+   chevron at the right edge) and the sage-on-black gradient is the SAME
+   as .mode-friends (same grid texture, same near-black body —
+   #14161c -> #0e1013 — so the button is the exact same neon sage
+   as Play Friends. v188 had made
    it fully OPAQUE here (solid #32e31e -> #28a81c) so nothing
    showed through; v189 goes back to the .8 gradient because
    nothing can show through anyway — the #1a1d24 .ct-mask
@@ -1246,7 +1247,7 @@ squares are the premium colours, spread out across the whole screen. */
    row is visible anywhere below the dissolve. The screen's bottom
    padding stays 186px + safe-area (65 tab + 24 gap + 69 button +
    12 gap + 16) so the last row can scroll clear of the mask's top edge. */
-.challenge-text-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(65px + env(safe-area-inset-bottom) + 24px);width:calc(100% - 20px);max-width:358px;height:62.1px;font-size:19.8px;z-index:41;background:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(180deg,rgba(176,208,145,1) 0%,rgba(126,166,102,1) 100%);background-size:22px 22px,22px 22px,100% 100%}
+.challenge-text-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(65px + env(safe-area-inset-bottom) + 24px);width:calc(100% - 20px);max-width:358px;height:62.1px;font-size:19.8px;z-index:41;background:linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);background-size:22px 22px,22px 22px,100% 100%}
 .challenge-text-btn .sym svg{width:2.18em;height:2.18em;filter:drop-shadow(0 2px 4px rgba(0,0,0,.85)) drop-shadow(0 0 6px rgba(0,0,0,.5));transform:translateY(0.136em);fill:#fff;stroke:none}/* v269: .sym svg (line 902) sets fill:none + a 1.8 white stroke for stroke-based icons; the L1 swords are FILL shapes, so without fill:#fff;stroke:none here the stroke outlines every shape ~1.8 units thick, doubling the ink and merging the hilts into a blob */
 /* v231 item 1+4 (fix): .sym is font-size:34px (line 60), so the svg's
    em above resolved against 34px and the icon rendered 74.1px on
@@ -1271,9 +1272,9 @@ squares are the premium colours, spread out across the whole screen. */
 #challengeTextBtn .chev{font-size:1.36em}
 .ct-mask{position:fixed;left:0;right:0;bottom:calc(65px + env(safe-area-inset-bottom));height:114.1px;background-color:transparent;background-image:radial-gradient(rgba(3,234,255,.07) 1px,transparent 1.4px),linear-gradient(to bottom,rgba(26,29,36,0) 0,#1a1d24 28px);background-size:16px 16px,100% 100%;background-position:0 calc(-100vh + 179.1px + env(safe-area-inset-bottom)),0 0;pointer-events:none;z-index:40}
 #friendsScreen.ct-visible{padding-bottom:calc(179.1px + env(safe-area-inset-bottom))}
-.mode-bots{background:radial-gradient(rgba(255,255,255,.07) 1.5px,transparent 1.5px),linear-gradient(180deg,rgba(238,182,126,1) 0%,rgba(194,138,87,1) 100%);background-size:16px 16px,100% 100%;border-color:#d69f6b;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #9d7043}
-.mode-puzzle{background:repeating-linear-gradient(45deg,rgba(255,255,255,.06) 0 10px,transparent 10px 20px),linear-gradient(180deg,rgba(200,145,203,1) 0%,rgba(146,99,149,1) 100%);border-color:#a576a8;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #77527a}
-.mode-quest{background:repeating-linear-gradient(-45deg,rgba(255,255,255,.05) 0 8px,transparent 8px 16px),linear-gradient(180deg,rgba(146,166,228,1) 0%,rgba(102,117,181,1) 100%);border-color:#7889cc;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #515e8c}
+.mode-bots{background:radial-gradient(rgba(255,255,255,.05) 1.5px,transparent 1.5px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);background-size:16px 16px,100% 100%;border-color:#eeb67e;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(238,182,126,.38)}
+.mode-puzzle{background:repeating-linear-gradient(45deg,rgba(255,255,255,.04) 0 10px,transparent 10px 20px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);border-color:#c891cb;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(200,145,203,.38)}
+.mode-quest{background:repeating-linear-gradient(-45deg,rgba(255,255,255,.04) 0 8px,transparent 8px 16px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);border-color:#92a6e4;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(146,166,228,.38)}
 /* Text must pop on the bright gradients: bold white title and near-white
    subtitle, both with a dark shadow; white chevron with a shadow too. */
 #homeScreen .mode .label-col{flex:1;text-align:left;display:flex;flex-direction:column;gap:2px;min-width:0;justify-content:center}
@@ -1281,8 +1282,7 @@ squares are the premium colours, spread out across the whole screen. */
 #homeScreen .mode .label-col .sub{font-size:12px;color:rgba(255,255,255,.95);font-weight:400;text-shadow:0 1px 4px rgba(0,0,0,.9), 0 0 6px rgba(0,0,0,.6), 0 1px 2px rgba(0,0,0,.85);white-space:nowrap}
 #homeScreen .mode .chev{color:#fff;text-shadow:0 2px 4px rgba(0,0,0,.85), 0 0 6px rgba(0,0,0,.5)}
 #homeScreen .mode .sym svg{filter:drop-shadow(0 2px 4px rgba(0,0,0,.85)) drop-shadow(0 0 6px rgba(0,0,0,.5))}
-/* v318 (Jeff, Dec 17, 2026): home redesign — 5th button (Puzzle Quest, no-op for now), muted + slightly brighter colours, mini tiles + deco SVGs, icon discs + per-button tilts. The decos/tiles are absolutely positioned inside the buttons (position:relative on .mode/.bot-opt, base rules above); the content rides above them at z-index 1. Disc + tilt are scoped to .modes .mode and #botScreen .bot-opt ONLY — Invite Friends (.challenge-text-btn) gets neither, and no tilt touches its .sym svg (own translateY transform). */
-.mini-tile{position:absolute;z-index:2;top:-9px;right:16px;width:28px;height:28px;border-radius:7px;background:rgba(255,255,255,.24);border:1.5px solid rgba(255,255,255,.55);display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:800;color:#fff;transform:rotate(10deg);box-shadow:0 3px 6px rgba(0,0,0,.35)}
+/* v318 (Jeff, Dec 17, 2026): home redesign — 5th button (Puzzle Quest, no-op for now), muted + slightly brighter colours, deco SVGs, icon discs + per-button tilts (mini tiles removed in v320). The decos/tiles are absolutely positioned inside the buttons (position:relative on .mode/.bot-opt, base rules above); the content rides above them at z-index 1. Disc + tilt are scoped to .modes .mode and #botScreen .bot-opt ONLY — Invite Friends (.challenge-text-btn) gets neither, and no tilt touches its .sym svg (own translateY transform). */
 .deco{position:absolute;right:46px;top:50%;transform:translateY(-50%);opacity:.3;pointer-events:none;z-index:0}
 .deco-full{position:absolute;inset:0;width:100%;height:100%;opacity:.28;pointer-events:none;z-index:0}
 .modes .mode .sym,.modes .mode .label-col,.modes .mode .soon,.modes .mode .chev{position:relative;z-index:1}
@@ -1326,12 +1326,68 @@ squares are the premium colours, spread out across the whole screen. */
 #botScreen .bot-opt .sym::before{content:"";position:absolute;inset:-2px;border-radius:50%;background:rgba(0,0,0,.18)}
 #competitiveBtn .sym svg{transform:rotate(-5deg)}
 #fishstickBtn .sym svg{transform:rotate(5deg)}
-/* Bot buttons in the Home Screen style: colorful gradients, muted
-   like the home buttons (v134, ~22% toward grey). Doppelgänger gets
-   the orange base (brand #ff8d03), Fishstick the red base (brand
-   #ff1303). Faint white textures overlay each gradient. */
-#competitiveBtn{background:radial-gradient(rgba(255,255,255,.07) 1.5px,transparent 1.5px),linear-gradient(180deg,rgba(238,182,126,1) 0%,rgba(194,138,87,1) 100%);background-size:16px 16px,100% 100%;border-color:#d69f6b;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #9d7043}
-#fishstickBtn{background:repeating-linear-gradient(115deg,rgba(255,255,255,.05) 0 6px,transparent 6px 14px),linear-gradient(180deg,rgba(248,126,106,1) 0%,rgba(198,96,82,1) 100%);border-color:#c16555;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 #934134}
+/* v320: bot buttons in the midnight-neon style — near-black bodies,
+   Doppelgänger terracotta border + glow (#eeb67e), Fishstick red
+   border + glow (#f87e6a), icons + decos tinted to match. Faint
+   white textures overlay each body, same as home. */
+#competitiveBtn{background:radial-gradient(rgba(255,255,255,.05) 1.5px,transparent 1.5px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);background-size:16px 16px,100% 100%;border-color:#eeb67e;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(238,182,126,.38)}
+#fishstickBtn{background:repeating-linear-gradient(115deg,rgba(255,255,255,.04) 0 6px,transparent 6px 14px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);border-color:#f87e6a;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 0 #07080a,0 0 18px rgba(248,126,106,.38)}
+/* v320 (Jeff, Dec 17, 2026 — option 4, midnight neon, black ledge):
+   Home, bot selector, and Invite Friends go near-black: bodies
+   linear-gradient(180deg,#14161c -> #0e1013), 2px borders in each
+   button's bright colour, soft outer glow 0 0 18px rgba(<colour>,.38),
+   ledge #07080a (8px unpressed, 2px pressed). Icons tinted in the
+   button colour (stroke + white fills; the robot eyes #3a3f4b stay
+   dark), decos faint (.12) in the button colour, icon discs tinted
+   ~14% of the border colour. Mini letter tiles O/F/B/P/Q + D/F are
+   GONE (spans deleted from index.html, .mini-tile rule deleted).
+   Textures stay (subtle, .04-.05 alpha). Press behaviour unchanged.
+   Two scope notes vs the renderings: the Friends deco dashes needed
+   a [stroke="#fff"] rule too — the home rendering only tinted the
+   svg-level stroke, which the path's own stroke attribute beats by
+   inheritance (bot + invite renderings already carry the [stroke]
+   rule); and the disc rules are scoped to match the real app's base
+   specificity (.modes .mode / #botScreen #id), which is higher than
+   the renderings' base. */
+.deco,.deco-full{opacity:.12}
+.mode-online .sym svg{stroke:#82c8c0}
+.mode-online .sym svg [fill="#fff"]{fill:#82c8c0}
+.mode-online .deco{stroke:#82c8c0}
+.mode-online .deco [fill="#fff"],.mode-online .deco [fill="#ffd166"]{fill:#82c8c0}
+.modes .mode-online .sym::before{background:rgba(130,200,192,.14)}
+.mode-friends .sym svg{stroke:#b0d091}
+.mode-friends .sym svg [fill="#fff"]{fill:#b0d091}
+.mode-friends .deco{stroke:#b0d091}
+.mode-friends .deco [fill="#fff"],.mode-friends .deco [fill="#ffd166"]{fill:#b0d091}
+.mode-friends .deco [stroke="#fff"]{stroke:#b0d091}
+.modes .mode-friends .sym::before{background:rgba(176,208,145,.14)}
+.mode-bots .sym svg{stroke:#eeb67e}
+.mode-bots .sym svg [fill="#fff"]{fill:#eeb67e}
+.mode-bots .deco{stroke:#eeb67e}
+.mode-bots .deco [fill="#fff"],.mode-bots .deco [fill="#ffd166"]{fill:#eeb67e}
+.modes .mode-bots .sym::before{background:rgba(238,182,126,.14)}
+.mode-puzzle .sym svg{stroke:#c891cb}
+.mode-puzzle .sym svg [fill="#fff"]{fill:#c891cb}
+.mode-puzzle .deco{stroke:#c891cb}
+.mode-puzzle .deco [fill="#fff"],.mode-puzzle .deco [fill="#ffd166"]{fill:#c891cb}
+.mode-puzzle .deco-full g{fill:#c891cb}
+.modes .mode-puzzle .sym::before{background:rgba(200,145,203,.14)}
+.mode-quest .sym svg{stroke:#92a6e4}
+.mode-quest .sym svg [fill="#fff"]{fill:#92a6e4}
+.mode-quest .deco{stroke:#92a6e4}
+.mode-quest .deco [fill="#fff"],.mode-quest .deco [fill="#ffd166"]{fill:#92a6e4}
+.modes .mode-quest .sym::before{background:rgba(146,166,228,.14)}
+#botScreen #competitiveBtn .sym svg{stroke:#eeb67e}
+#botScreen #competitiveBtn .sym svg [fill="#fff"]{fill:#eeb67e}
+#competitiveBtn .deco-full [fill="#fff"]{fill:#eeb67e}
+#competitiveBtn .deco-full [stroke="#fff"]{stroke:#eeb67e}
+#botScreen #competitiveBtn .sym::before{background:rgba(238,182,126,.14)}
+#botScreen #fishstickBtn .sym svg [fill="#fff"]{fill:#f87e6a}
+#fishstickBtn .deco-full [fill="#fff"]{fill:#f87e6a}
+#botScreen #fishstickBtn .sym::before{background:rgba(248,126,106,.14)}
+.challenge-text-btn .sym svg [fill="#ffffff"]{fill:#b0d091}
+.challenge-text-btn .deco [fill="#fff"],.challenge-text-btn .deco [fill="#ffd166"]{fill:#b0d091}
+.challenge-text-btn .deco [stroke="#fff"]{stroke:#b0d091}
 /* Offline grey-out must win over the gradients (same specificity, later in file). */
 #homeScreen .mode.greyed{background:linear-gradient(180deg,#404552 0%,#2b303c 100%);color:#b3b2b1;border-color:#3c424e;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 8px 0 #1e222b;opacity:.55}
 #homeScreen .mode.greyed .chev{color:#b3b2b1}
@@ -2971,27 +3027,34 @@ body.duo .puzzle-timer-pill{transform:none}
 .sub-dot{width:8px;height:8px;border-radius:50%;background:#555;cursor:pointer}
 .sub-dot.active{background:#fff}
 
-/* v317 (Jeff, Dec 17, 2026 — scroll-lock audit: "scroll still got
-   broken in 258"): the v316 constant 115 was ~24px short because
-   #proError is a <p class="error"> with NO p{margin:0} reset
-   anywhere in this file, so the default UA margins apply: 16 + 20
-   + 16 = 52, not the 20 the v316 comment assumed. Recomputed
-   chrome: 52 h1 + 14 dots + 52 error + 33 pill + 12 pad = 163;
-   constant set to 139 per the audit. The screen also gets
-   overflow:hidden so it can never scroll — with the constant
-   right, the dots sit inside the viewport and only empty bottom
-   padding could ever clip. The track still pins top/bottom
-   against the definite height and the cards stretch to it minus
-   the 30px gem margin. Cards still use space-between: the title
-   sits at the 34px top padding on BOTH cards and the button at the
-   bottom on both, so the titles still line up when swiping. The
-   top gap (screen top to header, 28px + --sat) and the bottom gap
-   (Back button to screen bottom) are equal by construction: the
-   button's bottom offset is 28px + --sat + half its height, and
-   the screen's bottom padding clears its top edge plus 12px. */
-#profileProScreen{padding-bottom:calc(28px + var(--sat) + var(--dict-pill-h,33px) + 12px);overflow:hidden}
+/* v320 (Jeff, Dec 17, 2026 — "you can still slightly scroll on the
+   subscription setting page"): the v317 exact-fit broke. Measured
+   at 393x852 (--sat 59px) the section was 853px tall in a 852px
+   viewport — 1px of body scroll in every state (Pro/Free x Go Pro/
+   Active). The v317 calc (100svh - 2*(28px + --sat) - 139px) was
+   exact only on its own overestimates: it counted the h1 as 52px
+   (real: 29px height + 16px margin = 45) and the pill as 33px
+   (real: 31px), hiding 9px of slack; v319's dots margin 6 -> 16px
+   ate the 9px and pushed 1px over. The section is min-height
+   (a floor, not a cap), so the extra px grew the section and the
+   BODY scrolled — overflow:hidden on the section never helped.
+   Fix by construction: the screen is a flex column and the
+   carousel is flex:1 1 0, so it takes exactly the space left after
+   the h1, dots, error, and paddings — a future 10px change just
+   makes the carousel 10px shorter, never overflows. Cards go
+   509 -> 508px (the 1px), everything else looks identical. The
+   390px min-height floor stays: on short viewports the section
+   still grows and the body scrolls, exactly as v317/v319 did.
+   Width note: the carousel needs width:100% here — as a column-flex
+   item its margin:0 auto disables align-items:stretch, and with
+   width:auto its fit-content width is 0 (its only child, the track,
+   is absolutely positioned and contributes nothing), so without
+   width:100% the carousel collapses to 0 wide and overflow:hidden
+   clips the cards away entirely. width:100% is capped by the
+   existing max-width:360px and centered by the auto margins. */
+#profileProScreen{display:flex;flex-direction:column;padding-bottom:calc(28px + var(--sat) + var(--dict-pill-h,33px) + 12px);overflow:hidden}
 #proBackBtn{bottom:calc(28px + var(--sat) + var(--dict-pill-h,33px)/2)}
-.sub-carousel{height:calc(100svh - 2*(28px + var(--sat)) - 139px);min-height:390px}
+.sub-carousel{height:auto;flex:1 1 0;min-height:390px;width:100%}
 .sub-track{top:0;bottom:0;height:auto}
 .sub-card{height:auto;justify-content:space-between}
 /* v319 (Jeff, Dec 17, 2026): the review Optimal gate presents the

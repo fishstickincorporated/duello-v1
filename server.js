@@ -692,6 +692,22 @@ async function initDb() {
   // on a date — the week strip's % is best / that day's optimal,
   // and the puzzle is a high-score chase now, not a 100% gate.
   await pool.query('ALTER TABLE daily_puzzle_solves ADD COLUMN IF NOT EXISTS best_score INTEGER');
+  // Puzzle Quest (v325): per-account solves + boss queue state.
+  // Same shape as daily_puzzle_solves; quest stays out of
+  // profile stats (profileStatsFor reads daily only).
+  await pool.query(`CREATE TABLE IF NOT EXISTS quest_solves (
+    user_id TEXT NOT NULL, key TEXT NOT NULL,
+    solved_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    placements JSONB, best_score INTEGER,
+    PRIMARY KEY (user_id, key)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS quest_state (
+    user_id TEXT PRIMARY KEY,
+    boss_queue JSONB,
+    boss_pos INTEGER NOT NULL DEFAULT 0,
+    boss_beaten BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
   // Real friend requests (v53): one row per directed request, pending
   // until accepted; accepted rows are the friendship. Personas are
   // not in users, so they can never be a request target here.
@@ -4224,6 +4240,8 @@ const server = http.createServer(async (req, res) => {
         await client.query('DELETE FROM games WHERE user_id=$1', [user.id]);
         await client.query('DELETE FROM elo_history WHERE user_id=$1', [user.id]);
         await client.query('DELETE FROM daily_puzzle_solves WHERE user_id=$1', [user.id]);
+        await client.query('DELETE FROM quest_solves WHERE user_id=$1', [user.id]);
+        await client.query('DELETE FROM quest_state WHERE user_id=$1', [user.id]);
         await client.query('DELETE FROM verification_codes WHERE email=$1', [user.email]);
         await client.query('DELETE FROM password_reset_codes WHERE email=$1', [user.email]);
         await client.query('DELETE FROM delete_codes WHERE email=$1', [user.email]);
@@ -4307,6 +4325,67 @@ const server = http.createServer(async (req, res) => {
       const date = String(b.date || '').trim();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return sendJson(res, 400, { error: 'Enter a date.' });
       await q('DELETE FROM daily_puzzle_solves WHERE user_id=$1 AND date=$2', [user.id, date]);
+      return sendJson(res, 200, { ok: true });
+    }
+    // ---------- v325: Puzzle Quest ----------
+    // GET returns the account's quest record (same shape as the
+    // daily GET: solved keys, best moves, first-play times, best
+    // scores) plus the boss queue state. POST /solve records one
+    // quest puzzle (idempotent, GREATEST best, first-solve time
+    // wins — the daily /solve pattern). POST /state saves the
+    // boss queue + position + beaten flag. All three need the
+    // signed-in session; a bad key/queue is a 400, not a row.
+    if (pathname === '/api/quest' && req.method === 'GET') {
+      const user = await authUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
+      const r = await q('SELECT key, placements, solved_at, best_score FROM quest_solves WHERE user_id=$1 ORDER BY key', [user.id]);
+      const moves = {}; const solvedAt = {}; const bestScores = {};
+      for (const x of r.rows) {
+        if (Array.isArray(x.placements)) moves[x.key] = x.placements;
+        if (x.solved_at) solvedAt[x.key] = (x.solved_at && typeof x.solved_at.toISOString === 'function') ? x.solved_at.toISOString() : String(x.solved_at);
+        if (typeof x.best_score === 'number') bestScores[x.key] = x.best_score;
+      }
+      const st = await q('SELECT boss_queue, boss_pos, boss_beaten FROM quest_state WHERE user_id=$1', [user.id]);
+      const row = (st.rows || [])[0] || null;
+      return sendJson(res, 200, { solved: r.rows.map(x => x.key), moves, solvedAt, bestScores,
+        bossQueue: row && Array.isArray(row.boss_queue) ? row.boss_queue : null,
+        bossPos: row && Number.isInteger(row.boss_pos) ? row.boss_pos : 0,
+        bossBeaten: row ? !!row.boss_beaten : false });
+    }
+    if (pathname === '/api/quest/solve' && req.method === 'POST') {
+      const user = await authUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
+      const b = await readBody(req);
+      const key = String(b.key || '').trim();
+      if (!/^(level-[1-9]|boss-(10|[1-9]))$/.test(key)) return sendJson(res, 400, { error: 'Bad puzzle.' });
+      let placements = null;
+      if (b.placements !== undefined && b.placements !== null) {
+        if (!Array.isArray(b.placements) || b.placements.length === 0 || b.placements.length > 6) return sendJson(res, 400, { error: 'Bad move.' });
+        for (const p of b.placements) {
+          if (!p || !Number.isInteger(p.row) || !Number.isInteger(p.col) || p.row < 0 || p.row > 9 || p.col < 0 || p.col > 9 || typeof p.letter !== 'string' || !/^[A-Z]$/.test(p.letter)) return sendJson(res, 400, { error: 'Bad move.' });
+        }
+        placements = b.placements.map(p => ({ row: p.row, col: p.col, letter: p.letter }));
+      }
+      let bestScore = null;
+      if (b.bestScore !== undefined && b.bestScore !== null) {
+        if (!Number.isInteger(b.bestScore) || b.bestScore < 0) return sendJson(res, 400, { error: 'Bad score.' });
+        bestScore = b.bestScore;
+      }
+      await q('INSERT INTO quest_solves (user_id, key, placements, solved_at, best_score) VALUES ($1,$2,$3, now(), $4) ON CONFLICT (user_id, key) DO UPDATE SET placements = COALESCE(EXCLUDED.placements, quest_solves.placements), best_score = CASE WHEN EXCLUDED.best_score IS NULL THEN quest_solves.best_score ELSE GREATEST(COALESCE(quest_solves.best_score, 0), EXCLUDED.best_score) END', [user.id, key, placements ? JSON.stringify(placements) : null, bestScore]);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (pathname === '/api/quest/state' && req.method === 'POST') {
+      const user = await authUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
+      const b = await readBody(req);
+      const queue = b.bossQueue;
+      if (!Array.isArray(queue) || queue.length !== 10) return sendJson(res, 400, { error: 'Bad queue.' });
+      // Lexicographic order: Array.sort() puts 'boss-10' second, so the
+      // expected list must be written in sort order, not numeric order.
+      const want = ['boss-1','boss-10','boss-2','boss-3','boss-4','boss-5','boss-6','boss-7','boss-8','boss-9'];
+      if (queue.slice().sort().join(',') !== want.join(',')) return sendJson(res, 400, { error: 'Bad queue.' });
+      if (!Number.isInteger(b.bossPos) || b.bossPos < 0 || b.bossPos > 9) return sendJson(res, 400, { error: 'Bad position.' });
+      await q('INSERT INTO quest_state (user_id, boss_queue, boss_pos, boss_beaten, updated_at) VALUES ($1,$2,$3,$4, now()) ON CONFLICT (user_id) DO UPDATE SET boss_queue = EXCLUDED.boss_queue, boss_pos = EXCLUDED.boss_pos, boss_beaten = EXCLUDED.boss_beaten, updated_at = now()', [user.id, JSON.stringify(queue), b.bossPos, !!b.bossBeaten]);
       return sendJson(res, 200, { ok: true });
     }
     if (pathname === '/api/leaderboard' && req.method === 'GET') {

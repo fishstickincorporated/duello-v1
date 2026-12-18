@@ -67,6 +67,29 @@ CREATE TABLE IF NOT EXISTS daily_puzzle_solves (
   best_score INTEGER,
   PRIMARY KEY (user_id, date)
 );
+-- v325: Puzzle Quest solves live on the account, not the device.
+-- One row per user per quest puzzle ('level-N' / 'boss-N'),
+-- mirroring daily_puzzle_solves: placements holds the best
+-- move, best_score the highest-scoring word. Quest is kept OUT
+-- of profile stats (no avgPuzzleScore impact).
+CREATE TABLE IF NOT EXISTS quest_solves (
+  user_id TEXT NOT NULL, key TEXT NOT NULL,
+  solved_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  placements JSONB,
+  best_score INTEGER,
+  PRIMARY KEY (user_id, key)
+);
+-- v325: the boss attempt queue — a shuffled order of the 10 boss
+-- puzzles + the position in it + whether Caesar has been beaten.
+-- One row per user; the queue has no repeats until all 10 are
+-- attempted (then it reshuffles).
+CREATE TABLE IF NOT EXISTS quest_state (
+  user_id TEXT PRIMARY KEY,
+  boss_queue JSONB,
+  boss_pos INTEGER NOT NULL DEFAULT 0,
+  boss_beaten BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS personas (
   id SERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL,
   first_name TEXT NOT NULL, last_name TEXT NOT NULL, gender TEXT NOT NULL,

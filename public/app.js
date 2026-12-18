@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 324;
+const APP_VERSION = 325;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -266,7 +266,7 @@ async function api(path, opts = {}) {
 // existing .mode.greyed style. Called whenever the Home screen shows
 // and on every online/offline change, so the buttons follow
 // connectivity live. Puzzle Quest greys out like the others but has
-// no action yet (v318) — grey-out yes, action no.
+// (v325) it opens the map.
 function refreshOnlineButtons() {
   const offline = isOffline();
   for (const id of ['playOnlineBtn', 'playFriendsBtn', 'questBtn']) {
@@ -366,7 +366,7 @@ function puzzleSavePlay(dateKey, placements, score) {
   if (!times[dateKey]) times[dateKey] = new Date().toISOString();
   puzzleWriteStore(set, moves, times, best);
   if (isNewBest && token && !isOffline()) api('/api/daily-puzzle/solve', { method: 'POST', body: JSON.stringify({ date: dateKey, placements: moves[dateKey] || undefined, solvedAt: times[dateKey], bestScore: score }) }).catch(() => {});
-  // v308: a new best changes the Average puzzle score — refresh the
+  // v308: a new best changes the Average Daily Puzzle — refresh the
   // profile stats in the background so the tab shows it. The first
   // solve of the day is always a new best, so this also covers a
   // fresh completion; a worse word changes nothing, so it refreshes
@@ -430,14 +430,30 @@ function puzzlePostedPct(st) {
 let puzzleTimerInterval = null;
 function puzzleClearTimerInterval() { if (puzzleTimerInterval) { clearInterval(puzzleTimerInterval); puzzleTimerInterval = null; } }
 function puzzleUpdateTimerPill() {
-  const st = puzzleBoardState; if (!st || !st.isToday || st.timerDone) return;
+  const st = puzzleBoardState; if (!st || st.timerDone) return;
   const pill = $('puzzleTimerPill'); if (!pill) return;
   const clock = $('puzzleTimerClock'), pct = $('puzzleTimerPct');
+  // v325: the boss pill shows the attempt's remaining 2:00 + the
+  // best % so far, in the same design as the daily pill.
+  if (st.quest && st.isBoss) {
+    if (clock) clock.textContent = puzzleTimerText(questTimerRemainingMs(st.bossAttemptKey));
+    if (pct) pct.textContent = questPostedPct(st) + '%';
+    return;
+  }
+  if (!st.isToday) return;
   if (clock) clock.textContent = puzzleTimerText(puzzleTimerRemainingMs(st.dateKey));
   if (pct) pct.textContent = puzzlePostedPct(st) + '%';
 }
 function puzzleTickTimer() {
-  const st = puzzleBoardState; if (!st || !st.isToday || st.timerDone) { puzzleClearTimerInterval(); return; }
+  const st = puzzleBoardState; if (!st || st.timerDone) { puzzleClearTimerInterval(); return; }
+  // v325: the boss tick ends in "Caesar wins!" (not the daily
+  // lock) when its 2:00 runs out without the optimal move.
+  if (st.quest && st.isBoss) {
+    if (questTimerRemainingMs(st.bossAttemptKey) <= 0) { questBossLose(); return; }
+    puzzleUpdateTimerPill();
+    return;
+  }
+  if (!st.isToday) { puzzleClearTimerInterval(); return; }
   if (puzzleTimerRemainingMs(st.dateKey) <= 0) { puzzleLockTimer(); return; }
   puzzleUpdateTimerPill();
 }
@@ -506,6 +522,7 @@ function endPuzzleEntryCountdown() {
 // away, the locked score centers at the top, Share appears.
 function puzzleLockTimer() {
   const st = puzzleBoardState; if (!st) return;
+  if (st.quest) return; // v325: quest has its own win/lose handling, never the daily lock.
   if (st.timerDone) return;
   st.timerDone = true;
   st.lockedPct = puzzlePostedPct(st);
@@ -608,6 +625,433 @@ async function puzzleSyncFromServer() {
   } catch {}
   return true;
 }
+
+// ---------- v325: Puzzle Quest ----------
+// World 1 is a forest: 9 untimed level puzzles, then the Boss
+// (10th level), a gorilla named Caesar. Levels and boss puzzles
+// live in quest-puzzles.json (same entry shape as the Daily
+// Puzzle: board/rack/premiums/optimalScore/optimalWord) and are
+// the SAME puzzle for every user. The play screen IS the Daily
+// Puzzle screen (#puzzleBoardScreen) with a quest mode flag —
+// no duplicated board/validation code. Quest deltas: no clock
+// on levels 1-9 (and no 5s entry countdown), no Hint, no Share,
+// confetti on solve then STAY on the screen, Exit returns to
+// the forest map. The boss runs a 2:00 wall-clock window (same
+// design as daily); "Caesar wins!" shows ONLY when the 2:00
+// runs out without the optimal move — a wrong/non-optimal move
+// never loses, you keep trying with the sliding-scale feedback
+// until the clock expires. Beat him to advance; World 2 does
+// not exist yet.
+// Puzzle density rule (v325): quest puzzles carry 14-18
+// premiums each (daily baseline 10-12) — future daily puzzles
+// should use the higher density too. The live daily puzzles
+// are untouched by this change.
+const QUEST_NODES = [[62,700],[130,640],[100,580],[175,520],[150,460],[225,400],[200,340],[275,280],[250,220],[320,165]];
+const QUEST_HOP_WP = [[[62, 700], [76.5, 689.2], [97.9, 673.8], [118.3, 656.4], [130, 640]], [[130, 640], [126.9, 625.0], [114.6, 610.0], [102.4, 595.0], [100, 580]], [[100, 580], [113.7, 565.0], [137.2, 550.0], [160.8, 535.0], [175, 520]], [[175, 520], [173.4, 505.0], [162.5, 490.0], [151.6, 475.0], [150, 460]], [[150, 460], [164.1, 445.0], [187.5, 430.0], [210.9, 415.0], [225, 400]], [[225, 400], [223.4, 385.0], [212.5, 370.0], [201.6, 355.0], [200, 340]], [[200, 340], [214.1, 325.0], [237.5, 310.0], [260.9, 295.0], [275, 280]], [[275, 280], [273.6, 264.9], [262.8, 249.7], [251.9, 234.6], [250, 220]], [[250, 220], [262.5, 204.6], [283.4, 188.8], [305.2, 174.8], [320, 165]]];
+const QUEST_BOSS_KEYS = ['boss-1','boss-2','boss-3','boss-4','boss-5','boss-6','boss-7','boss-8','boss-9','boss-10'];
+// Boss queue: a shuffled order of the 10 boss puzzles. Each
+// attempt serves the next in the queue (first pick random via
+// the shuffle, then sequential, no repeats until all 10 are
+// attempted). The queue position is persisted, so returning
+// after beating him continues from the next in the sequence.
+function questShuffledBossQueue() {
+  const a = QUEST_BOSS_KEYS.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+  return a;
+}
+function questStoreKey() { return 'duello-quest-v1:' + puzzleAccountTag(); }
+function questRead() {
+  try { const raw = JSON.parse(localStorage.getItem(questStoreKey()) || 'null'); if (raw && typeof raw === 'object') return raw; } catch {}
+  return {};
+}
+function questWrite(s) { try { localStorage.setItem(questStoreKey(), JSON.stringify(s)); } catch {} }
+// completed: level numbers 1-10 (10 = boss). selected: the level
+// the knight stands on (and Play opens). best/moves: best score
+// and best move per quest key ('level-N' / 'boss-N'), mirroring
+// the daily store's best/moves maps. bossQueue/bossPos/bossBeaten:
+// the boss attempt queue (see above).
+function questState() {
+  const s = questRead();
+  let dirty = false;
+  if (!Array.isArray(s.completed)) { s.completed = []; dirty = true; }
+  if (!s.best || typeof s.best !== 'object') { s.best = {}; dirty = true; }
+  if (!s.moves || typeof s.moves !== 'object') { s.moves = {}; dirty = true; }
+  if (!Array.isArray(s.bossQueue) || s.bossQueue.length !== 10) { s.bossQueue = questShuffledBossQueue(); s.bossPos = 0; dirty = true; }
+  if (!Number.isInteger(s.bossPos) || s.bossPos < 0 || s.bossPos > 9) { s.bossPos = 0; dirty = true; }
+  if (typeof s.bossBeaten !== 'boolean') { s.bossBeaten = false; dirty = true; }
+  if (!Number.isInteger(s.selected) || s.selected < 1 || s.selected > 10) { s.selected = questUnlocked(s); dirty = true; }
+  if (dirty) questWrite(s);
+  return s;
+}
+function questUnlocked(s) {
+  for (let n = 1; n <= 10; n++) if (!s.completed.includes(n)) return n;
+  return 10; // everything beaten — the boss stays replayable
+}
+// v325: the boss 2:00 window is wall-clock persisted per ATTEMPT
+// (boss key + queue position), exactly like the daily timer's
+// per-date store — leaving the puzzle or closing the app never
+// pauses it. The daily timer store is keyed by date; quest has
+// its own key space so the two can never collide.
+const QUEST_TIMER_MS = 120000;
+function questTimerKey() { return 'duello-quest-timer-v1:' + puzzleAccountTag(); }
+function questTimerStarts() {
+  try { const raw = JSON.parse(localStorage.getItem(questTimerKey()) || 'null'); if (raw && typeof raw === 'object') return raw; } catch {}
+  return {};
+}
+function questTimerStartMs(attemptKey) {
+  const starts = questTimerStarts();
+  if (starts[attemptKey] == null) {
+    starts[attemptKey] = Date.now();
+    try { localStorage.setItem(questTimerKey(), JSON.stringify(starts)); } catch {}
+  }
+  return starts[attemptKey];
+}
+function questTimerRemainingMs(attemptKey) {
+  const starts = questTimerStarts();
+  const start = starts[attemptKey];
+  if (start == null) return QUEST_TIMER_MS;
+  return Math.max(0, Math.min(QUEST_TIMER_MS, start + QUEST_TIMER_MS - Date.now()));
+}
+function questPostedPct(st) {
+  const b = questState().best[st.questKey];
+  if (b != null) return Math.min(100, Math.round(b / st.puzzle.optimalScore * 100));
+  return st.lastPct == null ? 0 : Math.round(st.lastPct);
+}
+let questPuzzlesCache = null;
+async function loadQuestPuzzles() {
+  if (questPuzzlesCache) return questPuzzlesCache;
+  try {
+    const r = await fetch('/quest-puzzles.json?v=' + APP_VERSION);
+    if (!r.ok) return null;
+    questPuzzlesCache = await r.json();
+    return questPuzzlesCache;
+  } catch { return null; }
+}
+// v325: quest sync mirrors puzzleSyncFromServer (daily): the
+// server record is the account's, the local store is the
+// offline fallback, merge is the union with max best per key,
+// and the server's boss queue wins when it has one. Quest is
+// kept OUT of profile stats — nothing here touches
+// puzzleSavePlay / refreshProfileStats / avgPuzzleScore.
+let questServerSynced = false;
+async function questSyncFromServer() {
+  if (!token || isOffline()) return false;
+  let srv = null;
+  try { srv = await api('/api/quest'); } catch { return false; }
+  const local = questState();
+  const sBest = (srv && srv.bestScores && typeof srv.bestScores === 'object') ? srv.bestScores : {};
+  const sSolved = new Set(Array.isArray(srv && srv.solved) ? srv.solved : []);
+  for (const key of Object.keys(local.best)) {
+    const lb = local.best[key];
+    if (!sSolved.has(key) || (sBest[key] == null || lb > sBest[key])) {
+      try { await api('/api/quest/solve', { method: 'POST', body: JSON.stringify({ key, placements: local.moves[key] || undefined, bestScore: lb }) }); } catch {}
+    }
+  }
+  if ((!srv || !Array.isArray(srv.bossQueue) || !srv.bossQueue.length) && (local.bossPos > 0 || local.bossBeaten || local.completed.includes(10))) {
+    try { await api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: local.bossQueue, bossPos: local.bossPos, bossBeaten: local.bossBeaten }) }); } catch {}
+  }
+  const merged = questState();
+  for (const key of (srv && srv.solved) || []) {
+    const m = /^(level|boss)-(\d+)$/.exec(String(key));
+    if (!m) continue;
+    const n = m[1] === 'boss' ? 10 : Number(m[2]);
+    if (n >= 1 && n <= 10 && !merged.completed.includes(n)) merged.completed.push(n);
+  }
+  merged.completed.sort((a, b) => a - b);
+  for (const key of Object.keys(sBest)) {
+    const sb = sBest[key], lb = merged.best[key];
+    if (lb == null || sb > lb) {
+      merged.best[key] = sb;
+      if (srv.moves && srv.moves[key]) merged.moves[key] = srv.moves[key];
+    }
+  }
+  if (srv && Array.isArray(srv.bossQueue) && srv.bossQueue.length === 10) {
+    merged.bossQueue = srv.bossQueue;
+    merged.bossPos = Number.isInteger(srv.bossPos) ? srv.bossPos : 0;
+    merged.bossBeaten = !!srv.bossBeaten;
+  }
+  if (!merged.completed.includes(merged.selected) && merged.selected !== questUnlocked(merged)) merged.selected = questUnlocked(merged);
+  questWrite(merged);
+  return true;
+}
+// ---------- v325: the forest map ----------
+let questPendingHop = null; // {from, to} — set when a level is beaten, consumed on map return
+let questFrogTimer = null;
+let questFrogPos = { x: 0, y: 0 };
+const QUEST_FROG_SPOTS = [[0,0],[-30,-6],[18,4],[-12,10],[28,-4],[-38,2],[8,12]];
+function questSelectLabel(n) { return 'Level 1.' + n + ' • Forest'; }
+function questPlayLabel(n) { return 'Play 1.' + n; }
+function questPlaceKnightAt(x, y, lift) {
+  const km = $('knightMover'); if (!km) return;
+  // The knight <use> sits at node 1 in the SVG; the mover group
+  // carries the offset from node 1, like the v3 preview.
+  km.setAttribute('transform', 'translate(' + (x - 62) + ',' + (y - 700 - (lift || 0)) + ')');
+}
+function questPlaceKnight(n, lift) { const p = QUEST_NODES[n - 1]; questPlaceKnightAt(p[0], p[1], lift); }
+function renderQuestMap(hideCompletedLevel, knightAtLevel) {
+  const s = questState();
+  const sel = knightAtLevel || s.selected;
+  const unlocked = questUnlocked(s);
+  const title = $('questMapTitle'); if (title) title.textContent = questSelectLabel(sel);
+  const play = $('questPlayBtn'); if (play) play.textContent = questPlayLabel(sel);
+  const g = $('questNodes');
+  const NS = 'http://www.w3.org/2000/svg';
+  if (g) {
+    g.innerHTML = '';
+    for (let n = 1; n <= 9; n++) {
+      const x = QUEST_NODES[n - 1][0], y = QUEST_NODES[n - 1][1];
+      const done = s.completed.includes(n) && n !== hideCompletedLevel;
+      const isCurrent = n === sel;
+      const locked = n > unlocked && !done;
+      const circ = document.createElementNS(NS, 'circle');
+      circ.setAttribute('cx', x); circ.setAttribute('cy', y); circ.setAttribute('r', 21);
+      circ.setAttribute('fill', done ? '#03eaff' : (isCurrent ? '#262a33' : '#2e323c'));
+      circ.setAttribute('stroke', done ? '#0e7490' : (isCurrent ? '#ffd166' : '#6b6f78'));
+      circ.setAttribute('stroke-width', (done || isCurrent) ? 3 : 2.5);
+      g.appendChild(circ);
+      // v3 rendering: locked nodes show the grey number AND the corner
+      // lock; node 1 carries no number at all (the knight stands on it
+      // and the '1' peeked below his boots).
+      if (n !== 1) {
+        const t = document.createElementNS(NS, 'text');
+        t.setAttribute('x', x); t.setAttribute('y', y + 6); t.setAttribute('text-anchor', 'middle');
+        t.setAttribute('font-size', '16'); t.setAttribute('font-weight', '800');
+        t.setAttribute('fill', done ? '#1a1d24' : (locked ? '#b3b2b1' : '#e8ecf1'));
+        t.textContent = String(n);
+        g.appendChild(t);
+      }
+      if (locked) {
+        const u = document.createElementNS(NS, 'use');
+        u.setAttribute('href', '#lock');
+        u.setAttribute('transform', 'translate(' + (x + 10) + ',' + (y + 10) + ')');
+        g.appendChild(u);
+      }
+      const hit = document.createElementNS(NS, 'circle');
+      hit.setAttribute('cx', x); hit.setAttribute('cy', y); hit.setAttribute('r', 26);
+      hit.setAttribute('fill', 'transparent');
+      hit.style.cursor = locked ? 'default' : 'pointer';
+      hit.addEventListener('click', () => {
+        if (locked) return;
+        hapticLight();
+        const st2 = questState(); st2.selected = n; questWrite(st2);
+        renderQuestMap();
+      });
+      g.appendChild(hit);
+    }
+    // Boss node: the gorilla circle itself is static SVG (light
+    // grey fill, v325 — so the black gorilla stands out); only
+    // its state colours change here. The tap target IS the boss
+    // circle + badge (onclick properties, re-assigned each
+    // render): a hit circle in #questNodes would sit UNDER the
+    // gorilla in paint order and never receive the tap.
+    const bossDone = s.completed.includes(10) && 10 !== hideCompletedLevel;
+    const bc = $('questBossCircle');
+    if (bc) {
+      bc.setAttribute('fill', bossDone ? '#03eaff' : '#d3d6da');
+      bc.setAttribute('stroke', bossDone ? '#0e7490' : '#ffd166');
+    }
+    const bossLocked = unlocked < 10 && !bossDone;
+    const bossTap = () => {
+      if (bossLocked) return;
+      hapticLight();
+      const st2 = questState(); st2.selected = 10; questWrite(st2);
+      renderQuestMap();
+    };
+    if (bc) { bc.onclick = bossTap; bc.style.cursor = bossLocked ? 'default' : 'pointer'; }
+    const badge = $('questBossBadge');
+    if (badge) { badge.onclick = bossTap; badge.style.cursor = bossLocked ? 'default' : 'pointer'; }
+  }
+  questPlaceKnight(sel);
+}
+function questRunHop(from, to) {
+  const seg = QUEST_HOP_WP[from - 1];
+  if (!seg) { renderQuestMap(); return; }
+  // The hop starts from the pre-win picture: the beaten node
+  // still reads current (not blue yet) and the knight stands on
+  // it; the node turns blue only once the hop lands (the final
+  // renderQuestMap, with the completed set as saved).
+  renderQuestMap(from, from);
+  let i = 0;
+  const step = () => {
+    if (i >= seg.length - 1) { renderQuestMap(); return; }
+    const a = seg[i], b = seg[i + 1];
+    const t0 = performance.now();
+    const frame = (now) => {
+      const p = Math.min(1, (now - t0) / 300);
+      const x = a[0] + (b[0] - a[0]) * p, y = a[1] + (b[1] - a[1]) * p;
+      questPlaceKnightAt(x, y, Math.sin(Math.PI * p) * 16);
+      if (p < 1) requestAnimationFrame(frame);
+      else { i++; step(); }
+    };
+    requestAnimationFrame(frame);
+  };
+  step();
+}
+function openQuestMap() {
+  questClearFrogTimer();
+  show('questMapScreen');
+  renderQuestMap();
+  questStartFrogTimer();
+  // Hop ONLY after beating a level (v325 correction — the v3
+  // preview's tap-Play-to-hop demo is NOT the app behaviour:
+  // tapping Play just opens the puzzle).
+  if (questPendingHop) { const hop = questPendingHop; questPendingHop = null; questRunHop(hop.from, hop.to); }
+}
+// The frog hops around the pond every now and then — a random
+// spot every 6-14s, a small arc, never constant.
+function questStartFrogTimer() {
+  questClearFrogTimer();
+  const tick = () => {
+    questFrogHop();
+    questFrogTimer = setTimeout(tick, 6000 + Math.random() * 8000);
+  };
+  questFrogTimer = setTimeout(tick, 6000 + Math.random() * 8000);
+}
+function questClearFrogTimer() { if (questFrogTimer) { clearTimeout(questFrogTimer); questFrogTimer = null; } }
+function questFrogHop() {
+  const f = $('questFrog'); if (!f) return;
+  const spot = QUEST_FROG_SPOTS[Math.floor(Math.random() * QUEST_FROG_SPOTS.length)];
+  const from = { x: questFrogPos.x, y: questFrogPos.y };
+  const t0 = performance.now();
+  const frame = (now) => {
+    const p = Math.min(1, (now - t0) / 350);
+    const x = from.x + (spot[0] - from.x) * p, y = from.y + (spot[1] - from.y) * p;
+    f.setAttribute('transform', 'translate(' + x + ',' + (y - Math.sin(Math.PI * p) * 10) + ')');
+    if (p < 1) requestAnimationFrame(frame);
+    else questFrogPos = { x: spot[0], y: spot[1] };
+  };
+  requestAnimationFrame(frame);
+}
+// ---------- v325: quest play (reuses the Daily Puzzle screen) ----------
+async function openQuestPuzzle() {
+  questClearFrogTimer();
+  const s = questState();
+  const level = s.selected;
+  const isBoss = level === 10;
+  const key = isBoss ? s.bossQueue[s.bossPos] : 'level-' + level;
+  const attemptKey = isBoss ? ('boss:' + key + ':' + s.bossPos) : null;
+  show('puzzleBoardScreen');
+  const status = $('puzzleBoardStatus');
+  if (status) { status.textContent = 'Find the best move.'; status.className = 'status puzzle-status'; }
+  const [all, words] = await Promise.all([loadQuestPuzzles(), ensureLocalWords()]);
+  const entry = (all && all[key]) ? { questKey: key, puzzle: all[key] } : null;
+  if (!entry || !words || !localEngine) {
+    puzzleBoardState = null;
+    if (status) { status.textContent = !entry ? 'No quest puzzle loaded yet — check your connection and try again.' : 'Words still loading — check your connection and try again.'; status.className = 'status puzzle-status'; }
+    return;
+  }
+  const title = document.querySelector('#puzzleBoardScreen .puzzle-board-title');
+  if (title) title.textContent = isBoss ? 'Puzzle Quest — Boss' : 'Puzzle Quest — Level 1.' + level;
+  const dateEl = $('puzzleBoardDate');
+  if (dateEl) dateEl.textContent = isBoss ? 'Caesar • World 1 • Forest' : 'World 1 • Forest';
+  const st2 = questState();
+  const played = st2.best[key] != null;
+  puzzleBoardState = {
+    entry, dateKey: key, questKey: key, quest: true, questLevel: level, isBoss, bossAttemptKey: attemptKey,
+    puzzle: entry.puzzle, board: puzzleBoardBase(entry),
+    rack: entry.puzzle.rack.map(ch => ({ ch, used: false })),
+    placed: [], selected: null, played, msg: '',
+    lastPct: null, lastScore: null, bubble: null,
+    bestScore: played ? st2.best[key] : null, isToday: false, timerDone: !isBoss, lockedPct: null,
+    hintStage: null, hintCells: null, optimalMove: null, bossLost: false,
+  };
+  // Boss: the 2:00 window starts on first open of THIS attempt
+  // and is wall-clock persisted (see questTimerStartMs). An
+  // attempt whose window already ran out opens straight into
+  // the "Caesar wins!" state — Play Again is the way forward.
+  if (isBoss) {
+    questTimerStartMs(attemptKey);
+    if (questTimerRemainingMs(attemptKey) <= 0 && !st2.completed.includes(10)) {
+      puzzleBoardState.timerDone = true;
+      puzzleBoardState.bossLost = true;
+    }
+  }
+  let bestCells = null;
+  if (played) {
+    puzzleBoardState.lastScore = puzzleBoardState.bestScore;
+    puzzleBoardState.lastPct = Math.min(100, Math.round(puzzleBoardState.bestScore / entry.puzzle.optimalScore * 100));
+    bestCells = puzzleRestoreBestMove(puzzleBoardState, st2.moves);
+  }
+  renderPuzzleBoard();
+  if (bestCells) puzzleShowBubble(puzzleBoardState.bestScore, bestCells);
+  if (isBoss && !puzzleBoardState.timerDone) puzzleStartTimerInterval();
+  else puzzleClearTimerInterval();
+  if (puzzleBoardState.bossLost) questShowBossLose();
+}
+function closeQuestPuzzle() {
+  puzzleClearTimerInterval();
+  puzzleClearEntryCountdown();
+  questClearFrogTimer();
+  const lose = $('questBossLose'); if (lose) lose.classList.add('hidden');
+  openQuestMap();
+}
+function questShowBossLose() { const o = $('questBossLose'); if (o) o.classList.remove('hidden'); }
+// Boss loss: the 2:00 ran out without the optimal move. The
+// board freezes (puzzleLiveValidate early-returns on bossLost)
+// and the overlay offers Exit or Play Again.
+function questBossLose() {
+  const st = puzzleBoardState; if (!st || !st.quest || !st.isBoss) return;
+  if (st.bossLost) return;
+  st.timerDone = true;
+  st.bossLost = true;
+  puzzleClearTimerInterval();
+  const pill = $('puzzleTimerPill'); if (pill) pill.classList.add('hidden');
+  renderPuzzleBoard();
+  questShowBossLose();
+}
+// Play Again advances to the NEXT boss puzzle in the queue (a
+// fresh 2:00). After the 10th attempt the queue reshuffles.
+function questAdvanceBossQueue() {
+  const s = questState();
+  s.bossPos += 1;
+  if (s.bossPos >= 10) { s.bossQueue = questShuffledBossQueue(); s.bossPos = 0; }
+  questWrite(s);
+  if (token && !isOffline()) api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: s.bossQueue, bossPos: s.bossPos, bossBeaten: s.bossBeaten }) }).catch(() => {});
+}
+// v325: quest recording — mirrors puzzleRecordPlay but stays in
+// the quest store/server record only. No daily streak, no
+// profile-stats refresh, no Share. Hitting the optimal is the
+// solve: confetti, the level completes, and (first time only)
+// the knight hops to the next level on return to the map. The
+// screen STAYS on the puzzle after confetti — no auto-advance.
+function questRecordPlay(res) {
+  const st = puzzleBoardState; if (!st || !st.quest) return;
+  const score = res.score;
+  const key = st.questKey;
+  const s = questState();
+  const prevBest = s.best[key];
+  const isNewBest = prevBest == null || score > prevBest;
+  if (isNewBest) {
+    s.best[key] = score;
+    s.moves[key] = st.placed.map(p => ({ row: p.row, col: p.col, letter: p.letter }));
+  }
+  const hitOptimal = score >= st.puzzle.optimalScore;
+  let bossJustBeat = false;
+  if (hitOptimal && !s.completed.includes(st.questLevel)) {
+    const firstTime = st.questLevel === questUnlocked(s);
+    s.completed.push(st.questLevel);
+    s.completed.sort((a, b) => a - b);
+    if (st.isBoss) {
+      s.bossBeaten = true;
+      bossJustBeat = true;
+      s.bossPos += 1;
+      if (s.bossPos >= 10) { s.bossQueue = questShuffledBossQueue(); s.bossPos = 0; }
+      s.selected = 10;
+    } else if (firstTime && st.questLevel < 10) {
+      s.selected = st.questLevel + 1;
+      questPendingHop = { from: st.questLevel, to: st.questLevel + 1 };
+    }
+  }
+  questWrite(s);
+  if (isNewBest && token && !isOffline()) api('/api/quest/solve', { method: 'POST', body: JSON.stringify({ key, placements: s.moves[key] || undefined, bestScore: score }) }).catch(() => {});
+  if (bossJustBeat && token && !isOffline()) api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: s.bossQueue, bossPos: s.bossPos, bossBeaten: s.bossBeaten }) }).catch(() => {});
+  if (hitOptimal) {
+    puzzleConfetti();
+    if (st.isBoss) { st.timerDone = true; puzzleClearTimerInterval(); }
+    renderPuzzleBoard();
+  }
+}
+
 function localDateKey(d) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
@@ -680,6 +1124,8 @@ function renderHomeHeader() {
   // just this device. The re-render after the sync picks the change
   // up; the flag stops it looping.
   if (!puzzleServerSynced) { puzzleServerSynced = true; puzzleSyncFromServer().then(ok => { if (ok) renderHomeHeader(); }).catch(() => {}); }
+  // v325: same once-per-session pattern for the quest record.
+  if (!questServerSynced) { questServerSynced = true; questSyncFromServer().catch(() => {}); }
   // v223: same once-per-session pattern for the game streak — the
   // header flame is the GAME streak now, not the puzzle streak.
   // Follow-up: re-fetch at most once a minute on home show, so a
@@ -900,7 +1346,18 @@ function renderPuzzleBoard() {
   // v200: hidden means label-hidden (visibility, space reserved),
   // not display:none — the board never shifts when it appears.
   const finLabel = $('puzzleFinalScoreLabel');
-  if (st.isToday && !st.timerDone) {
+  if (st.quest) {
+    // v325: quest levels have no timer and no final-score row —
+    // the strength bar is the score. The boss shows the 2:00
+    // pill while its window runs; once it ends (win or loss)
+    // the pill goes away and nothing replaces it (no Hint or
+    // Share in Quest).
+    if (st.isBoss && !st.timerDone) { if (pill) pill.classList.remove('hidden'); puzzleUpdateTimerPill(); }
+    else if (pill) pill.classList.add('hidden');
+    if (fin) fin.classList.add('hidden');
+    if (finRow) finRow.classList.add('hidden');
+    if (finLabel) finLabel.classList.add('label-hidden');
+  } else if (st.isToday && !st.timerDone) {
     if (pill) pill.classList.remove('hidden');
     if (fin) fin.classList.add('hidden');
     if (finRow) finRow.classList.add('hidden');
@@ -1124,6 +1581,13 @@ function puzzleShowBubble(score, mainCells) {
 // back, even though the optimal is no longer played.
 function puzzleUpdateHintShareButtons() {
   const st = puzzleBoardState; if (!st || !st.puzzle) return;
+  // v325: no Hint and no Share in Puzzle Quest — both buttons
+  // stay hidden on every quest puzzle.
+  if (st.quest) {
+    const sh = $('puzzleBoardShareBtn'); if (sh) { sh.classList.add('hidden'); sh.disabled = true; }
+    const hn = $('puzzleBoardHintBtn'); if (hn) { hn.classList.add('hidden'); hn.disabled = true; }
+    return;
+  }
   const hitOptimal = st.lastScore != null && st.lastScore >= st.puzzle.optimalScore;
   const shareVisible = st.isToday && (st.timerDone || hitOptimal);
   const hintVisible = st.timerDone || hitOptimal;
@@ -1134,6 +1598,7 @@ function puzzleUpdateHintShareButtons() {
 }
 function puzzleLiveValidate() {
   const st = puzzleBoardState; if (!st) return;
+  if (st.bossLost) return; // v325: the boss board freezes once Caesar has won.
   if (!st.placed.length) { st.msg = ''; st.lastPct = null; st.lastScore = null; st.bubble = null; puzzleHideBubble(); puzzleUpdateStatusEl(); puzzleUpdateStrengthBar(); puzzleUpdateHintShareButtons(); return; }
   if (!localEngine) { st.msg = ''; st.bubble = null; puzzleHideBubble(); puzzleUpdateStatusEl(); return; }
   const res = localEngine.validatePlay(st.board, st.puzzle.rack, st.placed.map(p => ({ row: p.row, col: p.col, letter: p.letter })), st.puzzle.premiums, false);
@@ -1183,6 +1648,7 @@ function puzzleLiveValidate() {
 // player keeps chasing a better word.
 function puzzleRecordPlay(res) {
   const st = puzzleBoardState; if (!st) return;
+  if (st.quest) { questRecordPlay(res); return; }
   // v195: a past puzzle is practice — playing it never records
   // anything (no streak, no best, no score change).
   if (!st.isToday) return;
@@ -1680,6 +2146,7 @@ function puzzleBoardHintSet(on) {
 // Hide, which recalls the tiles and returns to Hint.
 function puzzleBoardHint() {
   const st = puzzleBoardState; if (!st) return;
+  if (st.quest) return; // v325: no Hint in Puzzle Quest.
   // Belt-and-braces: the button is hidden until the puzzle is done,
   // so a tap before then is a no-op, like Share's guard.
   // v215: Hint is for ANY completed puzzle — the isToday guard is
@@ -1808,9 +2275,9 @@ function puzzleBoardShuffle() {
 // bubble) or null when there is no stored move that fits. A move
 // that does not fit the rack is ignored, never fatal — the rack is
 // only touched once the whole move has been matched.
-function puzzleRestoreBestMove(st) {
+function puzzleRestoreBestMove(st, movesMap) {
   if (!st || !st.played) return null;
-  const move = puzzleSolvedMoves()[st.dateKey];
+  const move = (movesMap || puzzleSolvedMoves())[st.dateKey];
   if (!Array.isArray(move) || !move.length) return null;
   const taken = new Set();
   const placed = [];
@@ -1831,6 +2298,7 @@ function puzzleRestoreBestMove(st) {
 async function openDailyPuzzle(dateKey) {
   puzzleClearEntryCountdown();
   show('puzzleBoardScreen');
+  const loseOv = $('questBossLose'); if (loseOv) loseOv.classList.add('hidden');
   const status = $('puzzleBoardStatus');
   // v150: while loading, the status shows the start-of-game default
   // (the status line only ever says one of the four puzzle messages).
@@ -1851,6 +2319,10 @@ async function openDailyPuzzle(dateKey) {
     const [y, m, d] = entry.dateKey.split('-').map(Number);
     dateEl.textContent = new Date(y, m - 1, d, 12).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   }
+  // v325: the board title is shared with Quest — a daily open
+  // restores it (openQuestPuzzle sets its own title).
+  const boardTitle = document.querySelector('#puzzleBoardScreen .puzzle-board-title');
+  if (boardTitle) boardTitle.textContent = 'Daily Puzzle';
   const played = puzzleSolvedDates().has(entry.dateKey);
   const isToday = !dateKey;
   puzzleBoardState = {
@@ -1947,7 +2419,7 @@ async function openDailyPuzzle(dateKey) {
     if (puzzleBoardState.isToday && !puzzleBoardState.timerDone && puzzleBestPct(entry.dateKey, entry.puzzle.optimalScore) === 100) puzzleLockTimer();
   }).catch(() => {});
 }
-function closeDailyPuzzle() { puzzleClearTimerInterval(); puzzleClearEntryCountdown(); show('homeScreen'); }
+function closeDailyPuzzle() { puzzleClearTimerInterval(); puzzleClearEntryCountdown(); const lose = $('questBossLose'); if (lose) lose.classList.add('hidden'); show('homeScreen'); }
 // v195: the past-puzzle log. After today is solved, the Daily Puzzle
 // button opens this list instead of today's board: every puzzle in
 // the file up to today, newest first (today at the top), each with
@@ -2345,6 +2817,17 @@ function goBackTo(id) { restoreScrollOnShow = true; show(id); }
 // never survive past the next screen change. A modal that IS on
 // screen keeps its lock — this only ever releases holders whose
 // modal is hidden. Releasing a holder that isn't held is a no-op.
+// v325 fix (found in headless smoke): these two MUST live above
+// releaseStaleScrollLocks/show — the boot IIFE calls show('authScreen')
+// synchronously during the first script evaluation (no token), while
+// the v306 const sat at line ~12348, AFTER the boot IIFE. show() ->
+// releaseStaleScrollLocks() -> unlockBodyScroll() then read the const
+// in its temporal dead zone, threw, and show() aborted before any
+// screen appeared — a fresh signed-out load showed no screen at all.
+// Signed-in boots never hit it (their show() runs post-eval, after
+// an await). Pure move, zero behaviour change once initialised.
+const bodyScrollLockHolders = new Set();
+let bodyScrollLockY = 0;
 function releaseStaleScrollLocks() {
   ['personModal', 'challengeModal', 'tenLetterModal', 'perfChartModal', 'cropModal', 'signOutModal', 'deleteModal'].forEach((id) => {
     // v316: only keep the tenLetterModal lock while still ON the
@@ -2400,7 +2883,7 @@ function show(id) {
   if (id !== 'searchingScreen') cancelSearch();
   // v142: puzzleBoardScreen is a full screen like gameScreen — it hides
   // the tab bar (it has its own Exit button) and is not a menu screen.
-  ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'authScreen', 'gameScreen', 'searchingScreen', 'puzzleBoardScreen', 'puzzleLogScreen', 'profileFieldScreen', 'profilePhotoScreen', 'profilePasswordScreen', 'profileProScreen', 'profilePrivacyScreen', 'profileRulesScreen', 'profileDictionaryScreen', 'profileDictionaryListScreen', 'profilePushScreen', 'playedWordsScreen', 'uniqueWordsScreen'].forEach(s => { const el = $(s); if (el) el.classList.toggle('hidden', s !== id); });
+  ['homeScreen', 'botScreen', 'friendsScreen', 'profileScreen', 'profileEditScreen', 'pastGamesScreen', 'authScreen', 'gameScreen', 'searchingScreen', 'puzzleBoardScreen', 'questMapScreen', 'puzzleLogScreen', 'profileFieldScreen', 'profilePhotoScreen', 'profilePasswordScreen', 'profileProScreen', 'profilePrivacyScreen', 'profileRulesScreen', 'profileDictionaryScreen', 'profileDictionaryListScreen', 'profilePushScreen', 'playedWordsScreen', 'uniqueWordsScreen'].forEach(s => { const el = $(s); if (el) el.classList.toggle('hidden', s !== id); });
   // v232: botScreen, pastGamesScreen and puzzleLogScreen hide the
   // tab-bar dock like the Dictionary screens — each has its own
   // fixed bottom Back pill + fade as the way back, and the pill
@@ -2423,7 +2906,7 @@ function show(id) {
   // v145: hide the dot texture on the game screen. v148: same on the
   // Daily Puzzle screen — the puzzle is a board too, and the dots
   // have no business behind it either.
-  try { document.body.classList.toggle('game-open', id === 'gameScreen' || id === 'puzzleBoardScreen'); } catch {}
+  try { document.body.classList.toggle('game-open', id === 'gameScreen' || id === 'puzzleBoardScreen' || id === 'questMapScreen'); } catch {}
   const tb = $('tabBar'); if (tb) tb.classList.toggle('hidden', !isMenu);
   // v187: the Challenge via Text button lives only on the Friends
   // leaderboard — hide it (and its mask) on every other screen.
@@ -4308,11 +4791,21 @@ $('dailyPuzzleBtn').onclick = () => {
   if (puzzleSolvedDates().has(localDateKey(new Date()))) openPuzzleLog();
   else openDailyPuzzle();
 };
+// v325 (Jeff, Dec 18, 2026): Puzzle Quest opens the forest map.
 // v199 (ADD-ON 6): the 8 big buttons depress while held —
 // the 5 home buttons, the 2 bot buttons, Invite Friends.
-// (enablePress is defined near hapticLight, above.) Puzzle Quest
-// (v318) gets the press effect with NO action — no onclick is
-// wired for it anywhere, so tapping it does nothing for now.
+// (enablePress is defined near hapticLight, above.)
+$('questBtn').onclick = () => { hapticLight(); openQuestMap(); };
+// v325: the map's back arrow returns home; Play opens the puzzle
+// the knight stands on (it does NOT hop — the hop happens only
+// on returning to the map after beating a level).
+$('questMapBackBtn').onclick = () => { hapticLight(); questClearFrogTimer(); show('homeScreen'); };
+$('questPlayBtn').onclick = () => { hapticLight(); openQuestPuzzle(); };
+enablePress($('questPlayBtn'));
+// v325: "Caesar wins!" — Exit back to the map, Play Again for
+// the next boss puzzle in the queue.
+$('questBossExitBtn').onclick = () => { hapticLight(); closeQuestPuzzle(); };
+$('questBossAgainBtn').onclick = () => { hapticLight(); questAdvanceBossQueue(); const o = $('questBossLose'); if (o) o.classList.add('hidden'); openQuestPuzzle(); };
 ['playOnlineBtn', 'playFriendsBtn', 'playBotsBtn', 'dailyPuzzleBtn', 'questBtn', 'competitiveBtn', 'fishstickBtn', 'challengeTextBtn', 'profileShareBtn'].forEach((id) => enablePress($(id)));
 $('puzzleLogBackBtn').onclick = () => goBackTo('homeScreen');
 // v231 item 10b: endless scroll — the window scroll listener shows
@@ -4330,7 +4823,7 @@ window.addEventListener('scroll', maybeLoadMorePuzzleLog, { passive: true });
 // v149: on Free the Pro badge is replaced by this pill, which opens
 // the Duello Pro settings page.
 $('homeUpgradePill').onclick = () => { hapticLight(); openProScreen('homeScreen'); };
-$('puzzleBoardExitBtn').onclick = closeDailyPuzzle;
+$('puzzleBoardExitBtn').onclick = () => { if (puzzleBoardState && puzzleBoardState.quest) closeQuestPuzzle(); else closeDailyPuzzle(); };
 $('puzzleBoardRecallBtn').onclick = puzzleBoardRecall;
 $('puzzleBoardShuffleBtn').onclick = puzzleBoardShuffle;
 $('puzzleBoardShareBtn').onclick = puzzleBoardShare;
@@ -11766,7 +12259,7 @@ function renderStatsList() {
     // format — this is the profile rows only.
     ['2-letter words', letterRowText(st.uniqueTwoLetter || 0, 109)],
     ['3-letter words', letterRowText(st.uniqueThreeLetter || 0, 1095)],
-    ['Average puzzle score', fmt1(st.avgPuzzleScore) + '%'],
+    ['Average Daily Puzzle', fmt1(st.avgPuzzleScore) + '%'],
   ];
   // v209: no sync state in the profile at all — the "Games waiting
   // to sync" line (v106) and the "Couldn't sync" line (v208) are
@@ -11778,9 +12271,9 @@ function renderStatsList() {
   // of the number on the four chart rows — those charts are Pro
   // only. Labels stay, rows stay tappable (the tap opens the
   // upgrade modal). Pro users see numbers as before.
-  const gatedPerfKeys = ['Average game score', 'Average word score', 'Optimal word %', 'Average puzzle score'];
+  const gatedPerfKeys = ['Average game score', 'Average word score', 'Optimal word %', 'Average Daily Puzzle'];
   const statsLocked = !(me && me.pro);
-  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10-letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === '50+ point words' ? ' data-fifty-plus="1"' : ''}${k === '100+ point words' ? ' data-hundred-plus="1"' : ''}${k === 'Bingos' ? ' data-bingos="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average puzzle score' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${(statsLocked && gatedPerfKeys.includes(k)) ? lockSVG(22) : numify(v)}</b></div>`).join('');
+  $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10-letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === '50+ point words' ? ' data-fifty-plus="1"' : ''}${k === '100+ point words' ? ' data-hundred-plus="1"' : ''}${k === 'Bingos' ? ' data-bingos="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average Daily Puzzle' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${(statsLocked && gatedPerfKeys.includes(k)) ? lockSVG(22) : numify(v)}</b></div>`).join('');
   const tenRow = $('statsList').querySelector('[data-ten-letter]');
   if (tenRow) tenRow.onclick = () => openTenLetterModal(st.tenLetterWords || []);
   // v295 (Jeff, Dec 14, 2026): the 50+ and 100+ rows open their
@@ -11870,8 +12363,6 @@ function openTenLetterModal(words) { openWordListModal('10-letter words', words,
 // modal but the modal is still open behind the review, v299), so
 // reopening it on exit is a no-op instead of a double lock. The
 // first holder freezes the page; the last one out restores it.
-const bodyScrollLockHolders = new Set();
-let bodyScrollLockY = 0;
 function lockBodyScroll(holder) {
   if (bodyScrollLockHolders.size === 0) {
     bodyScrollLockY = window.scrollY || document.documentElement.scrollTop || 0;
@@ -12241,7 +12732,7 @@ function rolling30Daily(series) {
 }
 // v292 (Jeff, Dec 14, 2026): Performance Charts — opened from the
 // Profile tab's Average game score / Average word score / Optimal
-// word % / Average puzzle score rows. v304 (Jeff, Dec 15, 2026):
+// word % / Average Daily Puzzle rows. v304 (Jeff, Dec 15, 2026):
 // the separate four-chart page is gone — each row opens ONE
 // Elo-style chart in the word-list overlay modal (openPerfChartModal),
 // 340x110 canvas geometry like #eloChart, its own 1 month / 1 year
@@ -12252,12 +12743,12 @@ function rolling30Daily(series) {
 // tapped profile row. v298: the charts ALWAYS show Aggregate data,
 // no matter which scope filter was active when the stat was tapped;
 // the puzzle chart has no scope (puzzles are the same in every
-// scope, like the profile's Average puzzle score row).
+// scope, like the profile's Average Daily Puzzle row).
 const PERF_CHARTS = [
   { id: 'game', title: 'Average Game Score', avgKey: 'avgGameScore', avgEl: 'perfChartModalAvg', seriesKey: 'gameScore', cv: 'perfChartModalCv', pct: false, fmt: (v) => String(Math.round(v)), avgFmt: (v) => String(v), sampleLo: 140, sampleHi: 290 },
   { id: 'word', title: 'Average Word Score', avgKey: 'avgWordScore', avgEl: 'perfChartModalAvg', seriesKey: 'wordScore', cv: 'perfChartModalCv', pct: false, fmt: (v) => v.toFixed(1), avgFmt: (v) => fmt1(v), sampleLo: 9, sampleHi: 17.5 },
   { id: 'opt', title: 'Optimal Word %', avgKey: 'optimalPct', avgEl: 'perfChartModalAvg', seriesKey: 'optimalPct', cv: 'perfChartModalCv', pct: true, fmt: (v) => Math.round(v) + '%', avgFmt: (v) => fmt1(v) + '%', sampleLo: 12, sampleHi: 34 },
-  { id: 'puzzle', title: 'Average Puzzle Score', avgKey: 'avgPuzzleScore', avgEl: 'perfChartModalAvg', seriesKey: 'puzzleScore', cv: 'perfChartModalCv', pct: true, fmt: (v) => Math.round(v) + '%', avgFmt: (v) => fmt1(v) + '%', sampleLo: 58, sampleHi: 91 },
+  { id: 'puzzle', title: 'Average Daily Puzzle', avgKey: 'avgPuzzleScore', avgEl: 'perfChartModalAvg', seriesKey: 'puzzleScore', cv: 'perfChartModalCv', pct: true, fmt: (v) => Math.round(v) + '%', avgFmt: (v) => fmt1(v) + '%', sampleLo: 58, sampleHi: 91 },
 ];
 let perfChartRanges = { game: '1m', word: '1m', opt: '1m', puzzle: '1m' };
 // v319 (Jeff, Dec 17, 2026): the locked paywall's background chart

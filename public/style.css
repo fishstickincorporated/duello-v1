@@ -478,6 +478,18 @@ button,input{font-family:"Comfortaa",sans-serif}
    brightness(.35) (1 - .65 = .35) and paints in one pass, so the
    background is dark from the very first frame the window shows. */
 #gameDim.dimmed::after{content:'';position:absolute;inset:0;background:rgba(0,0,0,.65);pointer-events:none;z-index:5}
+/* v325 (Jeff, Dec 18, 2026): the stat-window bubbles — the last-play
+   point bubble (.play-bubble, z-50) and the review Optimal score
+   bubble (.optimal-bubble, z-60) resolve in the root stacking context,
+   above the stat window (z-10), so they showed through on top of the
+   stat cards (Jeff's Barry screenshot: gold "6" on the card corner,
+   "16" pill over the Optimal button). showStatWindow's hideBubble()
+   (v309) only covered the play bubble, and renderReplay re-attaches
+   BOTH bubbles on every render while the window is open. Hide both
+   under the same .dimmed class that drives the veil above — on
+   whenever the window is open, off whenever it is closed — so they
+   vanish with the window and return with the review, no JS lifecycle. */
+#gameDim.dimmed .play-bubble, #gameDim.dimmed .optimal-bubble{display:none}
 .def-popover{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);background:#262a33;border:1px solid #03eaff;border-radius:12px;padding:12px;max-width:360px;width:90%;z-index:20;text-align:left;font-size:13px;line-height:1.5}
 .def-popover .def-close{position:absolute;top:4px;right:8px;background:none;border:0;color:#e8ecf1;font-size:22px;line-height:1;cursor:pointer;padding:4px}
 .def-popover .def-body{padding-right:24px}
@@ -913,6 +925,14 @@ same 52px column, right-aligned, on every row including your own
    geometry, sized to the modal's width by drawPerfChart). The
    Dictionary screens and the Elo chart are untouched. */
 .perf-chart-head{text-align:center}
+/* v325 (Jeff, Dec 18, 2026): the big number sits vertically centered
+   between the title and the filter buttons — equal gaps above and
+   below it (it sat tight under the title with all the space below).
+   The 10px top margin is the gap above; below, it collapses with the
+   toggles' own 10px top margin to the same 10px. The same slot holds
+   the gold lock in the paywall variant, so the lock gets the same
+   centering (its -5px svg nudge below is untouched). */
+#perfChartModalAvg{margin:10px 0}
 /* v317 (Jeff, Dec 17, 2026): the gold lock on the blocked chart
    sits a touch higher — 5px further from the top of the greyed
    chart behind it. A transform, not a margin, so the head's
@@ -3195,3 +3215,47 @@ body.duo-open-l .home-stat-icon svg{width:18px;height:18px}
 body.duo-open-l #homeScreen .home-pro{flex:0 0 auto;width:44px;height:44px;margin-left:auto}
 body.duo-open-l #homeScreen .home-upgrade-pill{margin-left:auto;padding:8px 13px;font-size:12px}
 body.duo-open-l:has(#homeScreen:not(.hidden)) .tab-bar{max-width:min(800px,100vw - 20px)}
+
+/* ---------- v325: Puzzle Quest map (Jeff, Dec 18, 2026) ----------
+   Full-bleed forest map from the v3 rendering
+   (quest-map-2-diagonal-v3.html) — same SVG art, same Comfortaa,
+   same button press. The section is full-bleed (no .screen
+   padding) and never scrolls, like the game/puzzle screens. */
+#questMapScreen{padding:0;max-width:none;height:100dvh;height:100svh;max-height:100dvh;max-height:100svh;overflow:hidden;touch-action:none;position:relative;text-align:center}
+#questMapScreen .q-map{position:absolute;inset:0}
+#questMapScreen .q-map svg{display:block;width:100%;height:100%}
+#questMapScreen .q-scrim-top{position:absolute;top:0;left:0;right:0;height:120px;z-index:5;background:linear-gradient(rgba(8,18,10,.55),rgba(8,18,10,0));pointer-events:none}
+#questMapScreen .q-scrim-bot{position:absolute;bottom:0;left:0;right:0;height:110px;z-index:5;background:linear-gradient(rgba(8,18,10,0),rgba(8,18,10,.5));pointer-events:none}
+#questMapScreen .q-back{position:absolute;top:14px;left:14px;z-index:10;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.38);color:#fff;font-size:26px;line-height:1;font-family:"Comfortaa",system-ui,sans-serif;cursor:pointer;padding:0 2px 3px 0}
+#questMapScreen .q-head{position:absolute;top:16px;left:0;right:0;z-index:10;text-align:center;pointer-events:none}
+#questMapScreen .q-eyebrow{font-size:11px;font-weight:700;letter-spacing:3px;color:#ffd166}
+#questMapScreen .q-title{font-size:21px;font-weight:800;color:#fff;margin-top:9px}
+#questMapScreen .q-play{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);z-index:10;font-family:"Comfortaa",system-ui,sans-serif;font-size:18px;font-weight:800;color:#fff;padding:13px 46px;border-radius:16px;border:2px solid #1c7b8c;cursor:pointer;background:linear-gradient(rgba(30,211,227,.95),rgba(28,140,159,.95));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 0 #155e6b;transition:transform .06s ease,box-shadow .06s ease}
+#questMapScreen .q-play.pressed{transform:translateX(-50%) translateY(4px);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #155e6b}
+/* v3 motion: knight blinks every 8s (blink at ~7.5s); gorilla on
+   a 9s cycle (blink at ~2.8s) — never in sync; gorilla sways a
+   tiny bit; trees sway gently; butterflies flutter; fireflies
+   twinkle. */
+#questMapScreen .k-eyes{transform-box:fill-box;transform-origin:center;animation:kBlink 8s linear infinite}
+@keyframes kBlink{0%,92.9%,100%{transform:scaleY(1)}94.2%{transform:scaleY(.1)}95.5%{transform:scaleY(1)}}
+#questMapScreen .g-eyes{transform-box:fill-box;transform-origin:center;animation:gBlink 9s linear infinite}
+@keyframes gBlink{0%,29%,100%{transform:scaleY(1)}31%{transform:scaleY(.1)}33%{transform:scaleY(1)}}
+#questMapScreen .g-sway{transform-box:fill-box;transform-origin:50% 100%;animation:gSway 7s ease-in-out infinite alternate}
+@keyframes gSway{from{transform:rotate(-1.3deg)}to{transform:rotate(1.3deg)}}
+#questMapScreen .tree-sway{transform-box:fill-box;transform-origin:50% 100%;animation:treeSway 6s ease-in-out infinite alternate}
+@keyframes treeSway{from{transform:rotate(-1.2deg)}to{transform:rotate(1.2deg)}}
+#questMapScreen .bfly{animation:bflyWander 7s ease-in-out infinite alternate}
+@keyframes bflyWander{0%{transform:translate(0,0)}25%{transform:translate(9px,-11px)}50%{transform:translate(-5px,-17px)}75%{transform:translate(7px,-7px)}100%{transform:translate(0,0)}}
+#questMapScreen .bf-wing-l{transform-box:fill-box;transform-origin:100% 50%;animation:flap .45s ease-in-out infinite alternate}
+#questMapScreen .bf-wing-r{transform-box:fill-box;transform-origin:0% 50%;animation:flap .45s ease-in-out infinite alternate}
+@keyframes flap{from{transform:scaleX(1)}to{transform:scaleX(.25)}}
+#questMapScreen .ff{animation:ffTwinkle 4s ease-in-out infinite}
+@keyframes ffTwinkle{0%,100%{opacity:.25}50%{opacity:.9}}
+/* v325: "Caesar wins!" overlay on the puzzle screen — dark veil,
+   title centred, Exit / Play Again pinned to the bottom. */
+.quest-boss-lose{position:absolute;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(10,12,16,.72)}
+.quest-boss-lose-title{font-size:30px;font-weight:800;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.8)}
+.quest-boss-lose-btns{position:absolute;left:0;right:0;bottom:36px;display:flex;gap:12px;justify-content:center}
+.quest-boss-lose-btns button{font-family:"Comfortaa",system-ui,sans-serif;font-size:18px;font-weight:800;color:#fff;padding:12px 28px;border-radius:14px;cursor:pointer}
+#questBossExitBtn{border:2px solid #6b6f78;background:#262a33}
+#questBossAgainBtn{border:2px solid #1c7b8c;background:linear-gradient(rgba(30,211,227,.95),rgba(28,140,159,.95));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 0 #155e6b}

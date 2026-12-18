@@ -60,7 +60,7 @@ input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #
    a min-width — the pill grows to fit the icon + text. */
 #puzzleSolvedTag{width:auto;min-width:72px;text-align:center;font-variant-numeric:tabular-nums}
 /* v322 (Jeff, Dec 18, 2026): the Daily Puzzle pill is ALWAYS visible — clock + "16h 14m" countdown until today's puzzle is solved, then the text "Solved" (clock icon hidden). Plum #c891cb (the puzzle button's own colour), black text + black clock icon. v321 had it backwards (pill only when solved). */
-.clock-pill{background:#c891cb;color:#000;border-radius:20px;padding:4px 10px;font-size:11px;font-weight:700;letter-spacing:1px;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.clock-pill{background:#c891cb;color:#000;border-radius:20px;padding:4px 10px;font-size:11px;font-weight:700;letter-spacing:1px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:4px}
 .clock-pill svg{flex:none;display:block}
 .clock-pill.solved svg{display:none}
 .sym{font-size:34px;line-height:1}.sym.white{color:#fff}.sym.red-disc{background:#ff1303;border-radius:50%;width:52px;height:52px;display:flex;align-items:center;justify-content:center;font-size:30px}
@@ -1181,7 +1181,7 @@ squares are the premium colours, spread out across the whole screen. */
    (gold tile + crown + "Duello / Pro" text, inline SVG, 220:68) —
    height-driven: 40px tall, width auto (~130px), so the lockup
    scales by height everywhere and never gets a hardcoded width. */
-.home-pro{margin-left:auto;align-self:center;flex:0 0 auto;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+.home-pro{margin-left:auto;align-self:center;flex:0 0 auto;width:44px;height:44px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 0 6px rgba(255,209,102,.55))}
 .home-pro svg{display:block;height:100%;width:auto}
 /* v149: when the account is on Free, the badge gives way to a blue
    pill that opens the Duello Pro screen. The fill is a translucent
@@ -1269,7 +1269,7 @@ squares are the premium colours, spread out across the whole screen. */
    padding stays 186px + safe-area (65 tab + 24 gap + 69 button +
    12 gap + 16) so the last row can scroll clear of the mask's top edge. */
 .challenge-text-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(65px + env(safe-area-inset-bottom) + 24px);width:calc(100% - 20px);max-width:358px;height:62.1px;font-size:19.8px;z-index:41;background:linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(180deg,#14161c 0%,#0e1013 100%);background-size:22px 22px,22px 22px,100% 100%}
-.challenge-text-btn .sym svg{width:2.18em;height:2.18em;filter:drop-shadow(0 2px 4px rgba(0,0,0,.85)) drop-shadow(0 0 6px rgba(0,0,0,.5));transform:translateY(0.136em);fill:#fff;stroke:none}/* v269: .sym svg (line 902) sets fill:none + a 1.8 white stroke for stroke-based icons; the L1 swords are FILL shapes, so without fill:#fff;stroke:none here the stroke outlines every shape ~1.8 units thick, doubling the ink and merging the hilts into a blob */
+.challenge-text-btn .sym svg{width:2.18em;height:2.18em;filter:drop-shadow(0 2px 4px rgba(0,0,0,.85)) drop-shadow(0 0 6px rgba(0,0,0,.5));transform:none;fill:#fff;stroke:none}/* v269: .sym svg (line 902) sets fill:none + a 1.8 white stroke for stroke-based icons; the L1 swords are FILL shapes, so without fill:#fff;stroke:none here the stroke outlines every shape ~1.8 units thick, doubling the ink and merging the hilts into a blob */
 /* v231 item 1+4 (fix): .sym is font-size:34px (line 60), so the svg's
    em above resolved against 34px and the icon rendered 74.1px on
    every screen — bigger than the v230 48px. Inheriting the button's
@@ -1309,7 +1309,7 @@ squares are the premium colours, spread out across the whole screen. */
 .modes .mode .sym,.modes .mode .label-col,.modes .mode .soon,.modes .mode .clock-pill,.modes .mode .chev{position:relative;z-index:1}
 .modes .mode .sym::before{content:"";position:absolute;inset:-2px;border-radius:50%;background:rgba(0,0,0,.18)}
 .modes .mode:nth-child(1) .sym svg{transform:rotate(-6deg)}
-.modes .mode:nth-child(2) .sym svg{transform:rotate(5deg);stroke-width:2.1}
+.modes .mode:nth-child(2) .sym svg{transform:rotate(5deg) translate(2px,-2px);stroke-width:2.1}
 .modes .mode:nth-child(3) .sym svg{transform:rotate(-5deg)}
 .modes .mode:nth-child(4) .sym svg{transform:rotate(6deg)}
 .modes .mode:nth-child(5) .sym svg{transform:rotate(-6deg);stroke-width:2.1}
@@ -3084,18 +3084,23 @@ body.duo .puzzle-timer-pill{transform:none}
    509 -> 508px (the 1px), everything else looks identical. The
    390px min-height floor stays: on short viewports the section
    still grows and the body scrolls, exactly as v317/v319 did.
-   Width note: the carousel needs width:100% here — as a column-flex
+   Width note: the carousel needs a definite width here — as a column-flex
    item its margin:0 auto disables align-items:stretch, and with
    width:auto its fit-content width is 0 (its only child, the track,
-   is absolutely positioned and contributes nothing), so without
-   width:100% the carousel collapses to 0 wide and overflow:hidden
-   clips the cards away entirely. v323 (peek option A): the frame is
-   full-bleed — max-width:none and margin:0 -16px break it out of the
-   screen's 16px side padding, so the peeked card runs right to the
-   screen edge; the in-view card is centered by the 60px track offset. */
+   is absolutely positioned and contributes nothing), so without a definite
+   width the carousel collapses to 0 wide and overflow:hidden
+   clips the cards away entirely. v323 (peek option A) made the frame
+   full-bleed with max-width:none and margin:0 -16px, but width:100%
+   capped it at the 358px content box, so the -16px margins only shifted
+   it to 0-358 and overflow:hidden clipped the peeked card ~32px short
+   of the screen edge (the Free card showed as an ~8px sliver in the Pro
+   view, verified by pixel measurement Dec 18, 2026). v324: width is
+   calc(100% + 32px) — the +32px cancels the -16px margins, so the frame
+   spans the full 390px and the peeked card runs right to the screen
+   edge; the in-view card is centered by the 60px track offset. */
 #profileProScreen{display:flex;flex-direction:column;padding-bottom:calc(28px + var(--sat) + var(--dict-pill-h,33px) + 12px);overflow:hidden}
 #proBackBtn{bottom:calc(28px + var(--sat) + var(--dict-pill-h,33px)/2)}
-.sub-carousel{height:auto;flex:1 1 0;min-height:390px;width:100%}
+.sub-carousel{height:auto;flex:1 1 0;min-height:390px;width:calc(100% + 32px)}
 .sub-track{top:0;bottom:0;height:auto}
 .sub-card{height:auto;justify-content:space-between}
 /* v319 (Jeff, Dec 17, 2026): the review Optimal gate presents the

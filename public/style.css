@@ -3063,8 +3063,41 @@ body.duo .puzzle-timer-pill{transform:none}
    the banners (see openProOverlay). z-index 70 sits above the
    review's score bubbles (.play-bubble z-50, .optimal-bubble
    z-60), which live in the root stacking context and would
-   otherwise float over the overlay. */
-#profileProScreen.pro-overlay{position:fixed;inset:0;z-index:70}
+   otherwise float over the overlay.
+   v320 (Jeff, Dec 17, 2026): the overlay shows LITERALLY JUST the
+   Pro banner — the v319 overlay still showed the whole Subscription
+   screen (title, carousel with the Free card peeking, dots, Back)
+   full-screen opaque over the review, hiding it entirely. The
+   section itself is the dimmed backdrop (rgba(10,12,16,0.55)) so the
+   review stays visible on all four sides; everything except #proCard
+   is hidden, and the carousel/track are flattened to a plain wrapper
+   so the single card centers exactly (270px wide, 508px tall, top
+   172px at 393x852 — the approved pixel-realistic rendering). The
+   explicit height is load-bearing: in normal mode the card stretches
+   to the track height (flex), but the flattened track is a plain
+   block, so without it the card collapses to its ~312px content
+   height; max-height keeps it fitting on short viewports. Same
+   element, same single copy of the banner — no duplicate markup, and
+   the normal Subscription navigation is untouched (these rules only
+   apply under .pro-overlay). max-width:none matters: .screen caps
+   the section at 390px, so without it the fixed section leaves
+   1.5px undimmed strips on each side of a 393px viewport. The
+   track's inline transform
+   (renderProScreen sets translateX(40px)) is neutralised with
+   !important — the inline style returns when the class is removed,
+   so the normal carousel is unaffected. #proError is pinned to the
+   bottom, absolute and out of the flex flow, so a Go Pro failure can
+   still show without shifting the centered card. */
+#profileProScreen.pro-overlay{position:fixed;inset:0;z-index:70;max-width:none;background:rgba(10,12,16,0.55);display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0;padding:0;overflow:visible}
+#profileProScreen.pro-overlay h1,
+#profileProScreen.pro-overlay .sub-dots,
+#profileProScreen.pro-overlay #proMask,
+#profileProScreen.pro-overlay #proBackBtn{display:none}
+#profileProScreen.pro-overlay #freeCard{display:none}
+#profileProScreen.pro-overlay .sub-carousel{position:static;overflow:visible;flex:none;height:auto;min-height:0;width:auto;max-width:none;margin:0}
+#profileProScreen.pro-overlay .sub-track{position:static;display:block;transform:none!important}
+#profileProScreen.pro-overlay #proCard{margin-top:0;height:508px;max-height:calc(100svh - 60px)}
+#profileProScreen.pro-overlay #proError{position:absolute;bottom:24px;left:0;right:0;margin:0;text-align:center}
 
 /* ================================================================
    v318 (Jeff, Dec 17, 2026): LANDSCAPE home is a single centered column the width of a portrait iPad — NOT the two-column grid, NOT stretched full-width.

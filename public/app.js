@@ -5705,16 +5705,19 @@ function reviewBoardHint() {
   // works.
   if (replayMoveIsOptimal(n)) return;
   // v317 (Jeff, Dec 17, 2026): Reveal Optimal Words is a Pro
-  // feature. A Free user tapping Optimal here gets the full-height
-  // Pro/Free banners over the review instead of the reveal — going
-  // Pro there dismisses the banners and the reveal runs (see the
-  // Pro card's Go Pro handler); backing out reveals nothing. Pro
-  // users fall straight through to the reveal below. The gate sits
-  // after every guard above, so it only fires on a tap the button
-  // actually allows (your move, not already optimal, a move
-  // exists). v319: the banners are an OVERLAY now (openProOverlay)
-  // — the review never leaves; the v317 navigation to the
-  // Subscription screen is gone.
+  // feature. A Free user tapping Optimal here gets just the Pro
+  // banner over the review instead of the reveal — going Pro there
+  // dismisses the banner and the reveal runs (see the Pro card's
+  // Go Pro handler); backing out reveals nothing. Pro users fall
+  // straight through to the reveal below. The gate sits after every
+  // guard above, so it only fires on a tap the button actually
+  // allows (your move, not already optimal, a move exists). v319:
+  // the banner is an OVERLAY now (openProOverlay) — the review
+  // never leaves; the v317 navigation to the Subscription screen
+  // is gone. v320: the overlay shows ONLY the Pro card, with the
+  // review visible on all sides — title, carousel chrome, Free
+  // card, dots, and Back are hidden in overlay mode (see the
+  // .pro-overlay CSS).
   if (!(me && me.pro)) {
     reviewOptimalGate = { n };
     openProOverlay();
@@ -14459,18 +14462,27 @@ function openProScreen(from) { proScreenReturnTo = (from === 'homeScreen') ? 'ho
 // stays hidden, the game stream stays open, and the overlay takes
 // the 'proOverlay' scroll lock while it is up. The normal
 // Subscription flow (openProScreen above) is untouched.
+// v320 (Jeff, Dec 17, 2026): the overlay shows LITERALLY JUST the
+// Pro banner — the section is a dimmed backdrop (rgba(10,12,16,0.55))
+// and the .pro-overlay CSS hides the title, carousel chrome, Free
+// card, dots, and Back button, so the review stays visible on all
+// four sides of the card. No JS change to the show/hide shape was
+// needed; only the pill measurement moved (below).
 function openProOverlay() {
   proOverlayOpen = true;
   proScreenReturnTo = 'gameScreen';
   proCarouselIndex = 0; renderProScreen();
   const el = $('profileProScreen');
   el.classList.remove('hidden');
-  el.classList.add('pro-overlay');
-  lockBodyScroll('proOverlay');
-  // Same pill-height measurement as openProScreen, after unhiding
-  // (offsetHeight is 0 while hidden).
+  // v320: measure the pill BEFORE adding .pro-overlay — the Back
+  // button is display:none in overlay mode, so its offsetHeight
+  // reads 0 once the class lands (the overlay itself never reads
+  // --dict-pill-h; this keeps the value true for the next normal
+  // open, which re-measures anyway).
   const proPill = $('proBackBtn');
   if (proPill) el.style.setProperty('--dict-pill-h', proPill.offsetHeight + 'px');
+  el.classList.add('pro-overlay');
+  lockBodyScroll('proOverlay');
 }
 function closeProOverlay() {
   if (!proOverlayOpen) return;

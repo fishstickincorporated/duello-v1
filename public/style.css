@@ -3226,11 +3226,11 @@ body.duo-open-l:has(#homeScreen:not(.hidden)) .tab-bar{max-width:min(800px,100vw
 #questMapScreen .q-map svg{display:block;width:100%;height:100%}
 #questMapScreen .q-scrim-top{position:absolute;top:0;left:0;right:0;height:120px;z-index:5;background:linear-gradient(rgba(8,18,10,.55),rgba(8,18,10,0));pointer-events:none}
 #questMapScreen .q-scrim-bot{position:absolute;bottom:0;left:0;right:0;height:110px;z-index:5;background:linear-gradient(rgba(8,18,10,0),rgba(8,18,10,.5));pointer-events:none}
-#questMapScreen .q-back{position:absolute;top:14px;left:14px;z-index:10;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.38);color:#fff;font-size:26px;line-height:1;font-family:"Comfortaa",system-ui,sans-serif;cursor:pointer;padding:0 2px 3px 0}
-#questMapScreen .q-head{position:absolute;top:16px;left:0;right:0;z-index:10;text-align:center;pointer-events:none}
+#questMapScreen .q-back{position:absolute;top:28px;left:14px;z-index:10;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.38);color:#fff;font-size:26px;line-height:1;font-family:"Comfortaa",system-ui,sans-serif;cursor:pointer;padding:0 2px 3px 0}
+#questMapScreen .q-head{position:absolute;top:56px;left:0;right:0;z-index:10;text-align:center;pointer-events:none}
 #questMapScreen .q-eyebrow{font-size:11px;font-weight:700;letter-spacing:3px;color:#ffd166}
 #questMapScreen .q-title{font-size:21px;font-weight:800;color:#fff;margin-top:9px}
-#questMapScreen .q-play{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);z-index:10;font-family:"Comfortaa",system-ui,sans-serif;font-size:18px;font-weight:800;color:#fff;padding:13px 46px;border-radius:16px;border:2px solid #1c7b8c;cursor:pointer;background:linear-gradient(rgba(30,211,227,.95),rgba(28,140,159,.95));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 0 #155e6b;transition:transform .06s ease,box-shadow .06s ease}
+#questMapScreen .q-play{position:absolute;bottom:36px;left:50%;transform:translateX(-50%);z-index:10;font-family:"Comfortaa",system-ui,sans-serif;font-size:18px;font-weight:800;color:#fff;padding:13px 46px;border-radius:16px;border:2px solid #1c7b8c;cursor:pointer;background:linear-gradient(rgba(30,211,227,.95),rgba(28,140,159,.95));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 0 #155e6b;transition:transform .06s ease,box-shadow .06s ease}
 #questMapScreen .q-play.pressed{transform:translateX(-50%) translateY(4px);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #155e6b}
 /* v3 motion: knight blinks every 8s (blink at ~7.5s); gorilla on
    a 9s cycle (blink at ~2.8s) — never in sync; gorilla sways a
@@ -3259,3 +3259,75 @@ body.duo-open-l:has(#homeScreen:not(.hidden)) .tab-bar{max-width:min(800px,100vw
 .quest-boss-lose-btns button{font-family:"Comfortaa",system-ui,sans-serif;font-size:18px;font-weight:800;color:#fff;padding:12px 28px;border-radius:14px;cursor:pointer}
 #questBossExitBtn{border:2px solid #6b6f78;background:#262a33}
 #questBossAgainBtn{border:2px solid #1c7b8c;background:linear-gradient(rgba(30,211,227,.95),rgba(28,140,159,.95));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 0 #155e6b}
+/* ================================================================
+   v326: Puzzle Quest — map shifts are above (.q-head 56px,
+   .q-back 28px, .q-play bottom 36px). Below: the puzzle-screen
+   forest (levels + boss), the advance hint, the boss row
+   (pill left, taunt bubble, Caesar), the blue Exit, and the
+   post-boss ending overlay.
+   ================================================================ */
+/* The puzzle screen is the positioning context for the forest,
+   the scrim and the boss row. */
+#puzzleBoardScreen{position:relative}
+/* Forest background: full-screen SVG reusing the map defs (same
+   document), shown only in quest mode. #puzzleDim rides above it
+   (position:relative, z-index 1); the board itself is opaque
+   (#11131a) so trees show only at the edges/above/below. */
+#puzzleBoardScreen .q-forest-bg{position:absolute;inset:0;z-index:0;pointer-events:none;display:none}
+#puzzleBoardScreen.quest-mode .q-forest-bg{display:block}
+#puzzleBoardScreen .q-forest-bg svg{display:block;width:100%;height:100%}
+#puzzleBoardScreen #puzzleDim{position:relative;z-index:1}
+#puzzleBoardScreen .q-scrim-top{position:absolute;top:0;left:0;right:0;height:120px;z-index:0;background:linear-gradient(rgba(8,18,10,.55),rgba(8,18,10,0));pointer-events:none;display:none}
+#puzzleBoardScreen.quest-mode .q-scrim-top{display:block}
+/* "Score 100% to advance." — quest levels only, in normal flow
+   between the pill slot and the strength bar. The pill keeps its
+   slot wherever it isn't showing (visibility, not display:none):
+   on levels (.quest-pill-slot) its bottom margin is cut to 0
+   because the 20px hint + 5px margin below it make up the 25px,
+   so the pill+hint slot is exactly the daily pill slot
+   (10 + 48 + 25 = 83px) and the strength bar lands at the daily
+   position; on the boss (.quest-pill-slot-boss) the full 25px
+   slot stays once the window ends, so the layout never shifts
+   and the foe never covers the 100% knob. */
+#puzzleBoardScreen.quest-mode #puzzleTimerPill.quest-pill-slot{visibility:hidden;margin-bottom:0}
+#puzzleBoardScreen.quest-mode #puzzleTimerPill.quest-pill-slot-boss{visibility:hidden}
+#questAdvanceHint{display:flex;align-items:center;justify-content:center;height:20px;flex-shrink:0;margin:0 0 5px;font-size:14px;color:#e8ecf1}
+/* Boss row: the pill is pushed to the left third and shows TIME
+   ONLY (the blue % is hidden, the gap goes with it, so the time
+   centres). Caesar (72px circle + badge) sits at the right with
+   the gold ring complete; the taunt bubble extends straight left
+   of him, tail pointing right at his face. All three share one
+   vertical centre — the pill's, measured live by
+   questAlignBossRow (foe top = centre - 36, bubble top = centre
+   with translateY(-50%)). */
+#puzzleBoardScreen.quest-boss #puzzleTimerPill{align-self:flex-start;margin-left:0;margin-right:auto;gap:0}
+#puzzleBoardScreen.quest-boss #puzzleTimerPct{display:none}
+#puzzleBoardScreen .q-boss-foe{position:absolute;right:24px;width:72px;height:100px;z-index:3;pointer-events:none;display:none}
+#puzzleBoardScreen.quest-boss .q-boss-foe{display:block}
+#puzzleBoardScreen .q-boss-foe .foe-scared{display:none}
+#puzzleBoardScreen .q-boss-foe.scared .foe-scared{display:block}
+#puzzleBoardScreen .q-boss-foe.scared .foe-stern{display:none}
+#puzzleBoardScreen .q-boss-taunt{position:absolute;left:145px;width:140px;z-index:3;pointer-events:none;background:#fff;color:#1a1d24;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;line-height:1.35;text-align:center;transform:translateY(-50%);display:none}
+#puzzleBoardScreen.quest-boss .q-boss-taunt{display:block}
+#puzzleBoardScreen .q-boss-taunt::after{content:"";position:absolute;top:50%;right:-6px;width:12px;height:12px;margin-top:-6px;background:#fff;transform:rotate(45deg)}
+/* Exit turns Play-button blue once the current quest attempt has
+   scored 100 (same gradient/border/white text as .q-play and
+   #questBossAgainBtn). Daily Exit is untouched. */
+#puzzleBoardExitBtn.quest-exit-blue{background:linear-gradient(rgba(30,211,227,.95),rgba(28,140,159,.95));border-color:#1c7b8c;color:#fff}
+/* "Caesar reigns!" — the second line of the "Caesar wins!"
+   overlay, shown only on a timeout loss. */
+.quest-boss-lose-sub{font-size:18px;font-weight:700;color:#e8ecf1;margin-top:14px;text-shadow:0 2px 8px rgba(0,0,0,.8)}
+/* Post-boss ending overlay — "More quests coming soon!", centred
+   on the map, stays until tapped. */
+.quest-ending-overlay{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(8,18,10,.5);cursor:pointer}
+.quest-ending-text{font-size:24px;font-weight:800;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.8);text-align:center;padding:0 24px}
+/* The puzzle-screen forest uses the same gentle motion as the map
+   (trees sway, fireflies twinkle, butterflies flutter, Caesar
+   sways and blinks). The scared face's eyes never blink. */
+#puzzleBoardScreen .tree-sway{transform-box:fill-box;transform-origin:50% 100%;animation:treeSway 6s ease-in-out infinite alternate}
+#puzzleBoardScreen .bfly{animation:bflyWander 7s ease-in-out infinite alternate}
+#puzzleBoardScreen .bf-wing-l{transform-box:fill-box;transform-origin:100% 50%;animation:flap .45s ease-in-out infinite alternate}
+#puzzleBoardScreen .bf-wing-r{transform-box:fill-box;transform-origin:0% 50%;animation:flap .45s ease-in-out infinite alternate}
+#puzzleBoardScreen .ff{animation:ffTwinkle 4s ease-in-out infinite}
+#puzzleBoardScreen .g-sway{transform-box:fill-box;transform-origin:50% 100%;animation:gSway 7s ease-in-out infinite alternate}
+#puzzleBoardScreen .g-eyes{transform-box:fill-box;transform-origin:center;animation:gBlink 9s linear infinite}

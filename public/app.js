@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 325;
+const APP_VERSION = 326;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -451,6 +451,7 @@ function puzzleTickTimer() {
   if (st.quest && st.isBoss) {
     if (questTimerRemainingMs(st.bossAttemptKey) <= 0) { questBossLose(); return; }
     puzzleUpdateTimerPill();
+    questUpdateTaunt();
     return;
   }
   if (!st.isToday) { puzzleClearTimerInterval(); return; }
@@ -460,6 +461,40 @@ function puzzleTickTimer() {
 function puzzleStartTimerInterval() {
   puzzleClearTimerInterval();
   puzzleTimerInterval = setInterval(puzzleTickTimer, 1000);
+}
+// v326: Caesar's taunts, driven by the 1s boss tick (elapsed wall
+// time): 10-20s "You'll never defeat Caesar!", 40-50s "OOOH OOOH
+// AAHH AHHH!", 70-80s "Time is ticking!", 100s to the fight's end
+// "No one beats monkey!". Outside the windows the bubble is
+// hidden. (0:00 is "Caesar reigns!" in the lose overlay, and a win
+// hides the bubble outright — see questRecordPlay.)
+function questUpdateTaunt() {
+  const st = puzzleBoardState; if (!st || !st.quest || !st.isBoss) return;
+  const taunt = $('questBossTaunt'); if (!taunt) return;
+  const elapsed = (QUEST_TIMER_MS - questTimerRemainingMs(st.bossAttemptKey)) / 1000;
+  let text = null;
+  if (elapsed >= 10 && elapsed < 20) text = "You'll never defeat Caesar!";
+  else if (elapsed >= 40 && elapsed < 50) text = 'OOOH OOOH AAHH AHHH!';
+  else if (elapsed >= 70 && elapsed < 80) text = 'Time is ticking!';
+  else if (elapsed >= 100) text = 'No one beats monkey!';
+  if (text) { if (taunt.textContent !== text) taunt.textContent = text; taunt.classList.remove('hidden'); }
+  else taunt.classList.add('hidden');
+}
+// v326: the boss row — pill (left third), taunt bubble, Caesar —
+// shares ONE vertical centre: the pill's centre, measured live
+// (never assumed from the rendering). The foe's circle centre and
+// the bubble's centre both land on it; the pill's centre sits
+// midway between the subtitle bottom and the strength top.
+function questAlignBossRow() {
+  const st = puzzleBoardState; if (!st || !st.quest || !st.isBoss) return;
+  const pill = $('puzzleTimerPill'), sec = $('puzzleBoardScreen');
+  const foe = $('questBossFoe'), taunt = $('questBossTaunt');
+  if (!pill || !sec || !foe) return;
+  const pr = pill.getBoundingClientRect(), sr = sec.getBoundingClientRect();
+  if (!pr.height) return;
+  const cy = pr.top - sr.top + pr.height / 2;
+  foe.style.top = (cy - 36) + 'px'; // the foe is 100 tall; its 72 circle centres on cy
+  if (taunt) taunt.style.top = cy + 'px'; // translateY(-50%) centres the bubble on cy
 }
 // v197 (Jeff, Nov 25, 2026): the daily puzzle gets the same 5-second
 // countdown as the game — but only on FIRST entry of today's puzzle
@@ -649,6 +684,13 @@ async function puzzleSyncFromServer() {
 const QUEST_NODES = [[62,700],[130,640],[100,580],[175,520],[150,460],[225,400],[200,340],[275,280],[250,220],[320,165]];
 const QUEST_HOP_WP = [[[62, 700], [76.5, 689.2], [97.9, 673.8], [118.3, 656.4], [130, 640]], [[130, 640], [126.9, 625.0], [114.6, 610.0], [102.4, 595.0], [100, 580]], [[100, 580], [113.7, 565.0], [137.2, 550.0], [160.8, 535.0], [175, 520]], [[175, 520], [173.4, 505.0], [162.5, 490.0], [151.6, 475.0], [150, 460]], [[150, 460], [164.1, 445.0], [187.5, 430.0], [210.9, 415.0], [225, 400]], [[225, 400], [223.4, 385.0], [212.5, 370.0], [201.6, 355.0], [200, 340]], [[200, 340], [214.1, 325.0], [237.5, 310.0], [260.9, 295.0], [275, 280]], [[275, 280], [273.6, 264.9], [262.8, 249.7], [251.9, 234.6], [250, 220]], [[250, 220], [262.5, 204.6], [283.4, 188.8], [305.2, 174.8], [320, 165]]];
 const QUEST_BOSS_KEYS = ['boss-1','boss-2','boss-3','boss-4','boss-5','boss-6','boss-7','boss-8','boss-9','boss-10'];
+// v326: the post-boss ending — the knight hops past Caesar along the
+// teaser path off the top edge after planting his sword in the pfp.
+// Waypoints follow the path curve from the boss node (320,165) to
+// (368,-15). questEndingRunning guards map taps + puzzle opens
+// while the sequence plays.
+const QUEST_END_WP = [[320,165],[334,132],[346,98],[357,60],[364,18],[368,-15]];
+let questEndingRunning = false;
 // Boss queue: a shuffled order of the 10 boss puzzles. Each
 // attempt serves the next in the queue (first pick random via
 // the shuffle, then sequential, no repeats until all 10 are
@@ -669,7 +711,8 @@ function questWrite(s) { try { localStorage.setItem(questStoreKey(), JSON.string
 // the knight stands on (and Play opens). best/moves: best score
 // and best move per quest key ('level-N' / 'boss-N'), mirroring
 // the daily store's best/moves maps. bossQueue/bossPos/bossBeaten:
-// the boss attempt queue (see above).
+// the boss attempt queue (see above). bossEndingSeen (v326): the
+// post-boss ending has played — set when the sequence starts.
 function questState() {
   const s = questRead();
   let dirty = false;
@@ -679,6 +722,7 @@ function questState() {
   if (!Array.isArray(s.bossQueue) || s.bossQueue.length !== 10) { s.bossQueue = questShuffledBossQueue(); s.bossPos = 0; dirty = true; }
   if (!Number.isInteger(s.bossPos) || s.bossPos < 0 || s.bossPos > 9) { s.bossPos = 0; dirty = true; }
   if (typeof s.bossBeaten !== 'boolean') { s.bossBeaten = false; dirty = true; }
+  if (typeof s.bossEndingSeen !== 'boolean') { s.bossEndingSeen = false; dirty = true; }
   if (!Number.isInteger(s.selected) || s.selected < 1 || s.selected > 10) { s.selected = questUnlocked(s); dirty = true; }
   if (dirty) questWrite(s);
   return s;
@@ -831,7 +875,7 @@ function renderQuestMap(hideCompletedLevel, knightAtLevel) {
       hit.setAttribute('fill', 'transparent');
       hit.style.cursor = locked ? 'default' : 'pointer';
       hit.addEventListener('click', () => {
-        if (locked) return;
+        if (questEndingRunning || locked) return;
         hapticLight();
         const st2 = questState(); st2.selected = n; questWrite(st2);
         renderQuestMap();
@@ -839,29 +883,70 @@ function renderQuestMap(hideCompletedLevel, knightAtLevel) {
       g.appendChild(hit);
     }
     // Boss node: the gorilla circle itself is static SVG (light
-    // grey fill, v325 — so the black gorilla stands out); only
-    // its state colours change here. The tap target IS the boss
-    // circle + badge (onclick properties, re-assigned each
-    // render): a hit circle in #questNodes would sit UNDER the
-    // gorilla in paint order and never receive the tap.
+    // grey fill, v325 — so the black gorilla stands out). The tap
+    // target IS the boss circle + badge (onclick properties,
+    // re-assigned each render): a hit circle in #questNodes would
+    // sit UNDER the gorilla in paint order and never receive the tap.
+    // v326: a BEATEN boss is no longer the big circle at all — the
+    // static circle + badge hide for good and #questNodes renders
+    // his pfp at normal node size: the gorilla face clipped in an
+    // r=21 circle with a GOLD ring, the "Caesar" badge below it
+    // shrunk proportionally (37x13, 8px font — 21/36 of the 64x22
+    // badge). Permanent forever, still tappable to replay the boss.
     const bossDone = s.completed.includes(10) && 10 !== hideCompletedLevel;
     const bc = $('questBossCircle');
-    if (bc) {
-      bc.setAttribute('fill', bossDone ? '#03eaff' : '#d3d6da');
-      bc.setAttribute('stroke', bossDone ? '#0e7490' : '#ffd166');
-    }
+    const badge = $('questBossBadge');
     const bossLocked = unlocked < 10 && !bossDone;
     const bossTap = () => {
-      if (bossLocked) return;
+      if (questEndingRunning || bossLocked) return;
       hapticLight();
       const st2 = questState(); st2.selected = 10; questWrite(st2);
       renderQuestMap();
     };
-    if (bc) { bc.onclick = bossTap; bc.style.cursor = bossLocked ? 'default' : 'pointer'; }
-    const badge = $('questBossBadge');
-    if (badge) { badge.onclick = bossTap; badge.style.cursor = bossLocked ? 'default' : 'pointer'; }
+    if (bossDone) {
+      if (bc) bc.style.display = 'none';
+      if (badge) badge.style.display = 'none';
+      const pg = document.createElementNS(NS, 'g');
+      const pc = document.createElementNS(NS, 'circle');
+      pc.setAttribute('cx', 320); pc.setAttribute('cy', 165); pc.setAttribute('r', 21);
+      pc.setAttribute('fill', '#d3d6da'); pc.setAttribute('stroke', '#ffd166'); pc.setAttribute('stroke-width', 3);
+      pg.appendChild(pc);
+      const pu = document.createElementNS(NS, 'use');
+      pu.setAttribute('href', '#gorillaBoss');
+      pu.setAttribute('transform', 'translate(299,144) scale(0.42)');
+      pu.setAttribute('clip-path', 'url(#bossPfpClip)');
+      pg.appendChild(pu);
+      const pr = document.createElementNS(NS, 'circle');
+      pr.setAttribute('cx', 320); pr.setAttribute('cy', 165); pr.setAttribute('r', 21);
+      pr.setAttribute('fill', 'none'); pr.setAttribute('stroke', '#ffd166'); pr.setAttribute('stroke-width', 3);
+      pg.appendChild(pr);
+      const pb = document.createElementNS(NS, 'rect');
+      pb.setAttribute('x', 301); pb.setAttribute('y', 182); pb.setAttribute('width', 37); pb.setAttribute('height', 13); pb.setAttribute('rx', 6.5);
+      pb.setAttribute('fill', '#262a33'); pb.setAttribute('stroke', '#ffd166'); pb.setAttribute('stroke-width', 1.5);
+      pg.appendChild(pb);
+      const pt = document.createElementNS(NS, 'text');
+      pt.setAttribute('x', 320); pt.setAttribute('y', 191); pt.setAttribute('text-anchor', 'middle');
+      pt.setAttribute('font-size', '8'); pt.setAttribute('font-weight', '800');
+      pt.setAttribute('fill', '#ffd166'); pt.setAttribute('font-family', 'Comfortaa, system-ui, sans-serif');
+      pt.textContent = 'Caesar';
+      pg.appendChild(pt);
+      const ph = document.createElementNS(NS, 'circle');
+      ph.setAttribute('cx', 320); ph.setAttribute('cy', 165); ph.setAttribute('r', 26);
+      ph.setAttribute('fill', 'transparent'); ph.style.cursor = 'pointer';
+      ph.addEventListener('click', bossTap);
+      pg.appendChild(ph);
+      g.appendChild(pg);
+    } else {
+      if (bc) { bc.style.display = ''; bc.setAttribute('fill', '#d3d6da'); bc.setAttribute('stroke', '#ffd166'); bc.onclick = bossTap; bc.style.cursor = bossLocked ? 'default' : 'pointer'; }
+      if (badge) { badge.style.display = ''; badge.onclick = bossTap; badge.style.cursor = bossLocked ? 'default' : 'pointer'; }
+    }
   }
   questPlaceKnight(sel);
+  // v326: the planted sword shows once the ending has played — part
+  // of the beaten node from then on, like the gold ring. (During the
+  // sequence itself questRunEnding shows and animates it.)
+  const sword = $('questSwordPlant');
+  if (sword) sword.style.display = (s.bossBeaten && s.bossEndingSeen) ? '' : 'none';
 }
 function questRunHop(from, to) {
   const seg = QUEST_HOP_WP[from - 1];
@@ -895,8 +980,67 @@ function openQuestMap() {
   // Hop ONLY after beating a level (v325 correction — the v3
   // preview's tap-Play-to-hop demo is NOT the app behaviour:
   // tapping Play just opens the puzzle).
-  if (questPendingHop) { const hop = questPendingHop; questPendingHop = null; questRunHop(hop.from, hop.to); }
+  let hopped = false;
+  if (questPendingHop) { const hop = questPendingHop; questPendingHop = null; hopped = true; questRunHop(hop.from, hop.to); }
+  // v326: the post-boss ending — opening the map with Caesar beaten
+  // and the ending unseen plays it once. The flag is set when the
+  // sequence starts (so a mid-sequence exit never replays it), and
+  // bossBeaten itself is the pending flag from the win path
+  // (questRecordPlay sets it) — no separate flag is needed.
+  if (!hopped) {
+    const es = questState();
+    if (es.bossBeaten && !es.bossEndingSeen) {
+      es.bossEndingSeen = true;
+      es.selected = 10;
+      questWrite(es);
+      renderQuestMap();
+      questRunEnding();
+    }
+  }
 }
+// v326: the post-boss ending. The map is already rendered in the
+// beaten state with the knight on the boss node. (1) The knight's
+// sword (the #knightSword def, flipped blade-down) plunges into
+// the pfp with a small bounce/impact. (2) The knight hops up the
+// teaser path off the top edge. (3) "More quests coming soon!"
+// stays until tapped. The planted sword stays in the pfp
+// afterwards — part of the beaten node, like the gold ring.
+function questRunEnding() {
+  questEndingRunning = true;
+  const sword = $('questSwordPlant');
+  if (!sword) { questEndingHop(); return; }
+  sword.style.display = '';
+  const t0 = performance.now(), DUR = 500;
+  const frame = (now) => {
+    const p = Math.min(1, (now - t0) / DUR);
+    let dy;
+    if (p < 0.6) { const q = p / 0.6; dy = -90 + 94 * q * q; } // fast drop, overshoot +4
+    else if (p < 0.8) { const q = (p - 0.6) / 0.2; dy = 4 - 7 * q; } // bounce back to -3
+    else { const q = (p - 0.8) / 0.2; dy = -3 + 3 * q; } // settle to 0
+    sword.setAttribute('transform', 'translate(0,' + dy + ')');
+    if (p < 1) requestAnimationFrame(frame);
+    else { sword.setAttribute('transform', 'translate(0,0)'); questEndingHop(); }
+  };
+  requestAnimationFrame(frame);
+}
+function questEndingHop() {
+  let i = 0;
+  const step = () => {
+    if (i >= QUEST_END_WP.length - 1) { questEndingRunning = false; questShowEndingOverlay(); return; }
+    const a = QUEST_END_WP[i], b = QUEST_END_WP[i + 1];
+    const t0 = performance.now();
+    const frame = (now) => {
+      const p = Math.min(1, (now - t0) / 300);
+      const x = a[0] + (b[0] - a[0]) * p, y = a[1] + (b[1] - a[1]) * p;
+      questPlaceKnightAt(x, y, Math.sin(Math.PI * p) * 16);
+      if (p < 1) requestAnimationFrame(frame);
+      else { i++; step(); }
+    };
+    requestAnimationFrame(frame);
+  };
+  step();
+}
+function questShowEndingOverlay() { const o = $('questEndingOverlay'); if (o) o.classList.remove('hidden'); }
 // The frog hops around the pond every now and then — a random
 // spot every 6-14s, a small arc, never constant.
 function questStartFrogTimer() {
@@ -924,13 +1068,25 @@ function questFrogHop() {
 }
 // ---------- v325: quest play (reuses the Daily Puzzle screen) ----------
 async function openQuestPuzzle() {
+  if (questEndingRunning) return; // v326: no puzzle opens mid-ending
   questClearFrogTimer();
+  puzzleClearEntryCountdown(); // v326: a stale daily countdown (board hidden, rack blank) must never leak onto a quest board
+  const loseOv = $('questBossLose'); if (loseOv) loseOv.classList.add('hidden'); // v326: a stale "Caesar wins!" must never cover a fresh attempt
   const s = questState();
   const level = s.selected;
   const isBoss = level === 10;
   const key = isBoss ? s.bossQueue[s.bossPos] : 'level-' + level;
   const attemptKey = isBoss ? ('boss:' + key + ':' + s.bossPos) : null;
   show('puzzleBoardScreen');
+  // v326: quest screen mode — forest background + scrim (quest-mode),
+  // pill slot + advance hint (quest-level), boss row (quest-boss).
+  // Daily opens clear all three (openDailyPuzzle).
+  const scr = $('puzzleBoardScreen');
+  if (scr) {
+    scr.classList.add('quest-mode');
+    scr.classList.toggle('quest-level', !isBoss);
+    scr.classList.toggle('quest-boss', isBoss);
+  }
   const status = $('puzzleBoardStatus');
   if (status) { status.textContent = 'Find the best move.'; status.className = 'status puzzle-status'; }
   const [all, words] = await Promise.all([loadQuestPuzzles(), ensureLocalWords()]);
@@ -941,20 +1097,45 @@ async function openQuestPuzzle() {
     return;
   }
   const title = document.querySelector('#puzzleBoardScreen .puzzle-board-title');
-  if (title) title.textContent = isBoss ? 'Puzzle Quest — Boss' : 'Puzzle Quest — Level 1.' + level;
+  if (title) title.textContent = 'Puzzle Quest';
   const dateEl = $('puzzleBoardDate');
-  if (dateEl) dateEl.textContent = isBoss ? 'Caesar • World 1 • Forest' : 'World 1 • Forest';
+  if (dateEl) dateEl.textContent = isBoss ? 'Caesar' : 'Level 1.' + level;
   const st2 = questState();
-  const played = st2.best[key] != null;
+  // v326: replaying a beaten level 1-9 re-deals a FRESH RANDOM rack
+  // (Jeff: "retracted randomly" — read as re-dealt/redrawn) — a new
+  // play, not the solved one. The board stays the fixed puzzle
+  // board; first play keeps the fixed same-for-everyone rack. The
+  // replay's optimal is computed live with the exhaustive engine
+  // (localEngine.findMoves — the Fishstick engine), because the
+  // fixed optimalScore belongs to the fixed rack. findMoves reads
+  // premiums off board.__premiums, so they are attached first.
+  const isReplay = !isBoss && st2.completed.includes(level) && st2.best[key] != null;
+  let sessionPuzzle = entry.puzzle, sessionRack = entry.puzzle.rack;
+  if (isReplay && localEngine) {
+    const fresh = localEngine.drawRack();
+    const base = puzzleBoardBase(entry);
+    base.__premiums = entry.puzzle.premiums;
+    let moves = null;
+    try { moves = localEngine.findMoves(base, fresh, false, false) || []; } catch { moves = []; }
+    if (moves.length && moves[0] && moves[0].score > 0) {
+      sessionRack = fresh;
+      sessionPuzzle = Object.assign({}, entry.puzzle, { rack: fresh, optimalScore: moves[0].score, optimalWord: moves[0].mainWord || entry.puzzle.optimalWord });
+    }
+  }
+  const played = st2.best[key] != null && !isReplay;
   puzzleBoardState = {
     entry, dateKey: key, questKey: key, quest: true, questLevel: level, isBoss, bossAttemptKey: attemptKey,
-    puzzle: entry.puzzle, board: puzzleBoardBase(entry),
-    rack: entry.puzzle.rack.map(ch => ({ ch, used: false })),
+    puzzle: sessionPuzzle, board: puzzleBoardBase(entry),
+    rack: sessionRack.map(ch => ({ ch, used: false })),
     placed: [], selected: null, played, msg: '',
     lastPct: null, lastScore: null, bubble: null,
     bestScore: played ? st2.best[key] : null, isToday: false, timerDone: !isBoss, lockedPct: null,
     hintStage: null, hintCells: null, optimalMove: null, bossLost: false,
+    replay: isReplay,
   };
+  // v326: a fresh boss attempt starts stern and silent.
+  const foe = $('questBossFoe'); if (foe) foe.classList.remove('scared');
+  const taunt = $('questBossTaunt'); if (taunt) { taunt.classList.add('hidden'); taunt.textContent = ''; }
   // Boss: the 2:00 window starts on first open of THIS attempt
   // and is wall-clock persisted (see questTimerStartMs). An
   // attempt whose window already ran out opens straight into
@@ -995,6 +1176,7 @@ function questBossLose() {
   st.timerDone = true;
   st.bossLost = true;
   puzzleClearTimerInterval();
+  const taunt = $('questBossTaunt'); if (taunt) taunt.classList.add('hidden');
   const pill = $('puzzleTimerPill'); if (pill) pill.classList.add('hidden');
   renderPuzzleBoard();
   questShowBossLose();
@@ -1017,6 +1199,14 @@ function questAdvanceBossQueue() {
 function questRecordPlay(res) {
   const st = puzzleBoardState; if (!st || !st.quest) return;
   const score = res.score;
+  // v326: a replay of a beaten level is session-only — confetti on
+  // the optimal, but nothing is written to questState (the stored
+  // best/moves belong to the fixed puzzle) and completion never
+  // re-triggers (it is already complete).
+  if (st.replay) {
+    if (score >= st.puzzle.optimalScore) { puzzleConfetti(); renderPuzzleBoard(); }
+    return;
+  }
   const key = st.questKey;
   const s = questState();
   const prevBest = s.best[key];
@@ -1047,7 +1237,14 @@ function questRecordPlay(res) {
   if (bossJustBeat && token && !isOffline()) api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: s.bossQueue, bossPos: s.bossPos, bossBeaten: s.bossBeaten }) }).catch(() => {});
   if (hitOptimal) {
     puzzleConfetti();
-    if (st.isBoss) { st.timerDone = true; puzzleClearTimerInterval(); }
+    if (st.isBoss) {
+      st.timerDone = true; puzzleClearTimerInterval();
+      // v326: the win — the taunt bubble goes away and Caesar's face
+      // swaps to scared wide eyes (puzzle view only; the map's
+      // gorilla stays stern).
+      const foe = $('questBossFoe'); if (foe) foe.classList.add('scared');
+      const taunt = $('questBossTaunt'); if (taunt) taunt.classList.add('hidden');
+    }
     renderPuzzleBoard();
   }
 }
@@ -1346,25 +1543,48 @@ function renderPuzzleBoard() {
   // v200: hidden means label-hidden (visibility, space reserved),
   // not display:none — the board never shifts when it appears.
   const finLabel = $('puzzleFinalScoreLabel');
+  // v326: the advance hint is quest-level only — daily never shows it.
+  const hintEl = $('questAdvanceHint');
+  if (hintEl && !st.quest) hintEl.classList.add('hidden');
   if (st.quest) {
     // v325: quest levels have no timer and no final-score row —
     // the strength bar is the score. The boss shows the 2:00
     // pill while its window runs; once it ends (win or loss)
     // the pill goes away and nothing replaces it (no Hint or
     // Share in Quest).
-    if (st.isBoss && !st.timerDone) { if (pill) pill.classList.remove('hidden'); puzzleUpdateTimerPill(); }
-    else if (pill) pill.classList.add('hidden');
+    // v326: a quest LEVEL keeps the pill's slot (invisible, bottom
+    // margin 0) and shows "Score 100% to advance." under it, so
+    // the strength bar lands at the daily position; the boss shows
+    // the pill for real, left-third, time only.
+    const hint = $('questAdvanceHint');
+    if (hint) hint.classList.toggle('hidden', st.isBoss);
+    if (st.isBoss && !st.timerDone) {
+      if (pill) { pill.classList.remove('hidden'); pill.classList.remove('quest-pill-slot'); pill.classList.remove('quest-pill-slot-boss'); }
+      puzzleUpdateTimerPill();
+    } else if (pill) {
+      // v326: the pill keeps its slot (invisible) in every quest
+      // state where it isn't showing, so the strength bar never
+      // moves. Levels cut the slot's bottom margin to 0 because
+      // the 20px hint + 5px margin below it make up the 25px;
+      // the boss end-state (win or loss) has no hint, so it keeps
+      // the full 25px slot — without this the bar shifts up 25px
+      // and the foe covers the 100% knob.
+      pill.classList.remove('hidden');
+      if (st.isBoss) { pill.classList.remove('quest-pill-slot'); pill.classList.add('quest-pill-slot-boss'); }
+      else { pill.classList.remove('quest-pill-slot-boss'); pill.classList.add('quest-pill-slot'); }
+    }
+    if (st.isBoss) questAlignBossRow();
     if (fin) fin.classList.add('hidden');
     if (finRow) finRow.classList.add('hidden');
     if (finLabel) finLabel.classList.add('label-hidden');
   } else if (st.isToday && !st.timerDone) {
-    if (pill) pill.classList.remove('hidden');
+    if (pill) { pill.classList.remove('hidden'); pill.classList.remove('quest-pill-slot'); pill.classList.remove('quest-pill-slot-boss'); }
     if (fin) fin.classList.add('hidden');
     if (finRow) finRow.classList.add('hidden');
     if (finLabel) finLabel.classList.add('label-hidden');
     puzzleUpdateTimerPill();
   } else {
-    if (pill) pill.classList.add('hidden');
+    if (pill) { pill.classList.add('hidden'); pill.classList.remove('quest-pill-slot'); pill.classList.remove('quest-pill-slot-boss'); }
     if (fin) { fin.textContent = puzzlePostedPct(st) + '%'; fin.classList.remove('hidden'); }
     if (finRow) finRow.classList.remove('hidden');
     if (finLabel) finLabel.classList.remove('label-hidden');
@@ -1534,6 +1754,10 @@ function puzzleUpdateStrengthBar() {
     const half = Math.round(knob.offsetWidth / 2) || 22;
     knob.style.left = 'clamp(' + half + 'px, ' + Math.min(100, p) + '%, calc(100% - ' + half + 'px))';
   }
+  // v326: in Quest, Exit turns Play-button blue once the current
+  // attempt has scored 100 (lastPct >= 100). Daily Exit is untouched.
+  const exitBtn = $('puzzleBoardExitBtn');
+  if (exitBtn) exitBtn.classList.toggle('quest-exit-blue', !!st.quest && st.lastPct != null && st.lastPct >= 100);
 }
 function puzzleHideBubble() { document.querySelectorAll('#puzzleBoard .play-bubble').forEach(e => { if (e.parentElement) e.parentElement.style.zIndex = ''; e.remove(); }); }
 function puzzleShowBubble(score, mainCells) {
@@ -2298,6 +2522,10 @@ function puzzleRestoreBestMove(st, movesMap) {
 async function openDailyPuzzle(dateKey) {
   puzzleClearEntryCountdown();
   show('puzzleBoardScreen');
+  // v326: the board title is shared with Quest — a daily open
+  // clears the quest screen mode (forest, pill slot, boss row).
+  const scr = $('puzzleBoardScreen');
+  if (scr) scr.classList.remove('quest-mode', 'quest-level', 'quest-boss');
   const loseOv = $('questBossLose'); if (loseOv) loseOv.classList.add('hidden');
   const status = $('puzzleBoardStatus');
   // v150: while loading, the status shows the start-of-game default
@@ -4806,6 +5034,9 @@ enablePress($('questPlayBtn'));
 // the next boss puzzle in the queue.
 $('questBossExitBtn').onclick = () => { hapticLight(); closeQuestPuzzle(); };
 $('questBossAgainBtn').onclick = () => { hapticLight(); questAdvanceBossQueue(); const o = $('questBossLose'); if (o) o.classList.add('hidden'); openQuestPuzzle(); };
+// v326: the ending overlay stays until tapped — then the knight is
+// back at the boss node (selected=10) on the beaten map.
+$('questEndingOverlay').onclick = () => { hapticLight(); const o = $('questEndingOverlay'); if (o) o.classList.add('hidden'); renderQuestMap(); };
 ['playOnlineBtn', 'playFriendsBtn', 'playBotsBtn', 'dailyPuzzleBtn', 'questBtn', 'competitiveBtn', 'fishstickBtn', 'challengeTextBtn', 'profileShareBtn'].forEach((id) => enablePress($(id)));
 $('puzzleLogBackBtn').onclick = () => goBackTo('homeScreen');
 // v231 item 10b: endless scroll — the window scroll listener shows

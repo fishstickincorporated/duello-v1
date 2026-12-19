@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 330;
+const APP_VERSION = 331;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -859,9 +859,13 @@ function questTimerRemainingMs(attemptKey) {
   if (start == null) return QUEST_TIMER_MS;
   return Math.max(0, Math.min(QUEST_TIMER_MS, start + QUEST_TIMER_MS - Date.now()));
 }
+// v331: the boss pill's % is the CURRENT attempt's best (0 until a
+// live placement lands), not the stored best from a previous
+// attempt — a re-entered boss puzzle used to read 100% in the pill
+// while the board sat empty (the same stale state item 4 kills on
+// the strength bar). The stored best stays in questState; only the
+// pill's read is attempt-scoped.
 function questPostedPct(st) {
-  const b = questState().best[st.questKey];
-  if (b != null) return Math.min(100, Math.round(b / st.puzzle.optimalScore * 100));
   return st.lastPct == null ? 0 : Math.round(st.lastPct);
 }
 let questPuzzlesCache = null;
@@ -990,8 +994,15 @@ function renderQuestMap(knightAtLevel) {
   const world = s.world || 1;
   const sel = knightAtLevel || s.selected;
   const unlocked = questUnlocked(s, world);
-  const title = $('questMapTitle'); if (title) title.textContent = questSelectLabel(sel, world);
-  const play = $('questPlayBtn'); if (play) play.textContent = questPlayLabel(sel, world);
+  const title = $('questMapTitle'); if (title) title.textContent = questSelectLabel(s.selected, world);
+  const play = $('questPlayBtn'); if (play) play.textContent = questPlayLabel(s.selected, world);
+  // v331 (Jeff, Dec 19, 2026): the title + Play label follow the
+  // SELECTED node (s.selected), not the knight's current node —
+  // tapping a node updates them at once, even while the knight is
+  // still hopping there. The knight himself still stands on
+  // knightAtLevel (sel, below). The only call that passes a
+  // knightAtLevel is questRunHop's hop-start render, where
+  // s.selected is already the tapped target.
   // v328: World 2 mirrors the path (the static path + pebbles live
   // in #questPathGroup); World 1 unmirrors it.
   const pg = $('questPathGroup'); if (pg) pg.setAttribute('transform', world === 2 ? 'translate(390,0) scale(-1,1)' : '');
@@ -1297,14 +1308,23 @@ function questResample3(seg) {
 // interval, sin lift 16px. hopMs is per interval (500ms for a
 // node hop, 300ms for the post-boss hop up). Sets the hop lock
 // while running; calls done() at the end.
+// v331: hop generation — every run takes the next sequence number;
+// questHopCancel bumps it (Play tapped mid-hop), so a superseded
+// hop's frames bail instead of dragging the knight after the
+// puzzle opens. A cancelled hop never calls done().
+let questHopSeq = 0;
+function questHopCancel() { questHopSeq++; questHopRunning = false; }
 function questHopWaypoints(wps, hopMs, done) {
   questHopRunning = true;
+  const seq = ++questHopSeq;
   let i = 0;
   const step = () => {
+    if (seq !== questHopSeq) return; // superseded by a newer hop or a cancel
     if (i >= wps.length - 1) { questHopRunning = false; if (done) done(); return; }
     const a = wps[i], b = wps[i + 1];
     const t0 = performance.now();
     const frame = (now) => {
+      if (seq !== questHopSeq) return; // superseded mid-arc
       const p = Math.min(1, (now - t0) / hopMs);
       const x = a[0] + (b[0] - a[0]) * p, y = a[1] + (b[1] - a[1]) * p;
       questPlaceKnightAt(x, y, Math.sin(Math.PI * p) * 16);
@@ -1382,7 +1402,13 @@ function questHopExitDown(done) {
 // sweep in (0.45s + stagger, all in by ~0.63s) AND the knight hops
 // toward the edge as they come in; the world swaps behind full cover
 // (+750ms); clouds retreat (+1350ms); the knight hops in from the
-// edge only after the clouds have fully retreated (+2150ms, 1.5s).
+// edge the moment the clouds are fully out (+2000ms, 1.5s).
+// v331: the entrance was +2150ms — 150ms AFTER the last cloud
+// cleared (~1980ms: retreat +1350ms + 0.45s sweep + 0.18s stagger),
+// so the new world sat empty before he started in (Jeff, Dec 19,
+// 2026). +2000ms is exactly when the overlay hides and the screen
+// is clear; the hop's first leg is off-screen travel, so he still
+// never shows during the reveal.
 // He is never visible in the frame when the new world appears —
 // parked off-screen until the entrance hop. The travel lock blocks
 // input until the entrance hop finishes. opts.exitHop: 'up' | 'down'
@@ -1415,12 +1441,14 @@ function questCloudToWorld(world, landingNode, done, opts) {
   // Clouds retreat (+1350ms); fully out by ~2.0s.
   setTimeout(() => { if (ov) ov.classList.remove('clouds-in'); }, 1350);
   setTimeout(() => { if (ov) ov.classList.add('hidden'); }, 2000);
-  // The knight walks in on the path (+2150ms), only after the clouds
-  // have fully retreated.
+  // The knight walks in on the path (+2000ms) — the moment the
+  // clouds are fully out (retreat +1350ms + 0.45s sweep + 0.18s
+  // stagger ≈ 2.0s, when the overlay hides). v331: was +2150ms,
+  // 150ms of empty new world before he started in.
   setTimeout(() => {
     if (world === 2) questHopEnterUp(() => { questWorldTravel = false; if (done) done(); });
     else questHopEnterDown(() => { questWorldTravel = false; if (done) done(); });
-  }, 2150);
+  }, 2000);
 }
 function openQuestMap() {
   questClearFrogTimer();
@@ -1546,7 +1574,15 @@ async function openQuestPuzzle() {
   // (Same-node replays are allowed: questGateBlocked returns false
   // when the selected node is in today's beaten list.)
   if (questGateBlocked()) { questShowLimitBanner(); return; }
-  if (questHopRunning) return; // v327: no puzzle opens mid-hop
+  // v331 (Jeff, Dec 19, 2026): Play works mid-hop — tapping Play
+  // right after selecting a level opens that level's puzzle at
+  // once, even before the knight lands. The in-flight hop is
+  // cancelled (questHopCancel) so its animation frames can't drag
+  // the knight back along the path after the puzzle closes; on
+  // return the knight stands on the selected node (openQuestMap
+  // renders him there). The ending and cloud-trip locks above
+  // still apply, and the Free gate above still shows its banner.
+  if (questHopRunning) questHopCancel();
   questClearFrogTimer();
   puzzleClearEntryCountdown(); // v326: a stale daily countdown (board hidden, rack blank) must never leak onto a quest board
   const s = questState();
@@ -1593,7 +1629,13 @@ async function openQuestPuzzle() {
   // is gone.) The boss's shuffled no-repeat queue is untouched.
   const isReplay = !isBoss && questCompletedList(st2, world).includes(level) && st2.best[key] != null;
   const sessionPuzzle = entry.puzzle, sessionRack = entry.puzzle.rack;
-  const played = st2.best[key] != null && !isReplay;
+  // v331 (Jeff, Dec 19, 2026): a boss fight ALWAYS starts fresh —
+  // even a puzzle solved before opens with an empty board, a full
+  // rack and 0% strength. The stored best/moves stay in questState
+  // (the win is still recorded); they just never restore onto the
+  // board. Levels keep their restore: a replayed level re-opens
+  // with its best move on the board, as before.
+  const played = !isBoss && st2.best[key] != null && !isReplay;
   puzzleBoardState = {
     entry, dateKey: key, questKey: key, quest: true, questLevel: level, isBoss, bossAttemptKey: attemptKey,
     puzzle: sessionPuzzle, board: puzzleBoardBase(entry),
@@ -1732,7 +1774,25 @@ function questRecordPlay(res) {
   // best/moves belong to the fixed puzzle) and completion never
   // re-triggers (it is already complete).
   if (st.replay) {
-    if (score >= st.puzzle.optimalScore) { puzzleConfetti(); renderPuzzleBoard(); }
+    if (score >= st.puzzle.optimalScore) {
+      puzzleConfetti();
+      // v331 (Jeff, Dec 19, 2026): a replay solve Advances too —
+      // hitting Advance exits the puzzle and hops the knight to the
+      // NEXT node even though the level was already beaten. The
+      // first-time completion block below never runs for a replay
+      // (the level is already in completed), so the hop is set
+      // here, with s.selected advanced the same way. 1.9/2.9 hop
+      // to the boss node (10), like a first-time win. Bosses never
+      // reach this branch (isReplay excludes them) — their ending
+      // flow is unchanged.
+      if (st.questLevel < 10) {
+        const rs = questState();
+        rs.selected = st.questLevel + 1;
+        questPendingHop = { from: st.questLevel, to: st.questLevel + 1 };
+        questWrite(rs);
+      }
+      renderPuzzleBoard();
+    }
     return;
   }
   const key = st.questKey;

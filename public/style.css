@@ -286,10 +286,13 @@ name or a big score never reflows the board. Names never wrap. */
    board populates (the countdown-end render re-attaches it from
    st.bubble). A Daily first entry never has one. */
 #puzzleBoardScreen.counting .play-bubble{display:none}
-/* v328: the strength indicator blanks during the boss entry
-   countdown too (visibility, not display — the layout stays put,
-   like the v200 final-score label). */
-#puzzleBoardScreen.counting #puzzleStrengthWrap{visibility:hidden}
+/* v331 (Jeff, Dec 19, 2026): the strength indicator stays VISIBLE
+   at 0% through the boss entry countdown — it used to blank here
+   (v328). The Daily countdown still blanks it (quest-mode only):
+   a boss attempt starts at 0% and the bar is the score. The
+   layout stays put either way (visibility, not display, like the
+   v200 final-score label). */
+#puzzleBoardScreen.counting:not(.quest-mode) #puzzleStrengthWrap{visibility:hidden}
 .inner-glow{position:absolute;left:calc(20% + 2.4px);top:calc(20% + 2.4px);width:calc(60% - 4.8px);height:calc(60% - 4.8px);display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(6,1fr);gap:3px;pointer-events:none;z-index:5;opacity:0;transition:opacity 200ms}
 .inner-glow.on{opacity:1}
 .inner-glow .glow-cell{border-radius:8px;aspect-ratio:1;animation:glow 3.2s ease-in-out infinite}

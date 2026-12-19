@@ -272,6 +272,20 @@ name or a big score never reflows the board. Names never wrap. */
    Scoped to #puzzleBoardScreen only. */
 #puzzleBoardScreen.counting .cell.DL,#puzzleBoardScreen.counting .cell.TL,#puzzleBoardScreen.counting .cell.DW,#puzzleBoardScreen.counting .cell.TW{background:#262a33;color:transparent;-webkit-text-fill-color:transparent;text-shadow:none}
 #puzzleBoardScreen.counting .cell .tile{visibility:hidden}
+/* v327: the boss loss blanks the board the same way — the .boss-lost
+   class mirrors the .counting hide (tiles + premiums + bubble), so
+   the fixed board letters and the placed tiles are cleared from
+   view. The rack blanks in JS (renderPuzzleBoard renders empty
+   slots when st.bossLost). */
+#puzzleBoardScreen.boss-lost .cell.DL,#puzzleBoardScreen.boss-lost .cell.TL,#puzzleBoardScreen.boss-lost .cell.DW,#puzzleBoardScreen.boss-lost .cell.TW{background:#262a33;color:transparent;-webkit-text-fill-color:transparent;text-shadow:none}
+#puzzleBoardScreen.boss-lost .cell .tile{visibility:hidden}
+#puzzleBoardScreen.boss-lost .play-bubble{display:none}
+/* v327: the restored best-move bubble (.play-bubble, z-50) would
+   otherwise float above the countdown dim and leak the best
+   word's position during a boss countdown — hide it until the
+   board populates (the countdown-end render re-attaches it from
+   st.bubble). A Daily first entry never has one. */
+#puzzleBoardScreen.counting .play-bubble{display:none}
 .inner-glow{position:absolute;left:calc(20% + 2.4px);top:calc(20% + 2.4px);width:calc(60% - 4.8px);height:calc(60% - 4.8px);display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(6,1fr);gap:3px;pointer-events:none;z-index:5;opacity:0;transition:opacity 200ms}
 .inner-glow.on{opacity:1}
 .inner-glow .glow-cell{border-radius:8px;aspect-ratio:1;animation:glow 3.2s ease-in-out infinite}
@@ -3160,9 +3174,14 @@ body.duo .puzzle-timer-pill{transform:none}
 #profileProScreen.pro-overlay #proMask,
 #profileProScreen.pro-overlay #proBackBtn{display:none}
 #profileProScreen.pro-overlay #freeCard{display:none}
-#profileProScreen.pro-overlay .sub-carousel{position:static;overflow:visible;flex:none;height:auto;min-height:0;width:auto;max-width:none;margin:0}
-#profileProScreen.pro-overlay .sub-track{position:static;display:block;transform:none!important}
-#profileProScreen.pro-overlay #proCard{margin-top:0;height:508px;max-height:calc(100svh - 60px)}
+/* v327 (Jeff, Dec 19, 2026): the overlay shows the revised shorter
+   banner instead of the carousel — the 508px #proCard and its
+   static carousel/track rules are gone (the carousel is hidden
+   outright in overlay mode; the banner is the only card). The
+   normal Subscription screen is untouched: #proOverlayBanner is
+   display:none unless .pro-overlay is on. */
+#profileProScreen.pro-overlay #proCarousel{display:none}
+#profileProScreen.pro-overlay #proOverlayBanner{display:flex}
 #profileProScreen.pro-overlay #proError{position:absolute;bottom:24px;left:0;right:0;margin:0;text-align:center}
 
 /* ================================================================
@@ -3227,7 +3246,7 @@ body.duo-open-l:has(#homeScreen:not(.hidden)) .tab-bar{max-width:min(800px,100vw
 #questMapScreen .q-scrim-top{position:absolute;top:0;left:0;right:0;height:120px;z-index:5;background:linear-gradient(rgba(8,18,10,.55),rgba(8,18,10,0));pointer-events:none}
 #questMapScreen .q-scrim-bot{position:absolute;bottom:0;left:0;right:0;height:110px;z-index:5;background:linear-gradient(rgba(8,18,10,0),rgba(8,18,10,.5));pointer-events:none}
 #questMapScreen .q-back{position:absolute;top:28px;left:14px;z-index:10;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.38);color:#fff;font-size:26px;line-height:1;font-family:"Comfortaa",system-ui,sans-serif;cursor:pointer;padding:0 2px 3px 0}
-#questMapScreen .q-head{position:absolute;top:56px;left:0;right:0;z-index:10;text-align:center;pointer-events:none}
+#questMapScreen .q-head{position:absolute;top:62px;left:0;right:0;z-index:10;text-align:center;pointer-events:none}
 #questMapScreen .q-eyebrow{font-size:11px;font-weight:700;letter-spacing:3px;color:#ffd166}
 #questMapScreen .q-title{font-size:21px;font-weight:800;color:#fff;margin-top:9px}
 #questMapScreen .q-play{position:absolute;bottom:36px;left:50%;transform:translateX(-50%);z-index:10;font-family:"Comfortaa",system-ui,sans-serif;font-size:18px;font-weight:800;color:#fff;padding:13px 46px;border-radius:16px;border:2px solid #1c7b8c;cursor:pointer;background:linear-gradient(rgba(30,211,227,.95),rgba(28,140,159,.95));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 0 #155e6b;transition:transform .06s ease,box-shadow .06s ease}
@@ -3251,17 +3270,15 @@ body.duo-open-l:has(#homeScreen:not(.hidden)) .tab-bar{max-width:min(800px,100vw
 @keyframes flap{from{transform:scaleX(1)}to{transform:scaleX(.25)}}
 #questMapScreen .ff{animation:ffTwinkle 4s ease-in-out infinite}
 @keyframes ffTwinkle{0%,100%{opacity:.25}50%{opacity:.9}}
-/* v325: "Caesar wins!" overlay on the puzzle screen — dark veil,
-   title centred, Exit / Play Again pinned to the bottom. */
-.quest-boss-lose{position:absolute;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(10,12,16,.72)}
-.quest-boss-lose-title{font-size:30px;font-weight:800;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.8)}
-.quest-boss-lose-btns{position:absolute;left:0;right:0;bottom:36px;display:flex;gap:12px;justify-content:center}
-.quest-boss-lose-btns button{font-family:"Comfortaa",system-ui,sans-serif;font-size:18px;font-weight:800;color:#fff;padding:12px 28px;border-radius:14px;cursor:pointer}
-#questBossExitBtn{border:2px solid #6b6f78;background:#262a33}
-#questBossAgainBtn{border:2px solid #1c7b8c;background:linear-gradient(rgba(30,211,227,.95),rgba(28,140,159,.95));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 0 #155e6b}
+/* v327 (Jeff, Dec 19, 2026): the "Caesar wins!" overlay is gone —
+   a boss loss is inline on the puzzle screen. The dock Play Again
+   is the boss Play button's blue, copied verbatim from the old
+   overlay's #questBossAgainBtn (the same teal gradient + #1c7b8c
+   border as the map's .q-play): solid-looking blue, white text. */
+#puzzleBoardBossAgainBtn{border:2px solid #1c7b8c;background:linear-gradient(rgba(30,211,227,.95),rgba(28,140,159,.95));color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 0 #155e6b}
 /* ================================================================
-   v326: Puzzle Quest — map shifts are above (.q-head 56px,
-   .q-back 28px, .q-play bottom 36px). Below: the puzzle-screen
+   v326: Puzzle Quest — map shifts are above (.q-head 62px as of
+   v327, .q-back 28px, .q-play bottom 36px). Below: the puzzle-screen
    forest (levels + boss), the advance hint, the boss row
    (pill left, taunt bubble, Caesar), the blue Exit, and the
    post-boss ending overlay.
@@ -3300,7 +3317,7 @@ body.duo-open-l:has(#homeScreen:not(.hidden)) .tab-bar{max-width:min(800px,100vw
    vertical centre — the pill's, measured live by
    questAlignBossRow (foe top = centre - 36, bubble top = centre
    with translateY(-50%)). */
-#puzzleBoardScreen.quest-boss #puzzleTimerPill{align-self:flex-start;margin-left:0;margin-right:auto;gap:0}
+#puzzleBoardScreen.quest-boss #puzzleTimerPill{align-self:flex-start;margin-left:0;margin-right:auto;gap:0;border:2px solid #03eaff}
 #puzzleBoardScreen.quest-boss #puzzleTimerPct{display:none}
 #puzzleBoardScreen .q-boss-foe{position:absolute;right:24px;width:72px;height:100px;z-index:3;pointer-events:none;display:none}
 #puzzleBoardScreen.quest-boss .q-boss-foe{display:block}
@@ -3310,17 +3327,49 @@ body.duo-open-l:has(#homeScreen:not(.hidden)) .tab-bar{max-width:min(800px,100vw
 #puzzleBoardScreen .q-boss-taunt{position:absolute;left:145px;width:140px;z-index:3;pointer-events:none;background:#fff;color:#1a1d24;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;line-height:1.35;text-align:center;transform:translateY(-50%);display:none}
 #puzzleBoardScreen.quest-boss .q-boss-taunt{display:block}
 #puzzleBoardScreen .q-boss-taunt::after{content:"";position:absolute;top:50%;right:-6px;width:12px;height:12px;margin-top:-6px;background:#fff;transform:rotate(45deg)}
-/* Exit turns Play-button blue once the current quest attempt has
-   scored 100 (same gradient/border/white text as .q-play and
-   #questBossAgainBtn). Daily Exit is untouched. */
-#puzzleBoardExitBtn.quest-exit-blue{background:linear-gradient(rgba(30,211,227,.95),rgba(28,140,159,.95));border-color:#1c7b8c;color:#fff}
-/* "Caesar reigns!" — the second line of the "Caesar wins!"
-   overlay, shown only on a timeout loss. */
-.quest-boss-lose-sub{font-size:18px;font-weight:700;color:#e8ecf1;margin-top:14px;text-shadow:0 2px 8px rgba(0,0,0,.8)}
+/* v327 (Jeff, Dec 19, 2026): Exit turns the IN-GAME PLAY BUTTON's
+   exact solid blue once the current quest attempt has scored 100
+   — #playBtn.play-valid (style.css:444): background #03eaff, text
+   #1a1d24, border #03eaff. NO gradient (v326's gradient is gone).
+   Daily Exit is untouched. */
+#puzzleBoardExitBtn.quest-exit-blue{background:#03eaff;border-color:#03eaff;color:#1a1d24}
 /* Post-boss ending overlay — "More quests coming soon!", centred
    on the map, stays until tapped. */
 .quest-ending-overlay{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(8,18,10,.5);cursor:pointer}
 .quest-ending-text{font-size:24px;font-weight:800;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.8);text-align:center;padding:0 24px}
+/* ================================================================
+   v327 (Jeff, Dec 19, 2026): the revised shorter Upgrade-to-Pro
+   banner (item 1 quest limit + item 2 review-Optimal overlay).
+   Values copied from the approved rendering
+   (upgrade-pro-banner-quest-limit.html): the card is 270px wide,
+   content-sized (~356px tall), gem straddling the top edge, and the
+   inner content reuses the live .sub-* rules byte-for-byte — only
+   the container (.upb-card) and its tightened spacings are new.
+   The dim is rgba(8,18,10,.68), darker than the ending overlay's
+   .5 so the white line pops. The quest banner's wrap is
+   pointer-events:none with the card pointer-events:auto, so a tap
+   on the dim (outside the card) dismisses it.
+   ================================================================ */
+.upb-dim{position:absolute;inset:0;z-index:30;background:rgba(8,18,10,.68);cursor:pointer}
+.upb-wrap{position:absolute;inset:0;z-index:31;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:42px;pointer-events:none}
+.upb-line{width:270px;max-width:270px;text-align:center;color:#fff;font-size:19px;font-weight:700;line-height:1.4;text-shadow:0 2px 8px rgba(0,0,0,.8)}
+.upb-card{position:relative;width:270px;background:#000;border:3px solid #ffd166;border-radius:18px;isolation:isolate;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:30px 16px 16px;pointer-events:auto}
+.upb-card .sub-pill{margin-top:14px}
+.upb-card .sub-features{margin-top:16px}
+.upb-card .sub-feature{margin-bottom:10px}
+.upb-card .sub-feature:last-child{margin-bottom:0}
+.upb-card .sub-price{margin-top:16px}
+.upb-card .sub-btn{margin-top:16px}
+/* The review-Optimal banner: hidden on the normal Subscription
+   screen, centred by the overlay's flex column when .pro-overlay
+   is on (see the overlay rules above). margin-top:30px clears the
+   gem that straddles the card's top edge. */
+#proOverlayBanner{display:none}
+#proOverlayBanner .upb-card{margin-top:30px}
+/* The post-boss chevron (item 4): a slow gold flash on the path
+   beyond the boss node, forever once the boss is beaten. */
+.q-next-chev{animation:qChevFlash 2.2s ease-in-out infinite}
+@keyframes qChevFlash{0%,100%{opacity:1}50%{opacity:.3}}
 /* The puzzle-screen forest uses the same gentle motion as the map
    (trees sway, fireflies twinkle, butterflies flutter, Caesar
    sways and blinks). The scared face's eyes never blink. */

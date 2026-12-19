@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 326;
+const APP_VERSION = 327;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -546,10 +546,19 @@ function endPuzzleEntryCountdown() {
   puzzleClearEntryCountdown();
   if (!st) return;
   // The 2:00 window starts when the board populates, not during
-  // the countdown.
-  puzzleTimerStartMs(st.dateKey);
+  // the countdown. Daily: the day's window (puzzleTimerStartMs).
+  // v327: a boss fight starts its OWN wall clock here instead
+  // (questTimerStartMs, idempotent — the single write for a fresh
+  // attempt, so the 5s countdown never eats into the 2 minutes).
+  // A Daily dateKey must never reach the quest timer store, and a
+  // boss attempt key must never reach the daily timer store.
+  if (st.quest) { if (st.isBoss && !st.timerDone) questTimerStartMs(st.bossAttemptKey); }
+  else puzzleTimerStartMs(st.dateKey);
   renderPuzzleBoard();
-  if (st.isToday && !st.timerDone) puzzleStartTimerInterval();
+  // v327: the boss interval starts here too (openQuestPuzzle defers
+  // it while the countdown runs).
+  if (st.quest) { if (st.isBoss && !st.timerDone) puzzleStartTimerInterval(); }
+  else if (st.isToday && !st.timerDone) puzzleStartTimerInterval();
 }
 // v195: lock the day's score at the end of the timed window (or the
 // moment the optimal word lands). The best % within the window is
@@ -723,6 +732,12 @@ function questState() {
   if (!Number.isInteger(s.bossPos) || s.bossPos < 0 || s.bossPos > 9) { s.bossPos = 0; dirty = true; }
   if (typeof s.bossBeaten !== 'boolean') { s.bossBeaten = false; dirty = true; }
   if (typeof s.bossEndingSeen !== 'boolean') { s.bossEndingSeen = false; dirty = true; }
+  // v327: beatenToday — the nodes beaten today (local date key) for
+  // the Free one-per-day gate: any beaten node that day consumes
+  // it, and Play on any OTHER node shows the limit banner. hintDay
+  // — the local date key the quest Hint was last used (one per day).
+  if (!s.beatenToday || typeof s.beatenToday !== 'object' || !Array.isArray(s.beatenToday.nodes)) { s.beatenToday = { day: '', nodes: [] }; dirty = true; }
+  if (typeof s.hintDay !== 'string') { s.hintDay = ''; dirty = true; }
   if (!Number.isInteger(s.selected) || s.selected < 1 || s.selected > 10) { s.selected = questUnlocked(s); dirty = true; }
   if (dirty) questWrite(s);
   return s;
@@ -820,11 +835,31 @@ async function questSyncFromServer() {
 }
 // ---------- v325: the forest map ----------
 let questPendingHop = null; // {from, to} — set when a level is beaten, consumed on map return
+let questHopRunning = false; // v327: hop lock — node taps + Play wait out a hop
 let questFrogTimer = null;
 let questFrogPos = { x: 0, y: 0 };
 const QUEST_FROG_SPOTS = [[0,0],[-30,-6],[18,4],[-12,10],[28,-4],[-38,2],[8,12]];
-function questSelectLabel(n) { return 'Level 1.' + n + ' • Forest'; }
-function questPlayLabel(n) { return 'Play 1.' + n; }
+// v327 (Jeff, Dec 19, 2026): the Free one-quest-per-day gate. ANY
+// beaten node today (levels 1-9 or the boss) consumes the day; Play
+// on any OTHER node then shows the limit banner instead of starting.
+// Playing without beating does not consume it. Pro bypasses. The
+// beaten node itself may be replayed (same-node Play always starts).
+function questGateBlocked() {
+  if (me && me.pro) return false;
+  const s = questState();
+  const today = localDateKey(new Date());
+  if (!s.beatenToday || s.beatenToday.day !== today) return false;
+  if (s.beatenToday.nodes.indexOf(s.selected) !== -1) return false;
+  return s.beatenToday.nodes.length > 0;
+}
+function questShowLimitBanner() { const o = $('questLimitOverlay'); if (o) o.classList.remove('hidden'); }
+function questHideLimitBanner() { const o = $('questLimitOverlay'); if (o) o.classList.add('hidden'); }
+function questSelectLabel(n) { return n === 10 ? 'Level 1 Boss • Forest' : 'Level 1.' + n + ' • Forest'; }
+// v327 (Jeff, Dec 19, 2026): the boss node's Play button reads
+// "Play Boss" — levels 1-9 keep "Play 1.x". (The map title above
+// it reads "Level 1 Boss • Forest" for the boss, per the same
+// follow-up.)
+function questPlayLabel(n) { return n === 10 ? 'Play Boss' : 'Play 1.' + n; }
 function questPlaceKnightAt(x, y, lift) {
   const km = $('knightMover'); if (!km) return;
   // The knight <use> sits at node 1 in the SVG; the mover group
@@ -850,13 +885,19 @@ function renderQuestMap(hideCompletedLevel, knightAtLevel) {
       const circ = document.createElementNS(NS, 'circle');
       circ.setAttribute('cx', x); circ.setAttribute('cy', y); circ.setAttribute('r', 21);
       circ.setAttribute('fill', done ? '#03eaff' : (isCurrent ? '#262a33' : '#2e323c'));
-      circ.setAttribute('stroke', done ? '#0e7490' : (isCurrent ? '#ffd166' : '#6b6f78'));
-      circ.setAttribute('stroke-width', (done || isCurrent) ? 3 : 2.5);
+      // v327 (Jeff, Dec 19, 2026): the gold ring marks an UNSOLVED
+      // UNLOCKED node — whether the knight stands on it or not.
+      // Locked nodes keep the grey ring; solved nodes keep the
+      // dark-blue ring. (Before: the ring marked the knight's node.)
+      circ.setAttribute('stroke', done ? '#0e7490' : (n <= unlocked ? '#ffd166' : '#6b6f78'));
+      circ.setAttribute('stroke-width', (done || n <= unlocked) ? 3 : 2.5);
       g.appendChild(circ);
-      // v3 rendering: locked nodes show the grey number AND the corner
-      // lock; node 1 carries no number at all (the knight stands on it
-      // and the '1' peeked below his boots).
-      if (n !== 1) {
+      // v327 (Jeff, Dec 19, 2026): node 1 shows its number centred
+      // like every other node — the knight covers the centre of
+      // whichever node he stands on, exactly like nodes 2-9, and the
+      // number shows once he moves off. (v3 left it a plain ring and
+      // the '1' peeked below his boots as a stray line.)
+      {
         const t = document.createElementNS(NS, 'text');
         t.setAttribute('x', x); t.setAttribute('y', y + 6); t.setAttribute('text-anchor', 'middle');
         t.setAttribute('font-size', '16'); t.setAttribute('font-weight', '800');
@@ -875,18 +916,28 @@ function renderQuestMap(hideCompletedLevel, knightAtLevel) {
       hit.setAttribute('fill', 'transparent');
       hit.style.cursor = locked ? 'default' : 'pointer';
       hit.addEventListener('click', () => {
-        if (questEndingRunning || locked) return;
+        // v327: tapping a node HOPS the knight there (always 1.5s
+        // total via questRunHop), never a teleport — and a tap while
+        // a hop is running is ignored.
+        if (questEndingRunning || questHopRunning || locked) return;
         hapticLight();
-        const st2 = questState(); st2.selected = n; questWrite(st2);
-        renderQuestMap();
+        const st2 = questState();
+        const from = st2.selected;
+        st2.selected = n; questWrite(st2);
+        if (from === n) { renderQuestMap(); return; }
+        questRunHop(from, n);
       });
       g.appendChild(hit);
     }
     // Boss node: the gorilla circle itself is static SVG (light
     // grey fill, v325 — so the black gorilla stands out). The tap
-    // target IS the boss circle + badge (onclick properties,
-    // re-assigned each render): a hit circle in #questNodes would
-    // sit UNDER the gorilla in paint order and never receive the tap.
+    // target is the #questBossHit circle in the static markup (see
+    // below) — a hit circle in #questNodes would sit UNDER the
+    // gorilla in paint order and never receive the tap, and the
+    // circle + badge onclicks alone never saw taps on the gorilla
+    // face itself (v327 bug: the face <use> and the ring circle
+    // paint OVER #questBossCircle and swallow the tap — the circle
+    // has no children, so nothing bubbled to its onclick).
     // v326: a BEATEN boss is no longer the big circle at all — the
     // static circle + badge hide for good and #questNodes renders
     // his pfp at normal node size: the gorilla face clipped in an
@@ -896,16 +947,24 @@ function renderQuestMap(hideCompletedLevel, knightAtLevel) {
     const bossDone = s.completed.includes(10) && 10 !== hideCompletedLevel;
     const bc = $('questBossCircle');
     const badge = $('questBossBadge');
+    const bossHit = $('questBossHit');
     const bossLocked = unlocked < 10 && !bossDone;
     const bossTap = () => {
-      if (questEndingRunning || bossLocked) return;
+      // v327: the boss tap hops like a node tap (1.5s total).
+      if (questEndingRunning || questHopRunning || bossLocked) return;
       hapticLight();
-      const st2 = questState(); st2.selected = 10; questWrite(st2);
-      renderQuestMap();
+      const st2 = questState();
+      const from = st2.selected;
+      st2.selected = 10; questWrite(st2);
+      if (from === 10) { renderQuestMap(); return; }
+      questRunHop(from, 10);
     };
     if (bossDone) {
       if (bc) bc.style.display = 'none';
       if (badge) badge.style.display = 'none';
+      // v327: the big-node hit circle hides with the big node — the
+      // beaten pfp carries its own hit circle (ph, below).
+      if (bossHit) bossHit.style.display = 'none';
       const pg = document.createElementNS(NS, 'g');
       const pc = document.createElementNS(NS, 'circle');
       pc.setAttribute('cx', 320); pc.setAttribute('cy', 165); pc.setAttribute('r', 21);
@@ -939,6 +998,38 @@ function renderQuestMap(hideCompletedLevel, knightAtLevel) {
     } else {
       if (bc) { bc.style.display = ''; bc.setAttribute('fill', '#d3d6da'); bc.setAttribute('stroke', '#ffd166'); bc.onclick = bossTap; bc.style.cursor = bossLocked ? 'default' : 'pointer'; }
       if (badge) { badge.style.display = ''; badge.onclick = bossTap; badge.style.cursor = bossLocked ? 'default' : 'pointer'; }
+      // v327 (Jeff, Dec 19, 2026): the boss tap fix — #questBossHit
+      // is a transparent r=40 circle in the static SVG, painted
+      // ABOVE the gorilla face and the ring, so the whole boss node
+      // is tappable (the old circle + badge onclicks only fired on
+      // the badge and on transparent gaps in the gorilla). Locked
+      // stays unresponsive: bossTap itself returns early when
+      // bossLocked, and the cursor stays default.
+      if (bossHit) { bossHit.style.display = ''; bossHit.onclick = bossTap; bossHit.style.cursor = bossLocked ? 'default' : 'pointer'; }
+    }
+    // v327 (Jeff, Dec 19, 2026): the post-boss chevron — a slow-
+    // flashing gold chevron on the path beyond the boss node, up
+    // toward the top edge, forever once the boss is beaten (after
+    // the ending overlay is dismissed: bossEndingSeen gates it).
+    // Clicking it re-opens the "More quests coming soon!" overlay.
+    // Position (352,85) sits on the teaser path between the boss
+    // (320,165) and the locked teaser node (366,6).
+    if (s.bossBeaten && s.bossEndingSeen) {
+      const cg = document.createElementNS(NS, 'g');
+      cg.setAttribute('class', 'q-next-chev');
+      const cp = document.createElementNS(NS, 'path');
+      cp.setAttribute('d', 'M-11 9 L0 -9 L11 9');
+      cp.setAttribute('transform', 'translate(352,85)');
+      cp.setAttribute('fill', 'none'); cp.setAttribute('stroke', '#ffd166');
+      cp.setAttribute('stroke-width', '3.5'); cp.setAttribute('stroke-linejoin', 'round');
+      cp.setAttribute('stroke-linecap', 'round');
+      cg.appendChild(cp);
+      const ch = document.createElementNS(NS, 'circle');
+      ch.setAttribute('cx', 352); ch.setAttribute('cy', 85); ch.setAttribute('r', 26);
+      ch.setAttribute('fill', 'transparent'); ch.style.cursor = 'pointer';
+      ch.addEventListener('click', () => { hapticLight(); questShowEndingOverlay(); });
+      cg.appendChild(ch);
+      g.appendChild(cg);
     }
   }
   questPlaceKnight(sel);
@@ -948,21 +1039,35 @@ function renderQuestMap(hideCompletedLevel, knightAtLevel) {
   const sword = $('questSwordPlant');
   if (sword) sword.style.display = (s.bossBeaten && s.bossEndingSeen) ? '' : 'none';
 }
+// v327 (Jeff, Dec 19, 2026): the knight hops ANY time he moves
+// between spaces — a node tap hops him there, not just the post-win
+// hop — and the whole move ALWAYS takes exactly 1.5s: the waypoint
+// list is built across every intermediate node (forward segments,
+// reversed for backward jumps) and the per-hop time scales with the
+// distance (1500ms / total hops), so far jumps are fast hops.
 function questRunHop(from, to) {
-  const seg = QUEST_HOP_WP[from - 1];
-  if (!seg) { renderQuestMap(); return; }
-  // The hop starts from the pre-win picture: the beaten node
-  // still reads current (not blue yet) and the knight stands on
-  // it; the node turns blue only once the hop lands (the final
+  if (from === to) { renderQuestMap(); return; }
+  const wps = [];
+  if (to > from) {
+    for (let n = from; n < to; n++) { const seg = QUEST_HOP_WP[n - 1]; if (seg) wps.push(...seg); }
+  } else {
+    for (let n = from - 1; n >= to; n--) { const seg = QUEST_HOP_WP[n]; if (seg) wps.push(...seg.slice().reverse()); }
+  }
+  if (!wps.length) { renderQuestMap(); return; }
+  // The hop starts from the pre-move picture: the node being left
+  // still reads current (not blue yet) and the knight stands on it;
+  // the node turns blue only once the hop lands (the final
   // renderQuestMap, with the completed set as saved).
   renderQuestMap(from, from);
+  questHopRunning = true;
+  const hopMs = 1500 / (wps.length - 1);
   let i = 0;
   const step = () => {
-    if (i >= seg.length - 1) { renderQuestMap(); return; }
-    const a = seg[i], b = seg[i + 1];
+    if (i >= wps.length - 1) { questHopRunning = false; renderQuestMap(); return; }
+    const a = wps[i], b = wps[i + 1];
     const t0 = performance.now();
     const frame = (now) => {
-      const p = Math.min(1, (now - t0) / 300);
+      const p = Math.min(1, (now - t0) / hopMs);
       const x = a[0] + (b[0] - a[0]) * p, y = a[1] + (b[1] - a[1]) * p;
       questPlaceKnightAt(x, y, Math.sin(Math.PI * p) * 16);
       if (p < 1) requestAnimationFrame(frame);
@@ -1069,9 +1174,14 @@ function questFrogHop() {
 // ---------- v325: quest play (reuses the Daily Puzzle screen) ----------
 async function openQuestPuzzle() {
   if (questEndingRunning) return; // v326: no puzzle opens mid-ending
+  // v327: the Free one-per-day gate — Play on any node other than
+  // one beaten today shows the limit banner instead of starting.
+  // (Same-node replays are allowed: questGateBlocked returns false
+  // when the selected node is in today's beaten list.)
+  if (questGateBlocked()) { questShowLimitBanner(); return; }
+  if (questHopRunning) return; // v327: no puzzle opens mid-hop
   questClearFrogTimer();
   puzzleClearEntryCountdown(); // v326: a stale daily countdown (board hidden, rack blank) must never leak onto a quest board
-  const loseOv = $('questBossLose'); if (loseOv) loseOv.classList.add('hidden'); // v326: a stale "Caesar wins!" must never cover a fresh attempt
   const s = questState();
   const level = s.selected;
   const isBoss = level === 10;
@@ -1101,27 +1211,15 @@ async function openQuestPuzzle() {
   const dateEl = $('puzzleBoardDate');
   if (dateEl) dateEl.textContent = isBoss ? 'Caesar' : 'Level 1.' + level;
   const st2 = questState();
-  // v326: replaying a beaten level 1-9 re-deals a FRESH RANDOM rack
-  // (Jeff: "retracted randomly" — read as re-dealt/redrawn) — a new
-  // play, not the solved one. The board stays the fixed puzzle
-  // board; first play keeps the fixed same-for-everyone rack. The
-  // replay's optimal is computed live with the exhaustive engine
-  // (localEngine.findMoves — the Fishstick engine), because the
-  // fixed optimalScore belongs to the fixed rack. findMoves reads
-  // premiums off board.__premiums, so they are attached first.
+  // v327 (Jeff, Dec 19, 2026) REVERSES the v326 replay re-deal:
+  // the deck must be THE SAME when you re-access a completed
+  // puzzle, and the same for all users all the time on that puzzle.
+  // A replay of a beaten level 1-9 now loads the FIXED board +
+  // FIXED rack from quest-puzzles.json, exactly as on first play —
+  // never a random rack. (The v326 drawRack/findMoves re-deal block
+  // is gone.) The boss's shuffled no-repeat queue is untouched.
   const isReplay = !isBoss && st2.completed.includes(level) && st2.best[key] != null;
-  let sessionPuzzle = entry.puzzle, sessionRack = entry.puzzle.rack;
-  if (isReplay && localEngine) {
-    const fresh = localEngine.drawRack();
-    const base = puzzleBoardBase(entry);
-    base.__premiums = entry.puzzle.premiums;
-    let moves = null;
-    try { moves = localEngine.findMoves(base, fresh, false, false) || []; } catch { moves = []; }
-    if (moves.length && moves[0] && moves[0].score > 0) {
-      sessionRack = fresh;
-      sessionPuzzle = Object.assign({}, entry.puzzle, { rack: fresh, optimalScore: moves[0].score, optimalWord: moves[0].mainWord || entry.puzzle.optimalWord });
-    }
-  }
+  const sessionPuzzle = entry.puzzle, sessionRack = entry.puzzle.rack;
   const played = st2.best[key] != null && !isReplay;
   puzzleBoardState = {
     entry, dateKey: key, questKey: key, quest: true, questLevel: level, isBoss, bossAttemptKey: attemptKey,
@@ -1136,15 +1234,28 @@ async function openQuestPuzzle() {
   // v326: a fresh boss attempt starts stern and silent.
   const foe = $('questBossFoe'); if (foe) foe.classList.remove('scared');
   const taunt = $('questBossTaunt'); if (taunt) { taunt.classList.add('hidden'); taunt.textContent = ''; }
-  // Boss: the 2:00 window starts on first open of THIS attempt
-  // and is wall-clock persisted (see questTimerStartMs). An
-  // attempt whose window already ran out opens straight into
-  // the "Caesar wins!" state — Play Again is the way forward.
+  // Boss: the 2:00 window is wall-clock persisted (see
+  // questTimerStartMs). An attempt whose window already ran out
+  // opens straight into the "Caesar wins!" state — Play Again is
+  // the way forward.
+  // v327 (Jeff, Dec 19, 2026): a FRESH boss fight starts with the
+  // 5-second countdown — the Daily entry countdown, same overlay
+  // (big 96px number over a dim) — board and rack stay hidden
+  // until it ends, and the 2:00 starts only when the board
+  // populates (endPuzzleEntryCountdown calls questTimerStartMs
+  // then, so the countdown never eats into the 2 minutes).
+  // Re-entering an attempt whose window is already running skips
+  // the countdown (the clock is already ticking); an expired
+  // window opens straight into "Caesar wins!" with no countdown.
+  // Levels 1-9 are unaffected (no countdown there).
+  let bossCountdown = false;
   if (isBoss) {
-    questTimerStartMs(attemptKey);
     if (questTimerRemainingMs(attemptKey) <= 0 && !st2.completed.includes(10)) {
       puzzleBoardState.timerDone = true;
       puzzleBoardState.bossLost = true;
+    } else if (questTimerStarts()[attemptKey] == null) {
+      bossCountdown = true;
+      puzzleCounting = true; $('puzzleBoardScreen').classList.add('counting');
     }
   }
   let bestCells = null;
@@ -1155,31 +1266,47 @@ async function openQuestPuzzle() {
   }
   renderPuzzleBoard();
   if (bestCells) puzzleShowBubble(puzzleBoardState.bestScore, bestCells);
-  if (isBoss && !puzzleBoardState.timerDone) puzzleStartTimerInterval();
+  // v327: a fresh boss fight counts down first — the 2:00 interval
+  // starts at the countdown's end (endPuzzleEntryCountdown), not
+  // here, so the pill still reads 2:00 when the board appears.
+  if (bossCountdown) startPuzzleEntryCountdown();
+  else if (isBoss && !puzzleBoardState.timerDone) puzzleStartTimerInterval();
   else puzzleClearTimerInterval();
-  if (puzzleBoardState.bossLost) questShowBossLose();
+  // v327: an expired window opens straight into the inline loss
+  // state (status, bubble, blank board/rack, Exit + Play Again) —
+  // the "Caesar wins!" overlay is gone.
+  if (puzzleBoardState.bossLost) questBossLossView();
 }
 function closeQuestPuzzle() {
   puzzleClearTimerInterval();
   puzzleClearEntryCountdown();
   questClearFrogTimer();
-  const lose = $('questBossLose'); if (lose) lose.classList.add('hidden');
   openQuestMap();
 }
-function questShowBossLose() { const o = $('questBossLose'); if (o) o.classList.remove('hidden'); }
+// v327 (Jeff, Dec 19, 2026): the boss loss is INLINE on the puzzle
+// screen now — the "Caesar wins!" overlay is gone. The shared
+// presentation for the live expiry and the expired-window open:
+// the taunt bubble stays up reading "Caesar reigns!" (the 0:00
+// taunt — never hidden the way the win hides it), Caesar's face
+// stays stern (the scared win face is never applied here), and
+// the pill hides. The status ("Caesar wins."), the blank board +
+// rack, and the reduced dock (Exit + blue Play Again) are rendered
+// by renderPuzzleBoard from st.bossLost.
+function questBossLossView() {
+  const taunt = $('questBossTaunt');
+  if (taunt) { taunt.textContent = 'Caesar reigns!'; taunt.classList.remove('hidden'); }
+  const pill = $('puzzleTimerPill'); if (pill) pill.classList.add('hidden');
+}
 // Boss loss: the 2:00 ran out without the optimal move. The
-// board freezes (puzzleLiveValidate early-returns on bossLost)
-// and the overlay offers Exit or Play Again.
+// board freezes (puzzleLiveValidate early-returns on bossLost).
 function questBossLose() {
   const st = puzzleBoardState; if (!st || !st.quest || !st.isBoss) return;
   if (st.bossLost) return;
   st.timerDone = true;
   st.bossLost = true;
   puzzleClearTimerInterval();
-  const taunt = $('questBossTaunt'); if (taunt) taunt.classList.add('hidden');
-  const pill = $('puzzleTimerPill'); if (pill) pill.classList.add('hidden');
+  questBossLossView();
   renderPuzzleBoard();
-  questShowBossLose();
 }
 // Play Again advances to the NEXT boss puzzle in the queue (a
 // fresh 2:00). After the 10th attempt the queue reshuffles.
@@ -1218,6 +1345,13 @@ function questRecordPlay(res) {
   const hitOptimal = score >= st.puzzle.optimalScore;
   let bossJustBeat = false;
   if (hitOptimal && !s.completed.includes(st.questLevel)) {
+    // v327: a NEW completion consumes the Free day — record the node
+    // under today's local date key (a fresh day resets the list).
+    // Replays never reach here (early return above), so replaying a
+    // beaten level does not consume the day.
+    const today = localDateKey(new Date());
+    if (!s.beatenToday || s.beatenToday.day !== today) s.beatenToday = { day: today, nodes: [] };
+    if (s.beatenToday.nodes.indexOf(st.questLevel) === -1) s.beatenToday.nodes.push(st.questLevel);
     const firstTime = st.questLevel === questUnlocked(s);
     s.completed.push(st.questLevel);
     s.completed.sort((a, b) => a - b);
@@ -1426,6 +1560,15 @@ function puzzleBoardBase(entry) {
   for (const [r, c, l] of entry.puzzle.board) board[r][c] = l;
   return board;
 }
+// v327: the puzzle board as showDefinition reads it — the fixed
+// tiles overlaid with the placed tiles (a copy, never the live
+// board, so showDefinition's reveal-overlay step can't mutate it).
+function puzzleBoardLetters() {
+  const st = puzzleBoardState; if (!st) return null;
+  const bd = st.board.map(row => row.slice());
+  for (const p of st.placed) bd[p.row][p.col] = p.letter;
+  return bd;
+}
 function renderPuzzleBoard() {
   const st = puzzleBoardState; if (!st) return;
   if (puzzleDragLive) return; // never rebuild mid-drag (would detach the captured tile)
@@ -1447,7 +1590,21 @@ function renderPuzzleBoard() {
     cell.className = 'cell' + (prem ? ' ' + prem : '') + (fixed ? ' fixed-tile' : '') + (st.hintCells && st.hintCells.has(r + ',' + c) ? ' opt-hint' : '');
     cell.dataset.r = r; cell.dataset.c = c;
     cell.textContent = fixed ? '' : (prem || '');
-    if (fixed) { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = tileSVG(fixed, false, false, 'board'); cell.appendChild(t); }
+    if (fixed) {
+      const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = tileSVG(fixed, false, false, 'board');
+      // v327 (Jeff, Dec 19, 2026): definitions work in the puzzle
+      // screens (quest + Daily — the board is shared) — the same
+      // pointerdown pattern as a game's fixed tiles: if a popover
+      // is already open the tap only dismisses it, otherwise the
+      // tap opens the definition (fixed tiles only — a tap on a
+      // placed tile recalls it, as in the game).
+      t.addEventListener('pointerdown', () => {
+        if (!$('defPopover').classList.contains('hidden')) return;
+        defJustOpened = true;
+        showDefinition(r, c, puzzleBoardLetters());
+      });
+      cell.appendChild(t);
+    }
     // v143: a placed tile looks exactly like a pending tile in a real
     // game — the game's .tile.pending gold outline.
     else if (placed) { const t = document.createElement('div'); t.className = 'tile pending'; t.innerHTML = tileSVG(placed.letter, false, false, 'board', 'gold'); enablePuzzlePlacedDrag(t, placed); cell.appendChild(t); }
@@ -1461,11 +1618,12 @@ function renderPuzzleBoard() {
     rackEl.innerHTML = '';
     // v197: during the first-entry countdown the rack is blank slots
     // (no letters) — the same as renderGame during countdownActive.
-    if (puzzleCounting) {
+    // v327: a lost boss fight blanks the rack the same way.
+    if (puzzleCounting || st.bossLost) {
       for (let idx = 0; idx < 6; idx++) { const s = document.createElement('div'); s.className = 'tile empty'; rackEl.appendChild(s); }
     }
     st.rack.forEach((t, i) => {
-      if (puzzleCounting) return;
+      if (puzzleCounting || st.bossLost) return;
       if (t.used) { const e = document.createElement('div'); e.className = 'tile empty'; rackEl.appendChild(e); return; }
       const d = document.createElement('div'); d.className = 'tile'; d.dataset.idx = i;
       d.innerHTML = tileSVG(t.ch, false, false, 'rack', st.selected === i ? 'gold' : null);
@@ -1533,6 +1691,23 @@ function renderPuzzleBoard() {
   // (below, beside puzzleLiveValidate) — the live validation changes
   // lastScore AFTER this render, so it refreshes them too.
   puzzleUpdateHintShareButtons();
+  // v327: the quest Hint button (right of Shuffle, quest only) —
+  // blue border until used that day, grey + unclickable after.
+  questHintButtonState();
+  // v327: a lost boss fight reduces the dock to Exit + Play Again
+  // (blue) — Recall, Shuffle and the quest Hint go away — and the
+  // screen carries .boss-lost so the board blanks (tiles +
+  // premiums + bubble hidden by CSS, mirroring .counting).
+  const bossLost = !!(st.quest && st.isBoss && st.bossLost);
+  const scrBL = $('puzzleBoardScreen');
+  if (scrBL) scrBL.classList.toggle('boss-lost', bossLost);
+  const againBtn = $('puzzleBoardBossAgainBtn');
+  if (againBtn) againBtn.classList.toggle('hidden', !bossLost);
+  if (bossLost) {
+    if (recall) recall.classList.add('hidden');
+    if (shuffle) shuffle.classList.add('hidden');
+    const qhintBtn = $('puzzleBoardQuestHintBtn'); if (qhintBtn) qhintBtn.classList.add('hidden');
+  }
   // v195: the timer pill (today, window running) vs the locked score
   // (today, window over — or a past puzzle, whose window is long
   // over). The pill shows the live clock + the best % so far; the
@@ -1726,8 +1901,15 @@ function puzzleUpdateStatusEl() {
   const st = puzzleBoardState; if (!st) return;
   const status = $('puzzleBoardStatus');
   if (!status) return;
+  // v327: a lost boss fight reads "Caesar wins." — it beats the
+  // optimal ("That's it!") too: a replayed boss puzzle can carry
+  // a restored best at the optimal, and the loss still wins.
+  if (st.quest && st.isBoss && st.bossLost) { status.textContent = 'Caesar wins.'; status.className = 'status puzzle-status'; return; }
   const hitOptimal = st.lastScore != null && st.lastScore >= st.puzzle.optimalScore;
-  status.textContent = hitOptimal ? "That's it!" : (st.msg || 'Find the best move.');
+  // v327: while a quest Hint is active the status line reads
+  // "Optimal move uses the highlighted space." — unless a live
+  // message (invalid word, no moves) or the optimal itself wins.
+  status.textContent = hitOptimal ? "That's it!" : (st.msg || (st.questHint ? 'Optimal move uses the highlighted space.' : 'Find the best move.'));
   status.className = 'status puzzle-status';
 }
 // v150: the strength bar tracks the currently placed word and moves
@@ -1754,10 +1936,21 @@ function puzzleUpdateStrengthBar() {
     const half = Math.round(knob.offsetWidth / 2) || 22;
     knob.style.left = 'clamp(' + half + 'px, ' + Math.min(100, p) + '%, calc(100% - ' + half + 'px))';
   }
-  // v326: in Quest, Exit turns Play-button blue once the current
-  // attempt has scored 100 (lastPct >= 100). Daily Exit is untouched.
+  // v327 (Jeff, Dec 19, 2026): in Quest, Exit turns solid blue
+  // (the in-game Play button's valid style, #playBtn.play-valid)
+  // once the current attempt has scored 100 (lastPct >= 100) and
+  // its label becomes "Advance" — "Exit" before solving. The
+  // label is set unconditionally so a solved quest puzzle never
+  // leaks an "Advance" into Daily.
   const exitBtn = $('puzzleBoardExitBtn');
-  if (exitBtn) exitBtn.classList.toggle('quest-exit-blue', !!st.quest && st.lastPct != null && st.lastPct >= 100);
+  // v327: a lost boss fight is never "solved" for the label — the
+  // dock Exit must read "Exit" (not "Advance") even when a
+  // restored best sits at the optimal.
+  const solved = !!st.quest && st.lastPct != null && st.lastPct >= 100 && !(st.isBoss && st.bossLost);
+  if (exitBtn) {
+    exitBtn.classList.toggle('quest-exit-blue', solved);
+    exitBtn.textContent = solved ? 'Advance' : 'Exit';
+  }
 }
 function puzzleHideBubble() { document.querySelectorAll('#puzzleBoard .play-bubble').forEach(e => { if (e.parentElement) e.parentElement.style.zIndex = ''; e.remove(); }); }
 function puzzleShowBubble(score, mainCells) {
@@ -1856,6 +2049,9 @@ function puzzleLiveValidate() {
   // disabled then). puzzleBoardHintSet(false) strips the outlines
   // at once; the re-render keeps them off.
   if (st.hintStage === 'hinted' && st.lastScore >= st.puzzle.optimalScore) { st.hintStage = null; st.hintCells = null; puzzleBoardHintSet(false); }
+  // v327: the same solve-clear for a quest Hint — the optimal is
+  // played, the gold cell and the status line go away with it.
+  if (st.questHint && st.lastScore >= st.puzzle.optimalScore) { st.questHint = false; st.hintCells = null; puzzleBoardHintSet(false); }
   puzzleUpdateStrengthBar();
   puzzleShowBubble(res.score, res.mainCells);
   puzzleUpdateStatusEl();
@@ -2300,7 +2496,9 @@ function puzzleBoardRecall() {
   // is NOT 'hinted' (Hide's stage is 'revealed'; the auto-recall in
   // the Hint branch runs before any hint is set, so it clears as a
   // no-op there).
-  if (st.hintStage !== 'hinted') { st.hintStage = null; st.hintCells = null; puzzleBoardHintSet(false); }
+  // v327: the same for a quest Hint — a Recall must NOT hide the
+  // one-per-day gold cell (the hint was already spent).
+  if (st.hintStage !== 'hinted' && !st.questHint) { st.hintStage = null; st.hintCells = null; puzzleBoardHintSet(false); }
   renderPuzzleBoard();
   puzzleLiveValidate();
 }
@@ -2359,6 +2557,55 @@ function puzzleBoardHintSet(on) {
     if (!want && has) cell.className = parts.filter(x => x !== 'opt-hint').join(' ');
   });
 }
+// v327 (Jeff, Dec 19, 2026): the QUEST Hint button — one per day
+// across all quest puzzles, reset at midnight local (the same day
+// boundary as the Daily puzzle). Blue border (.controls button
+// enabled) until used that day, grey + unclickable after. The SURE?
+// confirm is armButton with penalty '1 per day' — the exact
+// in-game sure-confirm pattern (passBtn '-30s', forfeitBtn), so the
+// armed state reads SURE? with "1 per day" under it, red, for 3s.
+function questHintUsedToday() {
+  const s = questState();
+  return s.hintDay === localDateKey(new Date());
+}
+function questHintButtonState() {
+  const btn = $('puzzleBoardQuestHintBtn'); if (!btn) return;
+  const st = puzzleBoardState;
+  if (!st || !st.quest) { btn.classList.add('hidden'); return; }
+  btn.classList.remove('hidden');
+  const hitOptimal = st.lastScore != null && st.lastScore >= st.puzzle.optimalScore;
+  btn.disabled = questHintUsedToday() || hitOptimal || !!st.bossLost || puzzleCounting;
+  // The armed label (SURE? / 1 per day) belongs to armButton — a
+  // re-render mid-arm must not clobber it back to 'Hint'.
+  if (!armed[btn.id]) btn.textContent = 'Hint';
+}
+function questHintConfirm() {
+  const st = puzzleBoardState; if (!st || !st.quest) return;
+  if (questHintUsedToday()) return;
+  const mv = puzzleOptimalMove(st);
+  if (!mv) return;
+  // ONE space only: a random tile the optimal move actually PLACES
+  // (not the full word span — fixed board tiles are already visible).
+  const spots = (mv.placements || []).filter(p => p && p.row != null && p.col != null);
+  const cells = spots.length ? spots : (mv.highlightCells || mv.mainCells || []);
+  if (!cells.length) return;
+  const pick = cells[Math.floor(Math.random() * cells.length)];
+  const key = pick.row != null ? (pick.row + ',' + pick.col) : (pick[0] + ',' + pick[1]);
+  st.hintCells = new Set([key]);
+  st.questHint = true;
+  puzzleBoardHintSet(true);
+  const s = questState();
+  s.hintDay = localDateKey(new Date());
+  questWrite(s);
+  questHintButtonState();
+  // The hint line must actually SHOW on confirm: a stale live-
+  // validation message (e.g. "All tiles must be connected." from a
+  // tile placed before the hint) would otherwise outrank it in
+  // puzzleUpdateStatusEl. Later placements re-set st.msg normally,
+  // so fresh invalid feedback still wins after the confirm.
+  st.msg = '';
+  puzzleUpdateStatusEl();
+}
 // v214: Hint highlights the optimal word's cells (the move's
 // highlightCells — the full main-word span), and the button becomes
 // Reveal. Reveal recalls whatever is on the board, resets the rack
@@ -2370,7 +2617,9 @@ function puzzleBoardHintSet(on) {
 // Hide, which recalls the tiles and returns to Hint.
 function puzzleBoardHint() {
   const st = puzzleBoardState; if (!st) return;
-  if (st.quest) return; // v325: no Hint in Puzzle Quest.
+  if (st.quest) return; // v325: no Hint in Puzzle Quest — the quest
+  // Hint is a separate button (puzzleBoardQuestHintBtn) with its
+  // own once-a-day confirm (questHintConfirm, v327).
   // Belt-and-braces: the button is hidden until the puzzle is done,
   // so a tap before then is a no-op, like Share's guard.
   // v215: Hint is for ANY completed puzzle — the isToday guard is
@@ -2526,7 +2775,6 @@ async function openDailyPuzzle(dateKey) {
   // clears the quest screen mode (forest, pill slot, boss row).
   const scr = $('puzzleBoardScreen');
   if (scr) scr.classList.remove('quest-mode', 'quest-level', 'quest-boss');
-  const loseOv = $('questBossLose'); if (loseOv) loseOv.classList.add('hidden');
   const status = $('puzzleBoardStatus');
   // v150: while loading, the status shows the start-of-game default
   // (the status line only ever says one of the four puzzle messages).
@@ -2647,7 +2895,7 @@ async function openDailyPuzzle(dateKey) {
     if (puzzleBoardState.isToday && !puzzleBoardState.timerDone && puzzleBestPct(entry.dateKey, entry.puzzle.optimalScore) === 100) puzzleLockTimer();
   }).catch(() => {});
 }
-function closeDailyPuzzle() { puzzleClearTimerInterval(); puzzleClearEntryCountdown(); const lose = $('questBossLose'); if (lose) lose.classList.add('hidden'); show('homeScreen'); }
+function closeDailyPuzzle() { puzzleClearTimerInterval(); puzzleClearEntryCountdown(); show('homeScreen'); }
 // v195: the past-puzzle log. After today is solved, the Daily Puzzle
 // button opens this list instead of today's board: every puzzle in
 // the file up to today, newest first (today at the top), each with
@@ -5025,15 +5273,22 @@ $('dailyPuzzleBtn').onclick = () => {
 // (enablePress is defined near hapticLight, above.)
 $('questBtn').onclick = () => { hapticLight(); openQuestMap(); };
 // v325: the map's back arrow returns home; Play opens the puzzle
-// the knight stands on (it does NOT hop — the hop happens only
-// on returning to the map after beating a level).
+// the knight stands on. v327: a node tap hops him there first
+// (questRunHop, always 1.5s) — the post-win hop on map return is
+// the same function.
 $('questMapBackBtn').onclick = () => { hapticLight(); questClearFrogTimer(); show('homeScreen'); };
 $('questPlayBtn').onclick = () => { hapticLight(); openQuestPuzzle(); };
 enablePress($('questPlayBtn'));
-// v325: "Caesar wins!" — Exit back to the map, Play Again for
-// the next boss puzzle in the queue.
-$('questBossExitBtn').onclick = () => { hapticLight(); closeQuestPuzzle(); };
-$('questBossAgainBtn').onclick = () => { hapticLight(); questAdvanceBossQueue(); const o = $('questBossLose'); if (o) o.classList.add('hidden'); openQuestPuzzle(); };
+// v327: the Free limit banner — tap outside (the dim) dismisses
+// it, like the ending overlay; Go Pro upgrades and opens the
+// puzzle the knight stands on.
+$('questLimitDim').onclick = () => { hapticLight(); questHideLimitBanner(); };
+$('questLimitGoProBtn').onclick = async () => { hapticLight(); await setPro(true); questHideLimitBanner(); openQuestPuzzle(); };
+// v327: the boss loss is inline now — Play Again lives in the
+// dock (puzzleBoardBossAgainBtn), not in the gone overlay. It
+// advances to the next boss puzzle in the queue and opens it — a
+// fresh attempt, so the 5s boss countdown runs first.
+$('puzzleBoardBossAgainBtn').onclick = () => { hapticLight(); questAdvanceBossQueue(); openQuestPuzzle(); };
 // v326: the ending overlay stays until tapped — then the knight is
 // back at the boss node (selected=10) on the beaten map.
 $('questEndingOverlay').onclick = () => { hapticLight(); const o = $('questEndingOverlay'); if (o) o.classList.add('hidden'); renderQuestMap(); };
@@ -5059,6 +5314,10 @@ $('puzzleBoardRecallBtn').onclick = puzzleBoardRecall;
 $('puzzleBoardShuffleBtn').onclick = puzzleBoardShuffle;
 $('puzzleBoardShareBtn').onclick = puzzleBoardShare;
 $('puzzleBoardHintBtn').onclick = puzzleBoardHint;
+// v327: the QUEST Hint button — armButton is the exact in-game
+// SURE? confirm (passBtn '-30s', forfeitBtn): first tap arms to
+// SURE? + "1 per day" subtext for 3s, second tap confirms.
+$('puzzleBoardQuestHintBtn').onclick = armButton($('puzzleBoardQuestHintBtn'), 'Hint', questHintConfirm, '1 per day');
 // v148: the rack has no delegated click any more — rack-tile taps
 // select via the pointerup handler in enablePuzzleRackDrag, and a
 // delegated click would double-toggle after it.
@@ -5079,7 +5338,19 @@ $('puzzleBoardHintBtn').onclick = puzzleBoardHint;
     // nothing — the tap looked dead and state/display drifted apart.
     const st = puzzleBoardState; if (st && st.placed.some(p => p.row === r && p.col === col)) return;
     puzzleBoardTapCell(r, col); });
-  $('puzzleBoard').onclick = (e) => { if (suppressNextClick) { suppressNextClick = false; return; } const c = e.target.closest('.cell'); if (c) puzzleBoardTapCell(+c.dataset.r, +c.dataset.c); };
+  // v327 (Jeff, Dec 19, 2026): the click fallback is PLACE-ONLY —
+  // the game's exact guard (game cell.onclick only places when
+  // selectedRack !== null). The pointerdown above places the tile
+  // and renderPuzzleBoard rebuilds the board, so the trailing click
+  // retargets onto the cell now holding the JUST-PLACED tile — and
+  // the old unconditional fallback called the bidirectional
+  // puzzleBoardTapCell again, which recalled it. The tile looked
+  // "instantly returned to the deck" in quest puzzles (and in
+  // headless Chrome the same double-fire hit Daily). After a
+  // pointerdown place selected is null, so the retargeted click
+  // no-ops; a click with no pointerdown (keyboard/assistive) still
+  // places, because the selection persists.
+  $('puzzleBoard').onclick = (e) => { if (suppressNextClick) { suppressNextClick = false; return; } const st = puzzleBoardState; if (!st || st.selected == null) return; const c = e.target.closest('.cell'); if (c) puzzleBoardTapCell(+c.dataset.r, +c.dataset.c); };
 // Matchmaking, not an instant game: Play Online (the globe) shows a
 // searching screen that ticks for a random 2-3 seconds, then makes
 // the match. Cancel, or any navigation away, abandons the search.
@@ -11693,12 +11964,15 @@ document.addEventListener('pointerdown', e => {
   if (defJustOpened) { defJustOpened = false; return; }
   hideDefinition();
 });
-async function showDefinition(r, c) {
+async function showDefinition(r, c, boardOverride) {
   // Find row and column words through this cell, fetch definitions for each.
   // v163: read the words off the board being VIEWED — in a review that
   // is the board at the replay step, not game.board (the final board),
   // or a tap at an early step would define a word from a later move.
-  const bd = (replayIndex !== null && game) ? replayStateAt(replayIndex).board : game.board;
+  // v327: boardOverride — the puzzle screens (Daily + quest) pass
+  // their own board (fixed tiles + placed tiles); the popover then
+  // anchors below #puzzleBoard instead of the game #board.
+  const bd = boardOverride || ((replayIndex !== null && game) ? replayStateAt(replayIndex).board : game.board);
   // v217 item 5: the reveal shows the PRE-move position + the
   // optimal — but the viewed board is the post-move one, so rebuild
   // from the pre-move board and overlay the optimal tiles. (The old
@@ -11748,7 +12022,8 @@ async function showDefinition(r, c) {
   // over the last row on a phone. It may cover the status line and
   // the top of the rack while it is open — the board stays fully
   // visible, and the next tap dismisses it.
-  const boardEl = document.getElementById('board');
+  // v327: a puzzle-board definition anchors below #puzzleBoard.
+  const boardEl = document.getElementById(boardOverride ? 'puzzleBoard' : 'board');
   if (boardEl && boardEl.getBoundingClientRect) {
     pop.style.bottom = 'auto';
     pop.style.top = (boardEl.getBoundingClientRect().bottom + 6) + 'px';
@@ -15286,14 +15561,20 @@ async function setPro(on, opts) {
 // reveal in place. No goBackTo: the review never left. (The
 // navigation branch is kept for any future flow that navigates
 // with a gate; only the overlay sets one today.)
-$('proCardBtn').onclick = async () => {
+// v327: the Go Pro action is shared by the subscription card's
+// button and the review-overlay banner's button (the same revised
+// shorter card — item 2). Go Pro turns Pro on and reveals the
+// optimal in place when the review gate is set.
+async function proCardGoPro() {
   await setPro(true);
   if (reviewOptimalGate && me && me.pro && reviewMode) {
     reviewOptimalGate = null;
     if (proOverlayOpen) { closeProOverlay(); reviewBoardHint(); }
     else { goBackTo('gameScreen'); reviewBoardHint(); }
   }
-};
+}
+$('proCardBtn').onclick = proCardGoPro;
+$('proOverlayBannerGoProBtn').onclick = proCardGoPro;
 $('freeCardBtn').onclick = () => setPro(false);
 // v314: dots jump straight to a card.
 document.querySelectorAll('#proCarouselDots .sub-dot').forEach((d) => { d.onclick = () => setProCarouselIndex(Number(d.dataset.subDot)); });

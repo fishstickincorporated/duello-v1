@@ -286,6 +286,10 @@ name or a big score never reflows the board. Names never wrap. */
    board populates (the countdown-end render re-attaches it from
    st.bubble). A Daily first entry never has one. */
 #puzzleBoardScreen.counting .play-bubble{display:none}
+/* v328: the strength indicator blanks during the boss entry
+   countdown too (visibility, not display — the layout stays put,
+   like the v200 final-score label). */
+#puzzleBoardScreen.counting #puzzleStrengthWrap{visibility:hidden}
 .inner-glow{position:absolute;left:calc(20% + 2.4px);top:calc(20% + 2.4px);width:calc(60% - 4.8px);height:calc(60% - 4.8px);display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(6,1fr);gap:3px;pointer-events:none;z-index:5;opacity:0;transition:opacity 200ms}
 .inner-glow.on{opacity:1}
 .inner-glow .glow-cell{border-radius:8px;aspect-ratio:1;animation:glow 3.2s ease-in-out infinite}
@@ -3270,12 +3274,12 @@ body.duo-open-l:has(#homeScreen:not(.hidden)) .tab-bar{max-width:min(800px,100vw
 @keyframes flap{from{transform:scaleX(1)}to{transform:scaleX(.25)}}
 #questMapScreen .ff{animation:ffTwinkle 4s ease-in-out infinite}
 @keyframes ffTwinkle{0%,100%{opacity:.25}50%{opacity:.9}}
-/* v327 (Jeff, Dec 19, 2026): the "Caesar wins!" overlay is gone —
-   a boss loss is inline on the puzzle screen. The dock Play Again
-   is the boss Play button's blue, copied verbatim from the old
-   overlay's #questBossAgainBtn (the same teal gradient + #1c7b8c
-   border as the map's .q-play): solid-looking blue, white text. */
-#puzzleBoardBossAgainBtn{border:2px solid #1c7b8c;background:linear-gradient(rgba(30,211,227,.95),rgba(28,140,159,.95));color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 0 #155e6b}
+/* v328 (Jeff, Dec 19, 2026): the boss-loss Play Again is solid
+   blue #03eaff, exactly like the Advance button
+   (#playBtn.play-valid, style.css:458) — the v327 teal gradient is
+   gone. No box-shadow: the base .controls button has none, and
+   the flex:1 / 46px dock sizing comes from there. */
+#puzzleBoardBossAgainBtn{background:#03eaff;border-color:#03eaff;color:#1a1d24;box-shadow:none}
 /* ================================================================
    v326: Puzzle Quest — map shifts are above (.q-head 62px as of
    v327, .q-back 28px, .q-play bottom 36px). Below: the puzzle-screen
@@ -3370,6 +3374,25 @@ body.duo-open-l:has(#homeScreen:not(.hidden)) .tab-bar{max-width:min(800px,100vw
    beyond the boss node, forever once the boss is beaten. */
 .q-next-chev{animation:qChevFlash 2.2s ease-in-out infinite}
 @keyframes qChevFlash{0%,100%{opacity:1}50%{opacity:.3}}
+/* v328: the knight + the planted sword never swallow node taps —
+   they are decoration over the map, so pointer events pass
+   straight through to the node hit circles underneath. */
+#knightMover,#questSwordPlant{pointer-events:none}
+/* v328: the world-travel cloud transition. A full-screen sky with
+   five soft drifting cloud blobs; .covering fades it in over
+   600ms, the world swaps underneath while it is opaque, then
+   removing .covering fades it out as the knight hops onto the
+   landing node. pointer-events:none throughout — input is gated
+   by the questWorldTravel lock in JS, not by the overlay. */
+.quest-cloud-overlay{position:absolute;inset:0;z-index:45;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .6s ease;background:linear-gradient(180deg,#bfe3f2 0%,#e8f4fa 55%,#ffffff 100%)}
+.quest-cloud-overlay.covering{opacity:1}
+.quest-cloud-overlay .q-cloud{position:absolute;background:#fff;border-radius:50%;filter:blur(10px);opacity:.95;animation:qCloudDrift 9s ease-in-out infinite alternate}
+.quest-cloud-overlay .c1{width:150px;height:52px;left:6%;top:16%}
+.quest-cloud-overlay .c2{width:190px;height:64px;left:48%;top:8%;animation-delay:-3s}
+.quest-cloud-overlay .c3{width:130px;height:46px;left:66%;top:34%;animation-delay:-5s}
+.quest-cloud-overlay .c4{width:210px;height:70px;left:14%;top:56%;animation-delay:-2s}
+.quest-cloud-overlay .c5{width:160px;height:56px;left:52%;top:74%;animation-delay:-7s}
+@keyframes qCloudDrift{from{transform:translateX(-14px)}to{transform:translateX(18px)}}
 /* The puzzle-screen forest uses the same gentle motion as the map
    (trees sway, fireflies twinkle, butterflies flutter, Caesar
    sways and blinks). The scared face's eyes never blink. */

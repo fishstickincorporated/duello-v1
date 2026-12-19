@@ -708,6 +708,14 @@ async function initDb() {
     boss_beaten BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`);
+  // v330 (Jeff, Dec 19, 2026): World 2 (Mountains) boss state — the
+  // Yeti queue/position/beaten flag, same shape as World 1. Added
+  // as columns (not a second table) so one row still holds the
+  // account's whole quest state; old clients post World 1 only and
+  // never touch these.
+  await pool.query('ALTER TABLE quest_state ADD COLUMN IF NOT EXISTS boss_queue2 JSONB');
+  await pool.query('ALTER TABLE quest_state ADD COLUMN IF NOT EXISTS boss_pos2 INTEGER NOT NULL DEFAULT 0');
+  await pool.query('ALTER TABLE quest_state ADD COLUMN IF NOT EXISTS boss_beaten2 BOOLEAN NOT NULL DEFAULT FALSE');
   // Real friend requests (v53): one row per directed request, pending
   // until accepted; accepted rows are the friendship. Personas are
   // not in users, so they can never be a request target here.
@@ -4345,19 +4353,22 @@ const server = http.createServer(async (req, res) => {
         if (x.solved_at) solvedAt[x.key] = (x.solved_at && typeof x.solved_at.toISOString === 'function') ? x.solved_at.toISOString() : String(x.solved_at);
         if (typeof x.best_score === 'number') bestScores[x.key] = x.best_score;
       }
-      const st = await q('SELECT boss_queue, boss_pos, boss_beaten FROM quest_state WHERE user_id=$1', [user.id]);
+      const st = await q('SELECT boss_queue, boss_pos, boss_beaten, boss_queue2, boss_pos2, boss_beaten2 FROM quest_state WHERE user_id=$1', [user.id]);
       const row = (st.rows || [])[0] || null;
       return sendJson(res, 200, { solved: r.rows.map(x => x.key), moves, solvedAt, bestScores,
         bossQueue: row && Array.isArray(row.boss_queue) ? row.boss_queue : null,
         bossPos: row && Number.isInteger(row.boss_pos) ? row.boss_pos : 0,
-        bossBeaten: row ? !!row.boss_beaten : false });
+        bossBeaten: row ? !!row.boss_beaten : false,
+        bossQueue2: row && Array.isArray(row.boss_queue2) ? row.boss_queue2 : null,
+        bossPos2: row && Number.isInteger(row.boss_pos2) ? row.boss_pos2 : 0,
+        bossBeaten2: row ? !!row.boss_beaten2 : false });
     }
     if (pathname === '/api/quest/solve' && req.method === 'POST') {
       const user = await authUser(req);
       if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
       const b = await readBody(req);
       const key = String(b.key || '').trim();
-      if (!/^(level-[1-9]|boss-(10|[1-9]))$/.test(key)) return sendJson(res, 400, { error: 'Bad puzzle.' });
+      if (!/^(w2-)?(level-[1-9]|boss-(10|[1-9]))$/.test(key)) return sendJson(res, 400, { error: 'Bad puzzle.' });
       let placements = null;
       if (b.placements !== undefined && b.placements !== null) {
         if (!Array.isArray(b.placements) || b.placements.length === 0 || b.placements.length > 6) return sendJson(res, 400, { error: 'Bad move.' });
@@ -4385,7 +4396,24 @@ const server = http.createServer(async (req, res) => {
       const want = ['boss-1','boss-10','boss-2','boss-3','boss-4','boss-5','boss-6','boss-7','boss-8','boss-9'];
       if (queue.slice().sort().join(',') !== want.join(',')) return sendJson(res, 400, { error: 'Bad queue.' });
       if (!Number.isInteger(b.bossPos) || b.bossPos < 0 || b.bossPos > 9) return sendJson(res, 400, { error: 'Bad position.' });
-      await q('INSERT INTO quest_state (user_id, boss_queue, boss_pos, boss_beaten, updated_at) VALUES ($1,$2,$3,$4, now()) ON CONFLICT (user_id) DO UPDATE SET boss_queue = EXCLUDED.boss_queue, boss_pos = EXCLUDED.boss_pos, boss_beaten = EXCLUDED.boss_beaten, updated_at = now()', [user.id, JSON.stringify(queue), b.bossPos, !!b.bossBeaten]);
+      // v330: World 2 boss state is OPTIONAL — old clients post World
+      // 1 only and must never clobber it. When present, all three
+      // World 2 fields validate together and update together.
+      const hasW2 = b.bossQueue2 !== undefined || b.bossPos2 !== undefined || b.bossBeaten2 !== undefined;
+      let queue2 = null, pos2 = 0, beaten2 = false;
+      if (hasW2) {
+        queue2 = b.bossQueue2;
+        if (!Array.isArray(queue2) || queue2.length !== 10) return sendJson(res, 400, { error: 'Bad queue.' });
+        const want2 = ['w2-boss-1','w2-boss-10','w2-boss-2','w2-boss-3','w2-boss-4','w2-boss-5','w2-boss-6','w2-boss-7','w2-boss-8','w2-boss-9'];
+        if (queue2.slice().sort().join(',') !== want2.join(',')) return sendJson(res, 400, { error: 'Bad queue.' });
+        if (!Number.isInteger(b.bossPos2) || b.bossPos2 < 0 || b.bossPos2 > 9) return sendJson(res, 400, { error: 'Bad position.' });
+        pos2 = b.bossPos2; beaten2 = !!b.bossBeaten2;
+      }
+      if (hasW2) {
+        await q('INSERT INTO quest_state (user_id, boss_queue, boss_pos, boss_beaten, boss_queue2, boss_pos2, boss_beaten2, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7, now()) ON CONFLICT (user_id) DO UPDATE SET boss_queue = EXCLUDED.boss_queue, boss_pos = EXCLUDED.boss_pos, boss_beaten = EXCLUDED.boss_beaten, boss_queue2 = EXCLUDED.boss_queue2, boss_pos2 = EXCLUDED.boss_pos2, boss_beaten2 = EXCLUDED.boss_beaten2, updated_at = now()', [user.id, JSON.stringify(queue), b.bossPos, !!b.bossBeaten, JSON.stringify(queue2), pos2, beaten2]);
+      } else {
+        await q('INSERT INTO quest_state (user_id, boss_queue, boss_pos, boss_beaten, updated_at) VALUES ($1,$2,$3,$4, now()) ON CONFLICT (user_id) DO UPDATE SET boss_queue = EXCLUDED.boss_queue, boss_pos = EXCLUDED.boss_pos, boss_beaten = EXCLUDED.boss_beaten, updated_at = now()', [user.id, JSON.stringify(queue), b.bossPos, !!b.bossBeaten]);
+      }
       return sendJson(res, 200, { ok: true });
     }
     if (pathname === '/api/leaderboard' && req.method === 'GET') {

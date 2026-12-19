@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 329;
+const APP_VERSION = 330;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -435,8 +435,13 @@ function puzzleUpdateTimerPill() {
   const clock = $('puzzleTimerClock'), pct = $('puzzleTimerPct');
   // v325: the boss pill shows the attempt's remaining 2:00 + the
   // best % so far, in the same design as the daily pill.
+  // v330: while the 5s entry countdown is on (puzzleCounting) the
+  // pill ALWAYS reads 2:00 — an expired-window re-entry otherwise
+  // shows 0:00 through the countdown (the stale timer start from
+  // the timed-out attempt reads as 0 remaining).
   if (st.quest && st.isBoss) {
-    if (clock) clock.textContent = puzzleTimerText(questTimerRemainingMs(st.bossAttemptKey));
+    const rem = puzzleCounting ? QUEST_TIMER_MS : questTimerRemainingMs(st.bossAttemptKey);
+    if (clock) clock.textContent = puzzleTimerText(rem);
     if (pct) pct.textContent = questPostedPct(st) + '%';
     return;
   }
@@ -468,15 +473,23 @@ function puzzleStartTimerInterval() {
 // "No one beats monkey!". Outside the windows the bubble is
 // hidden. (0:00 is "Caesar reigns!" in the lose overlay, and a win
 // hides the bubble outright — see questRecordPlay.)
+// v330: the Yeti uses Caesar's timing standard with his own five
+// lines, in order: "I'm cold as ice!", "Starting to shiver?",
+// "Better hurry!", "I'm gonna eat you up!", "Take a cocoa break."
+// (the last doubles as his 0:00 loss line).
 function questUpdateTaunt() {
   const st = puzzleBoardState; if (!st || !st.quest || !st.isBoss) return;
   const taunt = $('questBossTaunt'); if (!taunt) return;
   const elapsed = (QUEST_TIMER_MS - questTimerRemainingMs(st.bossAttemptKey)) / 1000;
+  const world = (questState().world || 1);
+  const lines = world === 2
+    ? ["I'm cold as ice!", 'Starting to shiver?', 'Better hurry!', "I'm gonna eat you up!"]
+    : ["You'll never defeat Caesar!", 'OOOH OOOH AAHH AHHH!', 'Time is ticking!', 'No one beats monkey!'];
   let text = null;
-  if (elapsed >= 10 && elapsed < 20) text = "You'll never defeat Caesar!";
-  else if (elapsed >= 40 && elapsed < 50) text = 'OOOH OOOH AAHH AHHH!';
-  else if (elapsed >= 70 && elapsed < 80) text = 'Time is ticking!';
-  else if (elapsed >= 100) text = 'No one beats monkey!';
+  if (elapsed >= 10 && elapsed < 20) text = lines[0];
+  else if (elapsed >= 40 && elapsed < 50) text = lines[1];
+  else if (elapsed >= 70 && elapsed < 80) text = lines[2];
+  else if (elapsed >= 100) text = lines[3];
   if (text) { if (taunt.textContent !== text) taunt.textContent = text; taunt.classList.remove('hidden'); }
   else taunt.classList.add('hidden');
 }
@@ -488,7 +501,8 @@ function questUpdateTaunt() {
 function questAlignBossRow() {
   const st = puzzleBoardState; if (!st || !st.quest || !st.isBoss) return;
   const pill = $('puzzleTimerPill'), sec = $('puzzleBoardScreen');
-  const foe = $('questBossFoe'), taunt = $('questBossTaunt');
+  // v330: the foe is per-world — Yeti on World 2, Caesar on World 1.
+  const foe = (questState().world || 1) === 2 ? $('questYetiFoe') : $('questBossFoe'), taunt = $('questBossTaunt');
   if (!pill || !sec || !foe) return;
   const pr = pill.getBoundingClientRect(), sr = sec.getBoundingClientRect();
   if (!pr.height) return;
@@ -702,8 +716,10 @@ async function puzzleSyncFromServer() {
 // design as daily); "Caesar wins!" shows ONLY when the 2:00
 // runs out without the optimal move — a wrong/non-optimal move
 // never loses, you keep trying with the sliding-scale feedback
-// until the clock expires. Beat him to advance; World 2 does
-// not exist yet.
+// until the clock expires. Beat him to advance to World 2
+// (Mountains, v330): 9 more untimed levels, then the Boss, a
+// Yeti. Same design as World 1 throughout — same puzzle shape,
+// same gates, same boss rules, world-qualified keys.
 // Puzzle density rule (v325): quest puzzles carry 14-18
 // premiums each (daily baseline 10-12) — future daily puzzles
 // should use the higher density too. The live daily puzzles
@@ -711,12 +727,23 @@ async function puzzleSyncFromServer() {
 const QUEST_NODES = [[62,700],[130,640],[100,580],[175,520],[150,460],[225,400],[200,340],[275,280],[250,220],[320,165]];
 const QUEST_HOP_WP = [[[62, 700], [76.5, 689.2], [97.9, 673.8], [118.3, 656.4], [130, 640]], [[130, 640], [126.9, 625.0], [114.6, 610.0], [102.4, 595.0], [100, 580]], [[100, 580], [113.7, 565.0], [137.2, 550.0], [160.8, 535.0], [175, 520]], [[175, 520], [173.4, 505.0], [162.5, 490.0], [151.6, 475.0], [150, 460]], [[150, 460], [164.1, 445.0], [187.5, 430.0], [210.9, 415.0], [225, 400]], [[225, 400], [223.4, 385.0], [212.5, 370.0], [201.6, 355.0], [200, 340]], [[200, 340], [214.1, 325.0], [237.5, 310.0], [260.9, 295.0], [275, 280]], [[275, 280], [273.6, 264.9], [262.8, 249.7], [251.9, 234.6], [250, 220]], [[250, 220], [262.5, 204.6], [283.4, 188.8], [305.2, 174.8], [320, 165]]];
 const QUEST_BOSS_KEYS = ['boss-1','boss-2','boss-3','boss-4','boss-5','boss-6','boss-7','boss-8','boss-9','boss-10'];
-// v326: the post-boss ending — the knight hops past Caesar along the
-// path off the top edge after planting his sword in Caesar's node.
-// Waypoints follow the path curve from the boss node (320,165) to
-// (368,-15). questEndingRunning guards map taps + puzzle opens
-// while the sequence plays.
-const QUEST_END_WP = [[320,165],[334,132],[346,98],[357,60],[364,18],[368,-15]];
+// v330 (Jeff, Dec 19, 2026): World 2 (Mountains) — the Yeti boss
+// cycle, same shuffled no-repeat queue mechanic as Caesar's.
+// Quest keys are world-qualified: levels 'w2-level-N', boss
+// 'w2-boss-N'. Per-world helpers so no World 1 code path has to
+// know which world it is in.
+const QUEST_BOSS_KEYS2 = ['w2-boss-1','w2-boss-2','w2-boss-3','w2-boss-4','w2-boss-5','w2-boss-6','w2-boss-7','w2-boss-8','w2-boss-9','w2-boss-10'];
+function questBossKeys(world) { return world === 2 ? QUEST_BOSS_KEYS2 : QUEST_BOSS_KEYS; }
+function questCompletedList(s, world) { return world === 2 ? s.completed2 : s.completed; }
+function questBossName(world) { return world === 2 ? 'Yeti' : 'Caesar'; }
+function questThemeName(world) { return world === 2 ? 'Mountains' : 'Forest'; }
+function questLevelKey(level, world) { return world === 2 ? 'w2-level-' + level : 'level-' + level; }
+function questBossQueueOf(s, world) { return world === 2 ? s.bossQueue2 : s.bossQueue; }
+function questBossPosOf(s, world) { return world === 2 ? s.bossPos2 : s.bossPos; }
+// v330: the post-boss ending hops up the path off the top edge via
+// questHopExitUp (the transition rendering's exit waypoints) — the
+// QUEST_END_WP polyline is retired (its curve is the same path,
+// sampled as 3 hop landings in questHopExitUp).
 let questEndingRunning = false;
 // Boss queue: a shuffled order of the 10 boss puzzles. Each
 // attempt serves the next in the queue (first pick random via
@@ -725,6 +752,12 @@ let questEndingRunning = false;
 // after beating him continues from the next in the sequence.
 function questShuffledBossQueue() {
   const a = QUEST_BOSS_KEYS.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+  return a;
+}
+// v330: the Yeti queue — same shuffle, World 2 keys.
+function questShuffledBossQueue2() {
+  const a = QUEST_BOSS_KEYS2.slice();
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
   return a;
 }
@@ -749,6 +782,16 @@ function questState() {
   if (!Array.isArray(s.bossQueue) || s.bossQueue.length !== 10) { s.bossQueue = questShuffledBossQueue(); s.bossPos = 0; dirty = true; }
   if (!Number.isInteger(s.bossPos) || s.bossPos < 0 || s.bossPos > 9) { s.bossPos = 0; dirty = true; }
   if (typeof s.bossBeaten !== 'boolean') { s.bossBeaten = false; dirty = true; }
+  // v330: World 2 (Mountains) completion + Yeti boss queue — same
+  // shapes as World 1, separate lists so the worlds never mix.
+  if (!Array.isArray(s.completed2)) { s.completed2 = []; dirty = true; }
+  if (!Array.isArray(s.bossQueue2) || s.bossQueue2.length !== 10) { s.bossQueue2 = questShuffledBossQueue2(); s.bossPos2 = 0; dirty = true; }
+  if (!Number.isInteger(s.bossPos2) || s.bossPos2 < 0 || s.bossPos2 > 9) { s.bossPos2 = 0; dirty = true; }
+  if (typeof s.bossBeaten2 !== 'boolean') { s.bossBeaten2 = false; dirty = true; }
+  // endingWorld — the world whose boss was beaten and whose ending
+  // plays on map return (1 = Caesar shrink + travel to World 2,
+  // 2 = Yeti shrink + "More quests coming soon!").
+  if (!Number.isInteger(s.endingWorld) || (s.endingWorld !== 1 && s.endingWorld !== 2)) { s.endingWorld = 1; dirty = true; }
   if (typeof s.bossEndingSeen !== 'boolean') { s.bossEndingSeen = false; dirty = true; }
   // v328: world — the map the player is on (1 = forest, 2 = the
   // mirrored next world, reached by beating Caesar). endingPending
@@ -763,13 +806,21 @@ function questState() {
   // it, and Play on any OTHER node shows the limit banner. hintDay
   // — the local date key the quest Hint was last used (one per day).
   if (!s.beatenToday || typeof s.beatenToday !== 'object' || !Array.isArray(s.beatenToday.nodes)) { s.beatenToday = { day: '', nodes: [] }; dirty = true; }
+  // v330: beatenToday.nodes is world-qualified keys now ('level-N',
+  // 'boss', 'w2-level-N', 'w2-boss') — a bare number is a World 1
+  // node from before v330; normalize it once on read.
+  if (s.beatenToday.nodes.some(n => typeof n === 'number')) {
+    s.beatenToday.nodes = s.beatenToday.nodes.map(n => typeof n === 'number' ? (n === 10 ? 'boss' : 'level-' + n) : n);
+    dirty = true;
+  }
   if (typeof s.hintDay !== 'string') { s.hintDay = ''; dirty = true; }
   if (!Number.isInteger(s.selected) || s.selected < 1 || s.selected > 10) { s.selected = questUnlocked(s); dirty = true; }
   if (dirty) questWrite(s);
   return s;
 }
-function questUnlocked(s) {
-  for (let n = 1; n <= 10; n++) if (!s.completed.includes(n)) return n;
+function questUnlocked(s, world) {
+  const done = questCompletedList(s, world || s.world || 1);
+  for (let n = 1; n <= 10; n++) if (!done.includes(n)) return n;
   return 10; // everything beaten — the boss stays replayable
 }
 // v325: the boss 2:00 window is wall-clock persisted per ATTEMPT
@@ -844,16 +895,24 @@ async function questSyncFromServer() {
     }
   }
   if ((!srv || !Array.isArray(srv.bossQueue) || !srv.bossQueue.length) && (local.bossPos > 0 || local.bossBeaten || local.completed.includes(10))) {
-    try { await api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: local.bossQueue, bossPos: local.bossPos, bossBeaten: local.bossBeaten }) }); } catch {}
+    try { await api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: local.bossQueue, bossPos: local.bossPos, bossBeaten: local.bossBeaten, bossQueue2: local.bossQueue2, bossPos2: local.bossPos2, bossBeaten2: local.bossBeaten2 }) }); } catch {}
+  } else if ((!srv || !Array.isArray(srv.bossQueue2) || !srv.bossQueue2.length) && (local.bossPos2 > 0 || local.bossBeaten2 || local.completed2.includes(10))) {
+    // v330: World 1 state is already on the server but World 2 is
+    // not — post both worlds so the Yeti queue is not lost.
+    try { await api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: local.bossQueue, bossPos: local.bossPos, bossBeaten: local.bossBeaten, bossQueue2: local.bossQueue2, bossPos2: local.bossPos2, bossBeaten2: local.bossBeaten2 }) }); } catch {}
   }
   const merged = questState();
   for (const key of (srv && srv.solved) || []) {
-    const m = /^(level|boss)-(\d+)$/.exec(String(key));
+    // v330: World 2 keys ('w2-level-N' / 'w2-boss-N') merge into
+    // completed2; World 1 keys into completed, as before.
+    const m = /^(w2-)?(level|boss)-(\d+)$/.exec(String(key));
     if (!m) continue;
-    const n = m[1] === 'boss' ? 10 : Number(m[2]);
-    if (n >= 1 && n <= 10 && !merged.completed.includes(n)) merged.completed.push(n);
+    const n = m[2] === 'boss' ? 10 : Number(m[3]);
+    const list = m[1] ? merged.completed2 : merged.completed;
+    if (n >= 1 && n <= 10 && !list.includes(n)) list.push(n);
   }
   merged.completed.sort((a, b) => a - b);
+  merged.completed2.sort((a, b) => a - b);
   for (const key of Object.keys(sBest)) {
     const sb = sBest[key], lb = merged.best[key];
     if (lb == null || sb > lb) {
@@ -866,7 +925,14 @@ async function questSyncFromServer() {
     merged.bossPos = Number.isInteger(srv.bossPos) ? srv.bossPos : 0;
     merged.bossBeaten = !!srv.bossBeaten;
   }
-  if (!merged.completed.includes(merged.selected) && merged.selected !== questUnlocked(merged)) merged.selected = questUnlocked(merged);
+  // v330: the Yeti queue merges the same way — the server's wins
+  // when it has one.
+  if (srv && Array.isArray(srv.bossQueue2) && srv.bossQueue2.length === 10) {
+    merged.bossQueue2 = srv.bossQueue2;
+    merged.bossPos2 = Number.isInteger(srv.bossPos2) ? srv.bossPos2 : 0;
+    merged.bossBeaten2 = !!srv.bossBeaten2;
+  }
+  if (!questCompletedList(merged, merged.world || 1).includes(merged.selected) && merged.selected !== questUnlocked(merged)) merged.selected = questUnlocked(merged);
   questWrite(merged);
   return true;
 }
@@ -891,12 +957,15 @@ function questGateBlocked() {
   const today = easternDateKey(new Date());
   if (!s.beatenToday || s.beatenToday.day !== today) return false;
   if (s.beatenToday.nodes.length === 0) return false;
-  if (s.completed.includes(s.selected)) return false;
+  // v330: the replay check is per-world — a beaten World 2 node
+  // replays freely, and a beaten World 1 node does not unblock a
+  // new World 2 node (or vice versa).
+  if (questCompletedList(s, s.world || 1).includes(s.selected)) return false;
   return true;
 }
 function questShowLimitBanner() { const o = $('questLimitOverlay'); if (o) o.classList.remove('hidden'); }
 function questHideLimitBanner() { const o = $('questLimitOverlay'); if (o) o.classList.add('hidden'); }
-function questSelectLabel(n, world) { const w = world || 1; return n === 10 ? 'Level ' + w + ' Boss • Forest' : 'Level ' + w + '.' + n + ' • Forest'; }
+function questSelectLabel(n, world) { const w = world || 1; return n === 10 ? 'Level ' + w + ' Boss • ' + questThemeName(w) : 'Level ' + w + '.' + n + ' • ' + questThemeName(w); }
 // v327 (Jeff, Dec 19, 2026): the boss node's Play button reads
 // "Play Boss" — levels 1-9 keep "Play 1.x". (The map title above
 // it reads "Level 1 Boss • Forest" for the boss, per the same
@@ -920,12 +989,21 @@ function renderQuestMap(knightAtLevel) {
   const s = questState();
   const world = s.world || 1;
   const sel = knightAtLevel || s.selected;
-  const unlocked = questUnlocked(s);
+  const unlocked = questUnlocked(s, world);
   const title = $('questMapTitle'); if (title) title.textContent = questSelectLabel(sel, world);
   const play = $('questPlayBtn'); if (play) play.textContent = questPlayLabel(sel, world);
   // v328: World 2 mirrors the path (the static path + pebbles live
   // in #questPathGroup); World 1 unmirrors it.
   const pg = $('questPathGroup'); if (pg) pg.setAttribute('transform', world === 2 ? 'translate(390,0) scale(-1,1)' : '');
+  // v330: World 2 is the Mountains map — snow background, winter
+  // decor, falling snow, and the path extension into node 1 from
+  // the bottom edge. World 1 keeps the forest. The quest-world2
+  // class on the screen drives the snow's CSS visibility.
+  const ms = $('questMapScreen'); if (ms) ms.classList.toggle('quest-world2', world === 2);
+  const bgRect = $('questMapBgRect'); if (bgRect) bgRect.setAttribute('fill', world === 2 ? 'url(#snowGrad)' : 'url(#forestGrad)');
+  const fDec = $('questForestDecor'); if (fDec) fDec.style.display = world === 2 ? 'none' : '';
+  const wDec = $('questWinterDecor'); if (wDec) wDec.style.display = world === 2 ? '' : 'none';
+  const pExt = $('questPathExt'); if (pExt) pExt.style.display = world === 2 ? '' : 'none';
   const g = $('questNodes');
   const NS = 'http://www.w3.org/2000/svg';
   if (g) {
@@ -936,10 +1014,11 @@ function renderQuestMap(knightAtLevel) {
       // the v327 hop-start render hid the departing node's done
       // state (hideCompletedLevel), so it drew near-black mid-hop.
       // The hiding is gone: done is the saved completion, always.
-      // (World 2's nodes are a fresh set — never done.)
-      const done = world === 1 && s.completed.includes(n);
+      // (v330: done/locked are per-world — World 2's nodes read
+      // completed2, so a fresh world starts all locked but node 1.)
+      const done = questCompletedList(s, world).includes(n);
       const isCurrent = n === sel;
-      const locked = world === 2 ? n > 1 : (n > unlocked && !done);
+      const locked = n > unlocked && !done;
       const circ = document.createElementNS(NS, 'circle');
       circ.setAttribute('cx', x); circ.setAttribute('cy', y); circ.setAttribute('r', 21);
       circ.setAttribute('fill', done ? '#03eaff' : (isCurrent ? '#262a33' : '#2e323c'));
@@ -947,8 +1026,8 @@ function renderQuestMap(knightAtLevel) {
       // UNLOCKED node — whether the knight stands on it or not.
       // Locked nodes keep the grey ring; solved nodes keep the
       // dark-blue ring. (Before: the ring marked the knight's node.)
-      circ.setAttribute('stroke', done ? '#0e7490' : (n <= (world === 2 ? 1 : unlocked) ? '#ffd166' : '#6b6f78'));
-      circ.setAttribute('stroke-width', (done || n <= (world === 2 ? 1 : unlocked)) ? 3 : 2.5);
+      circ.setAttribute('stroke', done ? '#0e7490' : (n <= unlocked ? '#ffd166' : '#6b6f78'));
+      circ.setAttribute('stroke-width', (done || n <= unlocked) ? 3 : 2.5);
       g.appendChild(circ);
       // v327 (Jeff, Dec 19, 2026): node 1 shows its number centred
       // like every other node — the knight covers the centre of
@@ -987,47 +1066,75 @@ function renderQuestMap(knightAtLevel) {
       });
       g.appendChild(hit);
     }
-    // Boss node. World 2 has no Caesar — its boss slot is a big
-    // locked grey circle at the mirrored boss position, the World 1
-    // boss group stays hidden there, and the DOWN chevron
-    // below node 1 returns to World 1.
+    // Boss node. World 1: Caesar (the static #questBossGroup).
+    // World 2: the Yeti (the static #questYetiGroup — black circle,
+    // gold ring, "Yeti" badge). The other world's group stays hidden.
+    // A beaten boss shrinks to normal node size (21/36 about the node
+    // centre), permanent, still tappable to replay — the same rule
+    // both worlds (v330: the Yeti shrinks exactly like Caesar).
     const bossGroup = $('questBossGroup');
+    const yetiGroup = $('questYetiGroup');
     if (world === 2) {
       if (bossGroup) bossGroup.style.display = 'none';
-      const [bx, by] = questNodePos(10);
-      const wbc = document.createElementNS(NS, 'circle');
-      wbc.setAttribute('cx', bx); wbc.setAttribute('cy', by); wbc.setAttribute('r', 36);
-      wbc.setAttribute('fill', '#2e323c'); wbc.setAttribute('stroke', '#6b6f78'); wbc.setAttribute('stroke-width', 3);
-      g.appendChild(wbc);
-      const wbl = document.createElementNS(NS, 'use');
-      wbl.setAttribute('href', '#lock');
-      wbl.setAttribute('transform', 'translate(' + (bx - 8.4) + ',' + (by - 9.8) + ') scale(1.4)');
-      g.appendChild(wbl);
-      // v328: the DOWN chevron below World 2 node 1 — tapping it
+      const bossDone2 = s.completed2.includes(10) && !questEndingBigBoss;
+      const yc = $('questYetiCircle');
+      const ybadge = $('questYetiBadge');
+      const yhit = $('questYetiHit');
+      const bossLocked2 = unlocked < 10 && !bossDone2;
+      const bossTap2 = () => {
+        if (questEndingRunning || questWorldTravel || questHopRunning || bossLocked2) return;
+        hapticLight();
+        const st2 = questState();
+        const from = st2.selected;
+        st2.selected = 10; questWrite(st2);
+        if (from === 10) { renderQuestMap(); return; }
+        questRunHop(from, 10);
+      };
+      if (yetiGroup) {
+        yetiGroup.style.display = '';
+        if (bossDone2) yetiGroup.setAttribute('transform', 'translate(70,165) scale(' + (21 / 36) + ') translate(-70,-165)');
+        else yetiGroup.removeAttribute('transform');
+      }
+      if (yc) { yc.style.display = ''; yc.onclick = bossTap2; yc.style.cursor = bossLocked2 ? 'default' : 'pointer'; }
+      if (ybadge) { ybadge.style.display = ''; ybadge.onclick = bossTap2; ybadge.style.cursor = bossLocked2 ? 'default' : 'pointer'; }
+      if (yhit) { yhit.style.display = ''; yhit.onclick = bossTap2; yhit.style.cursor = bossLocked2 ? 'default' : 'pointer'; }
+      // v330: the DOWN chevron below World 2 node 1 — tapping it
       // returns to World 1's map (cloud transition, landing on the
       // boss node). Works from anywhere on the map; available once
-      // you are in the next world. Position: node 1 + 45px down.
-      const [nx, ny] = questNodePos(1);
+      // you are in the next world. Redesign (quest-world2-v330.html):
+      // path M-17 -14 L0 14 L17 -14, black 14 under gold 9, at
+      // translate(332,764), hit r=34 — on the path extension below
+      // node 1, like the up chevron sits on the path past Caesar.
       const dg = document.createElementNS(NS, 'g');
       dg.setAttribute('class', 'q-next-chev');
       const dp = document.createElementNS(NS, 'path');
-      dp.setAttribute('d', 'M-11 -9 L0 9 L11 -9');
-      dp.setAttribute('transform', 'translate(' + nx + ',' + (ny + 45) + ')');
-      dp.setAttribute('fill', 'none'); dp.setAttribute('stroke', '#ffd166');
-      dp.setAttribute('stroke-width', '3.5'); dp.setAttribute('stroke-linejoin', 'round');
+      dp.setAttribute('d', 'M-17 -14 L0 14 L17 -14');
+      dp.setAttribute('transform', 'translate(332,764)');
+      dp.setAttribute('fill', 'none'); dp.setAttribute('stroke', '#000000');
+      dp.setAttribute('stroke-width', '14'); dp.setAttribute('stroke-linejoin', 'round');
       dp.setAttribute('stroke-linecap', 'round');
       dg.appendChild(dp);
+      const dp2 = document.createElementNS(NS, 'path');
+      dp2.setAttribute('d', 'M-17 -14 L0 14 L17 -14');
+      dp2.setAttribute('transform', 'translate(332,764)');
+      dp2.setAttribute('fill', 'none'); dp2.setAttribute('stroke', '#ffd166');
+      dp2.setAttribute('stroke-width', '9'); dp2.setAttribute('stroke-linejoin', 'round');
+      dp2.setAttribute('stroke-linecap', 'round');
+      dg.appendChild(dp2);
       const dh = document.createElementNS(NS, 'circle');
-      dh.setAttribute('cx', nx); dh.setAttribute('cy', ny + 45); dh.setAttribute('r', 26);
+      dh.setAttribute('cx', 332); dh.setAttribute('cy', 764); dh.setAttribute('r', 34);
       dh.setAttribute('fill', 'transparent'); dh.style.cursor = 'pointer';
       dh.addEventListener('click', () => {
         if (questEndingRunning || questWorldTravel || questHopRunning) return;
         hapticLight();
-        questCloudToWorld(1, 10);
+        // v330: the knight hops down the extension off the bottom
+        // edge AS the clouds come in.
+        questCloudToWorld(1, 10, null, { exitHop: 'down' });
       });
       dg.appendChild(dh);
       g.appendChild(dg);
     } else {
+      if (yetiGroup) yetiGroup.style.display = 'none';
       // Boss node: the gorilla circle itself is static SVG (light
       // grey fill, v325 — so the black gorilla stands out). The tap
       // target is the #questBossHit circle in the static markup —
@@ -1100,14 +1207,15 @@ function renderQuestMap(knightAtLevel) {
         // bossLocked, and the cursor stays default.
         if (bossHit) { bossHit.style.display = ''; bossHit.onclick = bossTap; bossHit.style.cursor = bossLocked ? 'default' : 'pointer'; }
       }
-      // v328: the post-boss UP chevron — a slow-flashing gold
-      // chevron on the path beyond the boss node, up toward the top
-      // edge, forever once the boss is beaten. Tapping it travels
-      // to World 2 (cloud transition, landing on World 2 node 1) —
-      // works from anywhere on the map, no need to walk the knight
-      // to the boss first. Position (352,85) sits on the path
-      // between the boss (320,165) and the top edge (v329: the
-      // teaser lock node that used to sit there is gone).
+      // v328: the post-boss UP chevron — a slow-flashing chevron on
+      // the path beyond the boss node, up toward the top edge, forever
+      // once the boss is beaten. Tapping it travels to World 2 (cloud
+      // transition, landing on World 2 node 1) — works from anywhere
+      // on the map, no need to walk the knight to the boss first.
+      // v330 redesign (quest-chevron-v330.html): bigger (~1.5x),
+      // thicker, black border under gold — path M-17 14 L0 -14 L17 14,
+      // black 14 under gold 9, at translate(359,58), hit r=34, higher
+      // up the path than v329's (352,85).
       // v329: gated on completed.includes(10), NOT on
       // bossBeaten && bossEndingSeen. The v328 gate never fired on
       // Jeff's phone: the beaten node rendered (so completed has 10)
@@ -1121,19 +1229,28 @@ function renderQuestMap(knightAtLevel) {
         const cg = document.createElementNS(NS, 'g');
         cg.setAttribute('class', 'q-next-chev');
         const cp = document.createElementNS(NS, 'path');
-        cp.setAttribute('d', 'M-11 9 L0 -9 L11 9');
-        cp.setAttribute('transform', 'translate(352,85)');
-        cp.setAttribute('fill', 'none'); cp.setAttribute('stroke', '#ffd166');
-        cp.setAttribute('stroke-width', '3.5'); cp.setAttribute('stroke-linejoin', 'round');
+        cp.setAttribute('d', 'M-17 14 L0 -14 L17 14');
+        cp.setAttribute('transform', 'translate(359,58)');
+        cp.setAttribute('fill', 'none'); cp.setAttribute('stroke', '#000000');
+        cp.setAttribute('stroke-width', '14'); cp.setAttribute('stroke-linejoin', 'round');
         cp.setAttribute('stroke-linecap', 'round');
         cg.appendChild(cp);
+        const cp2 = document.createElementNS(NS, 'path');
+        cp2.setAttribute('d', 'M-17 14 L0 -14 L17 14');
+        cp2.setAttribute('transform', 'translate(359,58)');
+        cp2.setAttribute('fill', 'none'); cp2.setAttribute('stroke', '#ffd166');
+        cp2.setAttribute('stroke-width', '9'); cp2.setAttribute('stroke-linejoin', 'round');
+        cp2.setAttribute('stroke-linecap', 'round');
+        cg.appendChild(cp2);
         const ch = document.createElementNS(NS, 'circle');
-        ch.setAttribute('cx', 352); ch.setAttribute('cy', 85); ch.setAttribute('r', 26);
+        ch.setAttribute('cx', 359); ch.setAttribute('cy', 58); ch.setAttribute('r', 34);
         ch.setAttribute('fill', 'transparent'); ch.style.cursor = 'pointer';
         ch.addEventListener('click', () => {
           if (questEndingRunning || questWorldTravel || questHopRunning) return;
           hapticLight();
-          questCloudToWorld(2, 1);
+          // v330: the knight hops up the path off the top edge AS
+          // the clouds come in.
+          questCloudToWorld(2, 1, null, { exitHop: 'up' });
         });
         cg.appendChild(ch);
         g.appendChild(cg);
@@ -1141,15 +1258,10 @@ function renderQuestMap(knightAtLevel) {
     }
   }
   questPlaceKnight(sel);
-  // v326: the planted sword shows once the boss is beaten — part
-  // of the beaten node from then on, like the gold ring. (During the
-  // sequence itself questRunEnding shows and animates it.)
-  // v328: World 1 only — World 2 has no beaten boss to plant in.
-  // v329: same completed.includes(10) gate as the chevron — the
-  // bossEndingSeen latch never completed on Jeff's phone, so the
-  // sword never appeared there either.
-  const sword = $('questSwordPlant');
-  if (sword) sword.style.display = (world === 1 && s.completed.includes(10)) ? '' : 'none';
+  // v330: the planted sword is GONE (Jeff, Dec 19, 2026) — no
+  // sword-plant element, no sword-plant animation, no sword in the
+  // beaten node. The knight keeps his sword in hand (the #knight
+  // def). The chevron above is the only post-boss marker now.
 }
 // v329 (Jeff, Dec 19, 2026 — correcting the v328 misread): the
 // knight takes 1.5s TOTAL per move to get anywhere, in either
@@ -1238,51 +1350,85 @@ function questRunHop(from, to) {
   const totalHops = Math.max(1, wpsW.length - 1);
   questHopWaypoints(wpsW, 1500 / totalHops, () => { renderQuestMap(); });
 }
-// v328: hop the knight ONTO a node from above it — the arrival hop
-// after a cloud trip (and the landing in the post-boss ending). 3
-// hops, 0.5s each, from 110px above the node down onto it.
-function questHopOnto(n, done) {
-  const p = questNodePos(n);
-  const wps = [[p[0], p[1] - 110], [p[0] - 14, p[1] - 74], [p[0] + 12, p[1] - 38], [p[0], p[1]]];
-  questHopWaypoints(wps, 500, () => { renderQuestMap(); if (done) done(); });
+// v330 (Jeff, Dec 19, 2026): the world-travel entrances and exits —
+// the knight walks in ON the path, 3 hops, 1.5s total, from the
+// screen edge onto the landing node. Waypoints are the approved
+// transition rendering's keyframes (quest-transition-v330.html), as
+// absolute map coords (the rendering's CSS translates are relative
+// to the knight's rest position, converted here).
+// Up entrance (onto World 2 node 1 from below): vertical, up the
+// path extension from (328,960) — 260px below the node, fully
+// off-screen — to (328,700).
+// Down entrance (onto the World 1 boss from above): down the forest
+// path curve past Caesar, which curves up-right to the top edge —
+// NOT a straight vertical drop.
+function questHopEnterUp(done) {
+  questHopWaypoints([[328,960],[328,865],[328,800],[328,700]], 500, () => { renderQuestMap(); if (done) done(); });
 }
-// v328: the world-travel cloud transition — clouds sweep in to cover
-// the whole screen, the world swaps underneath, clouds clear, and
-// the knight hops onto the landing node (node 1 of the new world
-// for an UP trip, the boss node of the previous world for a DOWN
-// trip). Works from anywhere on the map — the knight never has to
-// walk to the chevron first. The travel lock blocks input until the
-// landing hop finishes.
-function questCloudToWorld(world, landingNode, done) {
+function questHopEnterDown(done) {
+  questHopWaypoints([[372,-165],[369,-50],[361,50],[320,165]], 500, () => { renderQuestMap(); if (done) done(); });
+}
+// Exits run AS the clouds come in (chevron taps): up the path off
+// the top edge from the boss, down the extension off the bottom
+// edge from node 1. Same 3 hops / 1.5s.
+function questHopExitUp(done) {
+  questHopWaypoints([[320,165],[355,77],[366,-2],[372,-165]], 500, done);
+}
+function questHopExitDown(done) {
+  questHopWaypoints([[328,700],[328,795],[328,865],[328,960]], 500, done);
+}
+// v330: the world-travel cloud transition, rebuilt from the approved
+// rendering (quest-transition-v330.html, 2.0s cloud pass). Clouds
+// sweep in (0.45s + stagger, all in by ~0.63s) AND the knight hops
+// toward the edge as they come in; the world swaps behind full cover
+// (+750ms); clouds retreat (+1350ms); the knight hops in from the
+// edge only after the clouds have fully retreated (+2150ms, 1.5s).
+// He is never visible in the frame when the new world appears —
+// parked off-screen until the entrance hop. The travel lock blocks
+// input until the entrance hop finishes. opts.exitHop: 'up' | 'down'
+// | null — null when the knight already hopped off (post-boss ending).
+function questCloudToWorld(world, landingNode, done, opts) {
   if (questWorldTravel) return;
   questWorldTravel = true;
   const ov = $('questCloudOverlay');
-  const swap = () => {
+  const exitHop = opts && opts.exitHop;
+  const parkOffscreen = () => { if (world === 2) questPlaceKnightAt(328, 960, 0); else questPlaceKnightAt(372, -165, 0); };
+  if (exitHop === 'up') questHopExitUp(parkOffscreen);
+  else if (exitHop === 'down') questHopExitDown(parkOffscreen);
+  if (ov) {
+    ov.classList.remove('hidden');
+    // Force the cloud sweep from parked (the element was display:none).
+    void ov.offsetWidth;
+    ov.classList.add('clouds-in');
+  }
+  // Swap the world once the clouds have covered the screen (+750ms).
+  setTimeout(() => {
     const s = questState();
     s.world = world;
     s.selected = landingNode;
     questWrite(s);
     renderQuestMap();
-    // Clouds clear now; the knight hops onto the landing node as
-    // they go (he starts just above it, via questHopOnto).
-    if (ov) ov.classList.remove('covering');
-    setTimeout(() => { if (ov) ov.classList.add('hidden'); }, 650);
-    questHopOnto(landingNode, () => { questWorldTravel = false; if (done) done(); });
-  };
-  if (ov) {
-    ov.classList.remove('hidden');
-    // Force the fade-in from opacity 0 (the element was display:none).
-    void ov.offsetWidth;
-    ov.classList.add('covering');
-  }
-  // Swap the world once the clouds have covered the screen.
-  setTimeout(swap, 750);
+    // Park the knight off-screen in the new world BEFORE the clouds
+    // retreat, so he is never visible on the reveal.
+    parkOffscreen();
+  }, 750);
+  // Clouds retreat (+1350ms); fully out by ~2.0s.
+  setTimeout(() => { if (ov) ov.classList.remove('clouds-in'); }, 1350);
+  setTimeout(() => { if (ov) ov.classList.add('hidden'); }, 2000);
+  // The knight walks in on the path (+2150ms), only after the clouds
+  // have fully retreated.
+  setTimeout(() => {
+    if (world === 2) questHopEnterUp(() => { questWorldTravel = false; if (done) done(); });
+    else questHopEnterDown(() => { questWorldTravel = false; if (done) done(); });
+  }, 2150);
 }
 function openQuestMap() {
   questClearFrogTimer();
   show('questMapScreen');
   renderQuestMap();
-  questStartFrogTimer();
+  // v330: the frog lives in the forest only — no frog timer on the
+  // Mountains map (his decor group is hidden there anyway).
+  if ((questState().world || 1) === 1) questStartFrogTimer();
   // Hop ONLY after beating a level (v325 correction — the v3
   // preview's tap-Play-to-hop demo is NOT the app behaviour:
   // tapping Play just opens the puzzle).
@@ -1299,7 +1445,9 @@ function openQuestMap() {
       es.endingPending = false;
       es.bossEndingSeen = true;
       es.selected = 10;
-      es.world = 1;
+      // v330: the ending plays in the world whose boss was beaten —
+      // World 1 travels to World 2, World 2 ends on the overlay.
+      es.world = es.endingWorld || 1;
       questWrite(es);
       // The shrink starts from the BIG node — force it for this
       // render, before the sequence runs (same synchronous block,
@@ -1310,15 +1458,15 @@ function openQuestMap() {
     }
   }
 }
-// v328: the post-boss ending, rebuilt. It plays on EVERY boss win:
-// (1) the boss node SHRINKS from the big gorilla circle to normal
-// node size — the v326 build opened the map with the node already
-// small, so Jeff never saw the reduction; (2) the knight's sword
-// plunges into the node with a small bounce/impact; (3) the knight
-// hops up the path off the top edge; (4) clouds cover the screen
-// and World 2 appears; (5) the knight hops onto World 2 node 1.
-// The planted sword stays in the node afterwards — part of the
-// beaten node, like the gold ring.
+// v330: the post-boss ending, rebuilt — NO sword any more (Jeff,
+// Dec 19, 2026). It plays on EVERY boss win: (1) the boss node
+// SHRINKS from the big circle to normal node size — the v326 build
+// opened the map with the node already small, so Jeff never saw the
+// reduction; then, World 1: (2) the knight hops up the path off the
+// top edge; (3) clouds cover the screen and World 2 appears;
+// (4) the knight hops onto World 2 node 1, on the path. World 2:
+// after the shrink the knight stays put and "More quests coming
+// soon!" shows — there is no World 3 to travel to yet.
 function questRunEnding() {
   questEndingRunning = true;
   // Phase 1: shrink. The map already shows the boss node BIG
@@ -1328,65 +1476,39 @@ function questRunEnding() {
   // — the beaten render IS the scaled-down group (same transform),
   // so there is no swap at all: the animation ends exactly where
   // the map's beaten state sits.
-  // The planted sword stays hidden until its plunge (phase 2).
-  const sword0 = $('questSwordPlant'); if (sword0) sword0.style.display = 'none';
-  const bg = $('questBossGroup');
+  const world = (questState().endingWorld || 1);
+  const cx = world === 2 ? 70 : 320;
+  const bg = world === 2 ? $('questYetiGroup') : $('questBossGroup');
   const t0 = performance.now(), DUR = 650;
   const frame = (now) => {
     const p = Math.min(1, (now - t0) / DUR);
     const e = 1 - Math.pow(1 - p, 2); // ease-out
     const sc = 1 - (1 - 21 / 36) * e;
-    if (bg) bg.setAttribute('transform', 'translate(320,165) scale(' + sc + ') translate(-320,-165)');
+    if (bg) bg.setAttribute('transform', 'translate(' + cx + ',165) scale(' + sc + ') translate(-' + cx + ',-165)');
     if (p < 1) requestAnimationFrame(frame);
     else {
       if (bg) bg.removeAttribute('transform');
       questEndingBigBoss = false;
       renderQuestMap();
-      questRunEndingSword();
+      if (world === 2) {
+        questEndingRunning = false;
+        questShowEndingOverlay();
+      } else {
+        questEndingHop();
+      }
     }
   };
   requestAnimationFrame(frame);
 }
-// Phase 2: the sword plunge (v326, unchanged).
-function questRunEndingSword() {
-  const sword = $('questSwordPlant');
-  if (!sword) { questEndingHop(); return; }
-  sword.style.display = '';
-  const t0 = performance.now(), DUR = 500;
-  const frame = (now) => {
-    const p = Math.min(1, (now - t0) / DUR);
-    let dy;
-    if (p < 0.6) { const q = p / 0.6; dy = -90 + 94 * q * q; } // fast drop, overshoot +4
-    else if (p < 0.8) { const q = (p - 0.6) / 0.2; dy = 4 - 7 * q; } // bounce back to -3
-    else { const q = (p - 0.8) / 0.2; dy = -3 + 3 * q; } // settle to 0
-    sword.setAttribute('transform', 'translate(0,' + dy + ')');
-    if (p < 1) requestAnimationFrame(frame);
-    else { sword.setAttribute('transform', 'translate(0,0)'); questEndingHop(); }
-  };
-  requestAnimationFrame(frame);
-}
+// v330: the post-boss hop up — the knight hops up the path off the
+// top edge (3 hops, 1.5s total, the rendering's exit waypoints),
+// then clouds take him to World 2, landing on World 2 node 1.
+// (The sword plunge phase is gone — v330.)
 function questEndingHop() {
-  let i = 0;
-  const step = () => {
-    // Phase 3 done: the knight is off the top edge — clouds take
-    // him to World 2 (phases 4 + 5), landing on World 2 node 1.
-    if (i >= QUEST_END_WP.length - 1) {
-      questEndingRunning = false;
-      questCloudToWorld(2, 1);
-      return;
-    }
-    const a = QUEST_END_WP[i], b = QUEST_END_WP[i + 1];
-    const t0 = performance.now();
-    const frame = (now) => {
-      const p = Math.min(1, (now - t0) / 300);
-      const x = a[0] + (b[0] - a[0]) * p, y = a[1] + (b[1] - a[1]) * p;
-      questPlaceKnightAt(x, y, Math.sin(Math.PI * p) * 16);
-      if (p < 1) requestAnimationFrame(frame);
-      else { i++; step(); }
-    };
-    requestAnimationFrame(frame);
-  };
-  step();
+  questHopExitUp(() => {
+    questEndingRunning = false;
+    questCloudToWorld(2, 1);
+  });
 }
 function questShowEndingOverlay() { const o = $('questEndingOverlay'); if (o) o.classList.remove('hidden'); }
 // The frog hops around the pond every now and then — a random
@@ -1417,11 +1539,8 @@ function questFrogHop() {
 // ---------- v325: quest play (reuses the Daily Puzzle screen) ----------
 async function openQuestPuzzle() {
   if (questEndingRunning || questWorldTravel) return; // v326: no puzzle opens mid-ending; v328: none mid-cloud-trip either
-  // v328: World 2 has no puzzles yet — Play on its node 1 shows
-  // the "More quests coming soon!" overlay (per the brief: do not
-  // invent World 2 puzzles). This runs before the gate, so the
-  // overlay shows regardless of gate state.
-  if (questState().world === 2) { questShowEndingOverlay(); return; }
+  // v330: World 2 has real puzzles now (9 levels + the Yeti boss
+  // cycle) — the v328 "More quests coming soon!" gate is gone.
   // v327: the Free one-per-day gate — Play on any node other than
   // one beaten today shows the limit banner instead of starting.
   // (Same-node replays are allowed: questGateBlocked returns false
@@ -1433,17 +1552,23 @@ async function openQuestPuzzle() {
   const s = questState();
   const level = s.selected;
   const isBoss = level === 10;
-  const key = isBoss ? s.bossQueue[s.bossPos] : 'level-' + level;
+  const world = s.world || 1;
+  // v330: quest keys are world-qualified — World 2 levels
+  // 'w2-level-N', Yeti boss queue 'w2-boss-N'.
+  const key = isBoss ? questBossQueueOf(s, world)[questBossPosOf(s, world)] : questLevelKey(level, world);
   const attemptKey = isBoss ? ('boss:' + key + ':' + s.bossPos) : null;
   show('puzzleBoardScreen');
   // v326: quest screen mode — forest background + scrim (quest-mode),
   // pill slot + advance hint (quest-level), boss row (quest-boss).
+  // v330: quest-world2 swaps the forest background for the winter
+  // one and the Caesar foe for the Yeti foe.
   // Daily opens clear all three (openDailyPuzzle).
   const scr = $('puzzleBoardScreen');
   if (scr) {
     scr.classList.add('quest-mode');
     scr.classList.toggle('quest-level', !isBoss);
     scr.classList.toggle('quest-boss', isBoss);
+    scr.classList.toggle('quest-world2', world === 2);
   }
   const status = $('puzzleBoardStatus');
   if (status) { status.textContent = 'Find the best move.'; status.className = 'status puzzle-status'; }
@@ -1457,7 +1582,7 @@ async function openQuestPuzzle() {
   const title = document.querySelector('#puzzleBoardScreen .puzzle-board-title');
   if (title) title.textContent = 'Puzzle Quest';
   const dateEl = $('puzzleBoardDate');
-  if (dateEl) dateEl.textContent = isBoss ? 'Caesar' : 'Level 1.' + level;
+  if (dateEl) dateEl.textContent = isBoss ? questBossName(world) : 'Level ' + world + '.' + level;
   const st2 = questState();
   // v327 (Jeff, Dec 19, 2026) REVERSES the v326 replay re-deal:
   // the deck must be THE SAME when you re-access a completed
@@ -1466,7 +1591,7 @@ async function openQuestPuzzle() {
   // FIXED rack from quest-puzzles.json, exactly as on first play —
   // never a random rack. (The v326 drawRack/findMoves re-deal block
   // is gone.) The boss's shuffled no-repeat queue is untouched.
-  const isReplay = !isBoss && st2.completed.includes(level) && st2.best[key] != null;
+  const isReplay = !isBoss && questCompletedList(st2, world).includes(level) && st2.best[key] != null;
   const sessionPuzzle = entry.puzzle, sessionRack = entry.puzzle.rack;
   const played = st2.best[key] != null && !isReplay;
   puzzleBoardState = {
@@ -1485,8 +1610,11 @@ async function openQuestPuzzle() {
     // placement in this attempt reaches the optimal score.
     solvedThisAttempt: false,
   };
-  // v326: a fresh boss attempt starts stern and silent.
-  const foe = $('questBossFoe'); if (foe) foe.classList.remove('scared');
+  // v326: a fresh boss attempt starts stern and silent — both foes
+  // reset (only the current world's is visible, but a stale scared
+  // face on the hidden one would leak on the next world swap).
+  const foe = world === 2 ? $('questYetiFoe') : $('questBossFoe'); if (foe) foe.classList.remove('scared');
+  const foeOther = world === 2 ? $('questBossFoe') : $('questYetiFoe'); if (foeOther) foeOther.classList.remove('scared');
   const taunt = $('questBossTaunt'); if (taunt) { taunt.classList.add('hidden'); taunt.textContent = ''; }
   // v328: EVERY boss entry counts down first — the board, rack and
   // strength stay blank until the 5s countdown ends, then the
@@ -1545,15 +1673,15 @@ function closeQuestPuzzle() {
 // v327 (Jeff, Dec 19, 2026): the boss loss is INLINE on the puzzle
 // screen now — the "Caesar wins!" overlay is gone. The shared
 // presentation for the live expiry and the expired-window open:
-// the taunt bubble stays up reading "Caesar reigns!" (the 0:00
-// taunt — never hidden the way the win hides it), Caesar's face
-// stays stern (the scared win face is never applied here), and
-// the pill hides. The status ("Caesar wins."), the blank board +
-// rack, and the reduced dock (Exit + blue Play Again) are rendered
-// by renderPuzzleBoard from st.bossLost.
+// the taunt bubble stays up reading the 0:00 loss line ("Caesar
+// reigns!" / Yeti "Take a cocoa break." — the taunt's last line),
+// the foe stays stern (the scared win face is never applied here),
+// and the pill hides. The status ("Caesar wins." / "Yeti wins."),
+// the blank board + rack, and the reduced dock (Exit + blue Play
+// Again) are rendered by renderPuzzleBoard from st.bossLost.
 function questBossLossView() {
   const taunt = $('questBossTaunt');
-  if (taunt) { taunt.textContent = 'Caesar reigns!'; taunt.classList.remove('hidden'); }
+  if (taunt) { taunt.textContent = (questState().world || 1) === 2 ? 'Take a cocoa break.' : 'Caesar reigns!'; taunt.classList.remove('hidden'); }
   const pill = $('puzzleTimerPill'); if (pill) pill.classList.add('hidden');
 }
 // Boss loss: the 2:00 ran out without the optimal move. The
@@ -1574,12 +1702,21 @@ function questBossLose() {
 }
 // Play Again advances to the NEXT boss puzzle in the queue (a
 // fresh 2:00). After the 10th attempt the queue reshuffles.
+// v330: the queue is per-world (Yeti on World 2). The state post
+// always carries both worlds, so a v329 client posting World 1
+// only never clobbers World 2 on the server (see server.js).
 function questAdvanceBossQueue() {
   const s = questState();
-  s.bossPos += 1;
-  if (s.bossPos >= 10) { s.bossQueue = questShuffledBossQueue(); s.bossPos = 0; }
+  const world = s.world || 1;
+  if (world === 2) {
+    s.bossPos2 += 1;
+    if (s.bossPos2 >= 10) { s.bossQueue2 = questShuffledBossQueue2(); s.bossPos2 = 0; }
+  } else {
+    s.bossPos += 1;
+    if (s.bossPos >= 10) { s.bossQueue = questShuffledBossQueue(); s.bossPos = 0; }
+  }
   questWrite(s);
-  if (token && !isOffline()) api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: s.bossQueue, bossPos: s.bossPos, bossBeaten: s.bossBeaten }) }).catch(() => {});
+  if (token && !isOffline()) api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: s.bossQueue, bossPos: s.bossPos, bossBeaten: s.bossBeaten, bossQueue2: s.bossQueue2, bossPos2: s.bossPos2, bossBeaten2: s.bossBeaten2 }) }).catch(() => {});
 }
 // v325: quest recording — mirrors puzzleRecordPlay but stays in
 // the quest store/server record only. No daily streak, no
@@ -1600,6 +1737,7 @@ function questRecordPlay(res) {
   }
   const key = st.questKey;
   const s = questState();
+  const world = s.world || 1;
   const prevBest = s.best[key];
   const isNewBest = prevBest == null || score > prevBest;
   if (isNewBest) {
@@ -1608,19 +1746,23 @@ function questRecordPlay(res) {
   }
   const hitOptimal = score >= st.puzzle.optimalScore;
   let bossJustBeat = false;
-  if (hitOptimal && !s.completed.includes(st.questLevel)) {
+  if (hitOptimal && !questCompletedList(s, world).includes(st.questLevel)) {
     // v328: a NEW completion consumes the Free day — record the node
     // under today's EASTERN date key (a fresh day resets the list).
     // Replays never reach here (early return above), so replaying a
     // beaten level does not consume the day.
+    // v330: the beaten key is world-qualified ('level-N' / 'boss' /
+    // 'w2-level-N' / 'w2-boss') so the two worlds never collide.
     const today = easternDateKey(new Date());
     if (!s.beatenToday || s.beatenToday.day !== today) s.beatenToday = { day: today, nodes: [] };
-    if (s.beatenToday.nodes.indexOf(st.questLevel) === -1) s.beatenToday.nodes.push(st.questLevel);
-    const firstTime = st.questLevel === questUnlocked(s);
-    s.completed.push(st.questLevel);
-    s.completed.sort((a, b) => a - b);
+    const beatenKey = st.isBoss ? (world === 2 ? 'w2-boss' : 'boss') : questLevelKey(st.questLevel, world);
+    if (s.beatenToday.nodes.indexOf(beatenKey) === -1) s.beatenToday.nodes.push(beatenKey);
+    const firstTime = st.questLevel === questUnlocked(s, world);
+    const doneList = questCompletedList(s, world);
+    doneList.push(st.questLevel);
+    doneList.sort((a, b) => a - b);
     if (st.isBoss) {
-      s.bossBeaten = true;
+      if (world === 2) s.bossBeaten2 = true; else s.bossBeaten = true;
       bossJustBeat = true;
       s.selected = 10;
     } else if (firstTime && st.questLevel < 10) {
@@ -1637,28 +1779,36 @@ function questRecordPlay(res) {
   // "boss state changed" — the state post below now fires on any
   // boss win, so the server learns the new queue position.
   if (hitOptimal && st.isBoss) {
-    s.bossPos += 1;
-    if (s.bossPos >= 10) { s.bossQueue = questShuffledBossQueue(); s.bossPos = 0; }
+    // v330: per-world queue advance (Yeti on World 2).
+    if (world === 2) {
+      s.bossPos2 += 1;
+      if (s.bossPos2 >= 10) { s.bossQueue2 = questShuffledBossQueue2(); s.bossPos2 = 0; }
+    } else {
+      s.bossPos += 1;
+      if (s.bossPos >= 10) { s.bossQueue = questShuffledBossQueue(); s.bossPos = 0; }
+    }
     s.selected = 10;
     if (st.bossAttemptKey) questTimerClear(st.bossAttemptKey);
     bossJustBeat = true;
   }
-  // v328: EVERY boss win queues the ending (shrink + sword plant +
-  // hop up + clouds to World 2) — not just the first. The completion
-  // block above only runs on a first-time beat, so a replay win
-  // needs this too. openQuestMap consumes it on the map return.
-  if (hitOptimal && st.isBoss) s.endingPending = true;
+  // v328: EVERY boss win queues the ending (shrink + hop up + clouds
+  // to World 2 on World 1; shrink + overlay on World 2) — not just
+  // the first. The completion block above only runs on a first-time
+  // beat, so a replay win needs this too. openQuestMap consumes it
+  // on the map return. v330: endingWorld records which world's
+  // ending plays.
+  if (hitOptimal && st.isBoss) { s.endingPending = true; s.endingWorld = world; }
   questWrite(s);
   if (isNewBest && token && !isOffline()) api('/api/quest/solve', { method: 'POST', body: JSON.stringify({ key, placements: s.moves[key] || undefined, bestScore: score }) }).catch(() => {});
-  if (bossJustBeat && token && !isOffline()) api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: s.bossQueue, bossPos: s.bossPos, bossBeaten: s.bossBeaten }) }).catch(() => {});
+  if (bossJustBeat && token && !isOffline()) api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: s.bossQueue, bossPos: s.bossPos, bossBeaten: s.bossBeaten, bossQueue2: s.bossQueue2, bossPos2: s.bossPos2, bossBeaten2: s.bossBeaten2 }) }).catch(() => {});
   if (hitOptimal) {
     puzzleConfetti();
     if (st.isBoss) {
       st.timerDone = true; puzzleClearTimerInterval();
-      // v326: the win — the taunt bubble goes away and Caesar's face
-      // swaps to scared wide eyes (puzzle view only; the map's
-      // gorilla stays stern).
-      const foe = $('questBossFoe'); if (foe) foe.classList.add('scared');
+      // v326: the win — the taunt bubble goes away and the boss's
+      // face swaps to scared wide eyes (puzzle view only; the map's
+      // boss stays stern). v330: the foe is per-world (Yeti/W2).
+      const foe = world === 2 ? $('questYetiFoe') : $('questBossFoe'); if (foe) foe.classList.add('scared');
       const taunt = $('questBossTaunt'); if (taunt) taunt.classList.add('hidden');
     }
     renderPuzzleBoard();
@@ -2198,7 +2348,8 @@ function puzzleUpdateStatusEl() {
   // v327: a lost boss fight reads "Caesar wins." — it beats the
   // optimal ("That's it!") too: a replayed boss puzzle can carry
   // a restored best at the optimal, and the loss still wins.
-  if (st.quest && st.isBoss && st.bossLost) { status.textContent = 'Caesar wins.'; status.className = 'status puzzle-status'; return; }
+  // v330: the loss line is per-world — "Yeti wins." on World 2.
+  if (st.quest && st.isBoss && st.bossLost) { status.textContent = (questState().world || 1) === 2 ? 'Yeti wins.' : 'Caesar wins.'; status.className = 'status puzzle-status'; return; }
   const hitOptimal = st.lastScore != null && st.lastScore >= st.puzzle.optimalScore;
   // v327: while a quest Hint is active the status line reads
   // "Optimal move uses the highlighted space." — unless a live
@@ -3083,8 +3234,9 @@ async function openDailyPuzzle(dateKey) {
   show('puzzleBoardScreen');
   // v326: the board title is shared with Quest — a daily open
   // clears the quest screen mode (forest, pill slot, boss row).
+  // v330: also clears the World 2 winter background + Yeti foe.
   const scr = $('puzzleBoardScreen');
-  if (scr) scr.classList.remove('quest-mode', 'quest-level', 'quest-boss');
+  if (scr) scr.classList.remove('quest-mode', 'quest-level', 'quest-boss', 'quest-world2');
   const status = $('puzzleBoardStatus');
   // v150: while loading, the status shows the start-of-game default
   // (the status line only ever says one of the four puzzle messages).

@@ -3256,6 +3256,14 @@ body.duo-open-l:has(#homeScreen:not(.hidden)) .tab-bar{max-width:min(800px,100vw
 #questMapScreen .q-head{position:absolute;top:62px;left:0;right:0;z-index:10;text-align:center;pointer-events:none}
 #questMapScreen .q-eyebrow{font-size:11px;font-weight:700;letter-spacing:3px;color:#ffd166}
 #questMapScreen .q-title{font-size:21px;font-weight:800;color:#fff;margin-top:9px}
+/* v332 (Jeff, Dec 20, 2026): World 2's pale snow leaves the white map
+   title low-contrast — a soft dark shadow behind the text only, so it
+   pops. The top scrim deepens slightly too. Both stay in the header
+   band: the mountains, path and nodes below are untouched (the scrim
+   is top-only, pointer-events none; the shadows ride on the text). */
+#questMapScreen.quest-world2 .q-scrim-top{background:linear-gradient(rgba(8,18,10,.68),rgba(8,18,10,0))}
+#questMapScreen.quest-world2 .q-title{text-shadow:0 1px 2px rgba(0,0,0,.65),0 2px 10px rgba(0,0,0,.55),0 0 18px rgba(0,0,0,.45)}
+#questMapScreen.quest-world2 .q-eyebrow{text-shadow:0 1px 2px rgba(0,0,0,.6),0 2px 8px rgba(0,0,0,.5)}
 #questMapScreen .q-play{position:absolute;bottom:36px;left:50%;transform:translateX(-50%);z-index:10;font-family:"Comfortaa",system-ui,sans-serif;font-size:18px;font-weight:800;color:#fff;padding:13px 46px;border-radius:16px;border:2px solid #1c7b8c;cursor:pointer;background:linear-gradient(rgba(30,211,227,.95),rgba(28,140,159,.95));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 0 #155e6b;transition:transform .06s ease,box-shadow .06s ease}
 #questMapScreen .q-play.pressed{transform:translateX(-50%) translateY(4px);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 0 #155e6b}
 /* v3 motion: knight blinks every 8s (blink at ~7.5s); gorilla on
@@ -3411,6 +3419,15 @@ body.duo-open-l:has(#homeScreen:not(.hidden)) .tab-bar{max-width:min(800px,100vw
 /* v330: the World 2 winter puzzle background — same treatment as the
    forest background (full-screen SVG behind the board, shown only in
    quest mode), but snow/mountains art. The forest bg hides on World 2. */
+/* v332 (Jeff, Dec 20, 2026): the snowy-white background flips the text
+   contrast — the date / "Score 100% to advance." / status line were
+   light-on-dark for the forest and wash out on white snow, so on
+   World 2 they go dark slate. The title keeps its white on the dark
+   top scrim, with a shadow for safety. */
+#puzzleBoardScreen.quest-mode.quest-world2 .puzzle-board-date{color:#4a5568}
+#puzzleBoardScreen.quest-mode.quest-world2 #questAdvanceHint{color:#374151}
+#puzzleBoardScreen.quest-mode.quest-world2 #puzzleBoardStatus{color:#374151}
+#puzzleBoardScreen.quest-mode.quest-world2 .puzzle-board-title{text-shadow:0 1px 2px rgba(0,0,0,.5),0 2px 8px rgba(0,0,0,.4)}
 #puzzleBoardScreen .q-winter-bg{position:absolute;inset:0;z-index:0;pointer-events:none;display:none}
 #puzzleBoardScreen.quest-mode.quest-world2 .q-winter-bg{display:block}
 #puzzleBoardScreen .q-winter-bg svg{display:block;width:100%;height:100%}

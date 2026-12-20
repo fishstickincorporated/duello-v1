@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 331;
+const APP_VERSION = 332;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -814,6 +814,13 @@ function questState() {
     dirty = true;
   }
   if (typeof s.hintDay !== 'string') { s.hintDay = ''; dirty = true; }
+  // v332: hintNode / hintCell — WHICH node the day's Hint was used on
+  // (quest key, e.g. 'level-3' / 'w2-level-5') and WHICH space it
+  // revealed ('r,c'). Re-entering that node the same day re-shows
+  // the same gold space until the 100% move is found; any other node
+  // shows nothing (the button is spent for the day anyway).
+  if (typeof s.hintNode !== 'string') { s.hintNode = ''; dirty = true; }
+  if (typeof s.hintCell !== 'string') { s.hintCell = ''; dirty = true; }
   if (!Number.isInteger(s.selected) || s.selected < 1 || s.selected > 10) { s.selected = questUnlocked(s); dirty = true; }
   if (dirty) questWrite(s);
   return s;
@@ -984,6 +991,10 @@ function questNodePos(n) {
 }
 function questPlaceKnightAt(x, y, lift) {
   const km = $('knightMover'); if (!km) return;
+  // v332: the knight's ACTUAL drawn position, updated on every place
+  // (every hop frame included) — the chevron exit hop starts from
+  // here, not from the boss/node-1 assumption.
+  questKnightXY = { x, y };
   // The knight <use> sits at node 1 in the SVG; the mover group
   // carries the offset from node 1, like the v3 preview.
   km.setAttribute('transform', 'translate(' + (x - 62) + ',' + (y - 700 - (lift || 0)) + ')');
@@ -1335,8 +1346,30 @@ function questHopWaypoints(wps, hopMs, done) {
   };
   step();
 }
+// v332: the knight's actual drawn position (questPlaceKnightAt keeps
+// it current on every frame). renderQuestMap places him on the
+// selected node, hops move him along the path — either way this is
+// where he stands when a chevron is tapped.
+let questKnightXY = { x: 62, y: 700 };
 function questRunHop(from, to) {
   if (from === to) { renderQuestMap(); return; }
+  const wpsW = questHopPathWaypoints(from, to);
+  if (!wpsW.length) { renderQuestMap(); return; }
+  // The hop starts from the pre-move picture: the knight stands on
+  // the node being left. (v328: the node stays BLUE throughout —
+  // a beaten node never turns black again, not even mid-hop.)
+  // v329: total move time is always 1.5s — the per-hop duration is
+  // 1500 / total hops, where total hops = wpsW.length - 1 = 3 per
+  // node traversed.
+  renderQuestMap(from);
+  const totalHops = Math.max(1, wpsW.length - 1);
+  questHopWaypoints(wpsW, 1500 / totalHops, () => { renderQuestMap(); });
+}
+// v332: the node-to-node waypoints for a hop, extracted from
+// questRunHop so the chevron exits reuse the same path math.
+// Returns the resampled waypoint list in screen coords for the
+// current world (mirrored on World 2), 3 hops per node traversed.
+function questHopPathWaypoints(from, to) {
   // Build the node-to-node segments. Forward: QUEST_HOP_WP[n-1] is
   // the waypoints from node n to n+1. Backward takes the SAME
   // segments reversed — v327 indexed [n] here, one segment too far,
@@ -1349,7 +1382,7 @@ function questRunHop(from, to) {
   } else {
     for (let n = from - 1; n >= to; n--) { const seg = QUEST_HOP_WP[n - 1]; if (seg) segs.push(seg.slice().reverse()); }
   }
-  if (!segs.length) { renderQuestMap(); return; }
+  if (!segs.length) return [];
   const wps = [];
   for (const seg of segs) {
     for (const p of questResample3(seg)) {
@@ -1359,16 +1392,20 @@ function questRunHop(from, to) {
   // World 2 mirrors the path (x -> 390 - x); hop the mirrored
   // waypoints there.
   const world = (questState().world || 1);
-  const wpsW = world === 2 ? wps.map(([x, y]) => [390 - x, y]) : wps;
-  // The hop starts from the pre-move picture: the knight stands on
-  // the node being left. (v328: the node stays BLUE throughout —
-  // a beaten node never turns black again, not even mid-hop.)
-  // v329: total move time is always 1.5s — the per-hop duration is
-  // 1500 / total hops, where total hops = wpsW.length - 1 = 3 per
-  // node traversed.
-  renderQuestMap(from);
-  const totalHops = Math.max(1, wpsW.length - 1);
-  questHopWaypoints(wpsW, 1500 / totalHops, () => { renderQuestMap(); });
+  return world === 2 ? wps.map(([x, y]) => [390 - x, y]) : wps;
+}
+// v332: the node the knight actually stands on — the nearest node to
+// his drawn position (questKnightXY). Chevron taps are blocked
+// mid-hop, so he is on a node; the nearest-node read is the robust
+// form (a mid-path park can never be far from one).
+function questKnightNode() {
+  let best = questState().selected || 1, bestD = Infinity;
+  for (let n = 1; n <= 10; n++) {
+    const p = questNodePos(n);
+    const d = Math.hypot(questKnightXY.x - p[0], questKnightXY.y - p[1]);
+    if (d < bestD) { bestD = d; best = n; }
+  }
+  return best;
 }
 // v330 (Jeff, Dec 19, 2026): the world-travel entrances and exits —
 // the knight walks in ON the path, 3 hops, 1.5s total, from the
@@ -1388,27 +1425,63 @@ function questHopEnterUp(done) {
 function questHopEnterDown(done) {
   questHopWaypoints([[372,-165],[369,-50],[361,50],[320,165]], 500, () => { renderQuestMap(); if (done) done(); });
 }
-// Exits run AS the clouds come in (chevron taps): up the path off
-// the top edge from the boss, down the extension off the bottom
-// edge from node 1. Same 3 hops / 1.5s.
+// v332 (Jeff, Dec 20, 2026): exits run AS the clouds come in
+// (chevron taps) FROM WHERE THE KNIGHT STANDS — v330 teleported him
+// to the boss (up) / node 1 (down) first, so a tap from node 4 jumped
+// him across the map before he started hopping. Now the hop starts
+// on his actual node (questKnightNode) and walks the path in the
+// chevron's direction — 3 hops per node, 1.5s total, the questRunHop
+// rule — then the same 3-hop off-screen tail as before (resampled
+// from the boss / node 1). From the boss / node 1 the list is just
+// the tail, exactly as v330.
 function questHopExitUp(done) {
-  questHopWaypoints([[320,165],[355,77],[366,-2],[372,-165]], 500, done);
+  const from = questKnightNode();
+  const wps = questHopPathWaypoints(from, 10);
+  const tail = questResample3([[320,165],[355,77],[366,-2],[372,-165]]);
+  const world = (questState().world || 1);
+  const tailW = world === 2 ? tail.map(([x, y]) => [390 - x, y]) : tail;
+  for (const p of tailW) { if (!wps.length || wps[wps.length - 1][0] !== p[0] || wps[wps.length - 1][1] !== p[1]) wps.push(p); }
+  if (!wps.length) { if (done) done(); return; }
+  questHopWaypoints(wps, 1500 / Math.max(1, wps.length - 1), done);
 }
 function questHopExitDown(done) {
-  questHopWaypoints([[328,700],[328,795],[328,865],[328,960]], 500, done);
+  const from = questKnightNode();
+  const wps = questHopPathWaypoints(from, 1);
+  // Path-frame tail (node 1 straight down the extension, off the
+  // bottom edge), mirrored like the path waypoints above — on
+  // World 2 this is the v330 [[328,700],[328,795],[328,865],[328,960]].
+  const tail = [[62,700],[62,795],[62,865],[62,960]];
+  const world = (questState().world || 1);
+  const tailW = world === 2 ? tail.map(([x, y]) => [390 - x, y]) : tail;
+  for (const p of tailW) { if (!wps.length || wps[wps.length - 1][0] !== p[0] || wps[wps.length - 1][1] !== p[1]) wps.push(p); }
+  if (!wps.length) { if (done) done(); return; }
+  questHopWaypoints(wps, 1500 / Math.max(1, wps.length - 1), done);
 }
 // v330: the world-travel cloud transition, rebuilt from the approved
 // rendering (quest-transition-v330.html, 2.0s cloud pass). Clouds
 // sweep in (0.45s + stagger, all in by ~0.63s) AND the knight hops
 // toward the edge as they come in; the world swaps behind full cover
 // (+750ms); clouds retreat (+1350ms); the knight hops in from the
-// edge the moment the clouds are fully out (+2000ms, 1.5s).
-// v331: the entrance was +2150ms — 150ms AFTER the last cloud
-// cleared (~1980ms: retreat +1350ms + 0.45s sweep + 0.18s stagger),
-// so the new world sat empty before he started in (Jeff, Dec 19,
-// 2026). +2000ms is exactly when the overlay hides and the screen
-// is clear; the hop's first leg is off-screen travel, so he still
-// never shows during the reveal.
+// edge so his first pixel shows the moment the clouds are fully out
+// (v332: up +1850ms, down +1150ms — the two legs show him at
+// different times into the hop, so the starts differ).
+// v332 (Jeff, Dec 20, 2026): the entrance starts EARLIER, timed so the
+// knight's first visible pixel lands the moment the world is revealed
+// (~2000ms: retreat +1350ms + 0.45s sweep + 0.18s stagger, overlay
+// hides) — v331's +2000ms start left the world empty for 132ms going
+// up and 849ms going down (measured in the v332 baseline probe). The
+// two directions differ because the first leg is off-screen travel of
+// different lengths: going UP the plume crosses the bottom edge ~150ms
+// into leg 1 (feet 960 -> 865, plume 76px above the feet), so the hop
+// starts at +1850ms; going DOWN the whole first leg is off-screen
+// (feet -165 -> -50) and the feet cross the top edge halfway through
+// leg 2 (~870ms in, measured), so the hop starts at +1150ms. Both
+// starts are after the +750ms swap (the knight is parked off-screen
+// in the new world by then) and after the clouds cover (~630ms), and
+// the knight is still never visible before the reveal — the first
+// visible pixel lands at ~2000ms in both directions. Total travel is
+// shorter now (up ends +3350ms, down +2650ms); the lock still lifts
+// only when the entrance hop finishes.
 // He is never visible in the frame when the new world appears —
 // parked off-screen until the entrance hop. The travel lock blocks
 // input until the entrance hop finishes. opts.exitHop: 'up' | 'down'
@@ -1441,14 +1514,17 @@ function questCloudToWorld(world, landingNode, done, opts) {
   // Clouds retreat (+1350ms); fully out by ~2.0s.
   setTimeout(() => { if (ov) ov.classList.remove('clouds-in'); }, 1350);
   setTimeout(() => { if (ov) ov.classList.add('hidden'); }, 2000);
-  // The knight walks in on the path (+2000ms) — the moment the
-  // clouds are fully out (retreat +1350ms + 0.45s sweep + 0.18s
-  // stagger ≈ 2.0s, when the overlay hides). v331: was +2150ms,
-  // 150ms of empty new world before he started in.
+  // The knight walks in on the path — up at +1850ms, down at +1150ms
+  // (v332: timed so his first visible pixel lands at ~2000ms, the
+  // moment the clouds are fully out and the overlay hides; see the
+  // header comment). The per-direction start is what makes the two
+  // entrances land together: the up leg shows him ~150ms in, the
+  // down leg ~870ms in.
+  const enterAt = world === 2 ? 1850 : 1150;
   setTimeout(() => {
     if (world === 2) questHopEnterUp(() => { questWorldTravel = false; if (done) done(); });
     else questHopEnterDown(() => { questWorldTravel = false; if (done) done(); });
-  }, 2000);
+  }, enterAt);
 }
 function openQuestMap() {
   questClearFrogTimer();
@@ -1629,13 +1705,13 @@ async function openQuestPuzzle() {
   // is gone.) The boss's shuffled no-repeat queue is untouched.
   const isReplay = !isBoss && questCompletedList(st2, world).includes(level) && st2.best[key] != null;
   const sessionPuzzle = entry.puzzle, sessionRack = entry.puzzle.rack;
-  // v331 (Jeff, Dec 19, 2026): a boss fight ALWAYS starts fresh —
-  // even a puzzle solved before opens with an empty board, a full
-  // rack and 0% strength. The stored best/moves stay in questState
-  // (the win is still recorded); they just never restore onto the
-  // board. Levels keep their restore: a replayed level re-opens
-  // with its best move on the board, as before.
-  const played = !isBoss && st2.best[key] != null && !isReplay;
+  // v332 (Jeff, Dec 20, 2026): EVERY quest level entry opens with an
+  // empty board and a full rack — the v331 level restore (re-opening
+  // with the best move on the board) is gone. The stored best/moves
+  // stay in questState (records only); they just never restore onto
+  // the board. Bosses already started fresh (v331); now levels do
+  // too. Daily resume behaviour is untouched (openDailyPuzzle).
+  const played = false;
   puzzleBoardState = {
     entry, dateKey: key, questKey: key, quest: true, questLevel: level, isBoss, bossAttemptKey: attemptKey,
     puzzle: sessionPuzzle, board: puzzleBoardBase(entry),
@@ -1652,6 +1728,20 @@ async function openQuestPuzzle() {
     // placement in this attempt reaches the optimal score.
     solvedThisAttempt: false,
   };
+  // v332 (Jeff, Dec 20, 2026): a Hint used today on THIS node stays
+  // revealed on every re-entry that day, until the 100% move is
+  // found — the same gold space (questState.hintNode/hintCell,
+  // written by questHintConfirm). A node whose best already reached
+  // the optimal never restores (the 100% move was found); any other
+  // node never restores (the day's Hint belongs to its node). The
+  // once-a-day limit itself is unchanged (hintDay, Eastern-midnight).
+  if (!isBoss && questHintUsedToday() && st2.hintNode === key && st2.hintCell && /^\d+,\d+$/.test(st2.hintCell)) {
+    const solvedBest = st2.best[key];
+    if (solvedBest == null || solvedBest < entry.puzzle.optimalScore) {
+      puzzleBoardState.questHint = true;
+      puzzleBoardState.hintCells = new Set([st2.hintCell]);
+    }
+  }
   // v326: a fresh boss attempt starts stern and silent — both foes
   // reset (only the current world's is visible, but a stale scared
   // face on the hidden one would leak on the next world swap).
@@ -2033,17 +2123,34 @@ function puzzleClockPillText() {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h + 'h ' + m + 'm';
 }
+// v332 (Jeff, Dec 20, 2026): the pill reads the SAME entry the button
+// opens — dailyPuzzleEntry's dateKey (today when a puzzle exists for
+// today, else the latest puzzle in the file), not today's local key.
+// The file ends Dec 19, 2026, so on Dec 20 the pill read "today"
+// (unsolved, clock) while the screen opened Dec 19's puzzle (already
+// solved) — the two disagreed about what "solved" meant. The screen
+// was showing the solved past puzzle as if it were today's; the pill
+// is now keyed on the entry, so they can never disagree again. When a
+// Dec 20 puzzle lands in the file the entry becomes today and the pill
+// flips back to the clock on its own. The cache may not be loaded on
+// the first home show — then the pill uses today's key (the old
+// behaviour) and re-renders once the file loads.
+function dailyPuzzlePillKey() {
+  if (dailyPuzzlesCache) { const e = dailyPuzzleEntry(dailyPuzzlesCache); if (e) return e.dateKey; }
+  return localDateKey(new Date());
+}
 // v322: the pill's content — "Solved" once today's puzzle is solved,
 // otherwise the clock countdown to the next puzzle. Called on every
 // home show and once a minute, so it flips at midnight on its own.
 function renderPuzzleClockPill() {
   const tag = $('puzzleSolvedTag');
   if (!tag) return;
-  const solved = puzzleSolvedDates().has(localDateKey(new Date()));
+  const solved = puzzleSolvedDates().has(dailyPuzzlePillKey());
   tag.classList.remove('hidden');
   tag.classList.toggle('solved', solved);
   const t = $('puzzleClockText');
   if (t) t.textContent = solved ? 'Solved' : puzzleClockPillText();
+  if (!dailyPuzzlesCache) loadDailyPuzzles().then(() => renderPuzzleClockPill());
 }
 let puzzleClockTimer = null;
 function startPuzzleClockPill() {
@@ -3117,6 +3224,11 @@ function questHintConfirm() {
   puzzleBoardHintSet(true);
   const s = questState();
   s.hintDay = easternDateKey(new Date());
+  // v332: remember which node and which space, so re-entering this
+  // node the same day re-shows the same gold space (openQuestPuzzle
+  // restores it; the 100% move clears it, as a live solve does).
+  s.hintNode = st.questKey;
+  s.hintCell = key;
   questWrite(s);
   questHintButtonState();
   // The hint line must actually SHOW on confirm: a stale live-
@@ -7445,6 +7557,12 @@ function renderGame() {
   // time-boxed (30s) inside applyLocalOptimalToGame; the server's
   // value stands once the record expires.
   applyLocalOptimalToGame(game);
+  // v332: prime the turn's optimal scan (see turnOptimal) — the scan
+  // for this position starts the moment the player sees the board,
+  // so the "optimal move!" tag is decided at the tap. Cheap to call
+  // here: the fingerprint guard starts at most one scan per position,
+  // and the solve itself is async (worker), never blocking the render.
+  primeTurnOptimal();
   refreshDragGhost(); // v238: a held tile's ghost follows the turn if it flips mid-drag
   // v242: a placed-tile drag whose tile was recalled is void — the
   // opponent's move conflicted with the pre-placement, so the whole
@@ -9234,6 +9352,45 @@ const solverPending = new Map();
 // comparison.
 let localOptimal = null;
 
+// v332 (Jeff, Dec 20, 2026): PRIME the turn's optimal scan — the
+// "optimal move!" tag took ~0.5s to appear because the best-move
+// solve (solver worker) only started at the tap, and the tag can only
+// show when it answers (v277 online, v286 offline). The position the
+// scan runs on — the pre-move board + rack — is fixed for the whole
+// turn and known the moment the turn begins, so the scan starts then,
+// while the player is thinking, and the tap reads the answer
+// synchronously. The deferred scans stay as the fallback for a tap
+// that beats the prime (e.g. playing within ~0.5s of turn start).
+let turnOptimal = null; // { gameId, key, bestScore, done }
+function turnPositionKey(g) {
+  if (!g || !g.board || !g.humanRack) return null;
+  return g.id + '|' + (g.isFirst ? '1' : '0') + '|' + g.board.map(r => r.join('')).join('/') + '|' + g.humanRack.join('');
+}
+function primeTurnOptimal() {
+  if (!game || !localEngine || game.status !== 'active' || !game.clocks || game.clocks.turn !== 'human') return;
+  const key = turnPositionKey(game);
+  if (!key) return;
+  if (turnOptimal && turnOptimal.key === key) return; // already primed for this position
+  const board = game.board.map(row => row.slice());
+  board.__premiums = game.premiums;
+  const rack = game.humanRack.slice();
+  const first = game.isFirst;
+  const rec = turnOptimal = { gameId: game.id, key, bestScore: null, done: false };
+  solveMoves(board, rack, first, false).then((best) => {
+    if (turnOptimal !== rec) return; // a newer position superseded this one
+    rec.bestScore = (best && best.length) ? best[0].score : null;
+    rec.done = true;
+  }).catch(() => {});
+}
+// The primed best score for the CURRENT position, or null when the
+// prime hasn't landed (or the position moved on) — the caller falls
+// back to the deferred scan then.
+function turnOptimalFor(g) {
+  if (!turnOptimal || !g) return null;
+  if (turnOptimal.gameId !== g.id || turnOptimal.key !== turnPositionKey(g)) return null;
+  return turnOptimal.done ? turnOptimal.bestScore : null;
+}
+
 // Persisted user (localStorage 'duello_me'): the signed-in user, kept so
 // offline play knows the id, name, and Elo without a round-trip.
 function persistMe() {
@@ -10236,7 +10393,14 @@ async function doLocalPlay() {
     const gameAtTap = game;
     settleLocalClock();
     offlinePlays.push({ side: 'human', rack: rackBefore, placements: placements.map((p) => ({ row: p.row, col: p.col, letter: p.letter })) });
-    applyLocalMove('human', v, null);
+    // v332: the primed answer (turnOptimalFor) is read BEFORE the move
+    // applies — applyLocalMove refills the rack, so the prime's
+    // fingerprint (pre-move board + rack) only matches until then.
+    // When the turn's scan has landed, the "optimal move!" tag rides
+    // on the move at once; otherwise the deferred scan below patches
+    // it when it lands, as before.
+    const primedBest = turnOptimalFor(game);
+    applyLocalMove('human', v, primedBest);
     resetByoyomi('human'); // v157: a move by the countdown player refreshes the 9s.
     pending = []; selectedRack = null;
     if (game.clocks.bot <= 0) { game.clocks.turn = 'human'; game.clocks.turnStartedAt = Date.now(); gameFetchAt = Date.now(); }
@@ -10247,8 +10411,10 @@ async function doLocalPlay() {
     // v286 deferred optimal scan (see above): starts after the
     // refill render, patches the move's flag when it lands. Double
     // rAF so even the synchronous local fallback cannot block the
-    // paint of the repopulated rack.
-    requestAnimationFrame(() => requestAnimationFrame(() => {
+    // paint of the repopulated rack. v332: skipped when the prime
+    // already decided the tag above — the scan would only re-render
+    // the same answer ~0.5s later.
+    if (primedBest == null) requestAnimationFrame(() => requestAnimationFrame(() => {
       solveMoves(preBoard, rackBefore, isFirst, false).then((best) => {
         const bestScore = (best && best.length) ? best[0].score : null;
         if (bestScore === null || v.score !== bestScore) return;
@@ -11742,9 +11908,14 @@ async function doPlay() {
   // whose worth changed. Skip the optimistic add then; the reply
   // sets the authoritative score moments later.
   const pendKey = JSON.stringify(pending.map(p => [p.row, p.col, p.letter]));
+  // v332: read the primed answer NOW, while the rack is still the
+  // pre-move rack the prime was keyed on (the refill below changes
+  // it). When the turn's scan has landed, the optimal tag is decided
+  // at the tap — no ~0.5s wait for the worker.
+  const primedBest = turnOptimalFor(game);
   if (localWords && lastValidate && lastValidate.valid && lastValidatePlacements === pendKey) {
     game.scores.human += lastValidate.score;
-    game.lastHuman = { word: lastValidate.mainWord, points: lastValidate.score, bonus: lastValidate.bonus, isDuello: lastValidate.isDuello, bingo: lastValidate.bingo, words: (lastValidate.words || []).map(w => w.word) };
+    game.lastHuman = { word: lastValidate.mainWord, points: lastValidate.score, bonus: lastValidate.bonus, isDuello: lastValidate.isDuello, bingo: lastValidate.bingo, isOptimal: primedBest != null && lastValidate.score === primedBest, words: (lastValidate.words || []).map(w => w.word) };
     game.lastBy = 'human'; // v280: the optimistic lastHuman is the most recent move — lastBy must say so, or the v280 last-play pick shows the opponent's stale move until the reply lands.
   }
   // v286 (Jeff, Dec 11, 2026): the deck repopulates INSTANTLY at the
@@ -11791,10 +11962,13 @@ async function doPlay() {
   // and the worker never blocks the UI. Score-based: a tie with the
   // best score counts as optimal, the same comparison the server
   // makes (played score === best score, never move identity).
-  const optRec = { gameId: game.id, word: null, score: null, prevLast: prevLastHuman, bestScore: null, at: Date.now() };
+  // v332: when the prime has already answered (primedBest != null)
+  // the tag is decided above, at the tap — the deferred scan below
+  // only runs when the prime hasn't landed yet.
+  const optRec = { gameId: game.id, word: null, score: null, prevLast: prevLastHuman, bestScore: primedBest, at: Date.now() };
   if (localWords && lastValidate && lastValidate.valid && lastValidatePlacements === pendKey) { optRec.word = lastValidate.mainWord; optRec.score = lastValidate.score; }
   localOptimal = optRec;
-  {
+  if (primedBest == null) {
     const optPreBoard = game.board.map((row) => row.slice());
     optPreBoard.__premiums = game.premiums;
     const optPreRack = prevRack.slice();

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="https://duellogame.com/assets/app-icon.png"><meta property="og:image:width" content="1024"><meta property="og:image:height" content="1024"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=332"></head>
+<title>Duello</title><meta property="og:title" content="Duello"><meta property="og:description" content="The 1v1 word game. Challenge a friend, outscore them, and climb the ranks."><meta property="og:image" content="https://duellogame.com/assets/app-icon.png"><meta property="og:image:width" content="1024"><meta property="og:image:height" content="1024"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=333"></head>
 <body><div id="introOverlay"><div id="introFlicker"></div><div id="introInner"><div id="introLogoZoom"><img id="introLogo" src="/assets/logo.png?v=2" alt="DUELLO"></div></div></div><div id="bootError" style="display:none;position:fixed;top:12px;left:12px;right:12px;z-index:9999;background:#ffd166;color:#1a1d24;padding:12px;border-radius:10px;font-size:14px;line-height:1.4" onclick="this.style.display='none'"></div><div id="app">
   <noscript><p style="color:#e8ecf1;text-align:center;padding:40px 20px">Duello needs JavaScript enabled to run. Turn JavaScript on in your browser settings and reload.</p></noscript>
 
@@ -265,15 +265,23 @@
     <path d="M44 73 L48 73 L46.0 66.5 Z" fill="#f2e8c8" stroke="#d9c99a" stroke-width="0.75" stroke-linejoin="round"/><path d="M52 73 L56 73 L54.0 66.5 Z" fill="#f2e8c8" stroke="#d9c99a" stroke-width="0.75" stroke-linejoin="round"/>
     <path d="M34 27 L37 16 L42 24 L46 12.5 L50 20 L55 13 L60 23 L64 17 L66 27 Z" fill="#f7fafd"/>
   </g>
+  <!-- v333 (Dec 20, 2026): yetiBossScared made unmistakable — the cream
+       eyes on the grey face read as stern, not scared, at phone size,
+       and the scared brows still had the stern's angry slope. Eyes are
+       now pure white (no stroke, r 9, the gorillaBossScared standard),
+       brows flip to the surprised angle (inner ends raised), mouth
+       bigger (rx 5 ry 6). The win wiring was already correct (verified
+       in probe: 'scared' lands on the visible Yeti foe, first win and
+       replay); only the art was too subtle. -->
   <g id="yetiBossScared">
     <path d="M84.0 52.5 L83.3 73.3 L76.0 75.9 L75.1 83.9 L67.0 83.4 L64.0 92.5 L55.9 87.5 L50.0 96.0 L44.1 87.5 L36.0 92.5 L33.0 83.4 L24.9 83.9 L24.0 75.9 L16.7 73.3 L16.0 52.5 L18.1 31.6 L50.0 20.0 L81.9 31.6 Z" fill="#f7fafd"/>
     <path d="M18 52 C10 47 12 36 26 26 C19 34 19 44 27 47 Q22 51 18 52 Z" fill="#4a4038" stroke="#3a322a" stroke-width="1" stroke-linejoin="round"/><path d="M26 26 C19 34 19 44 27 47" fill="none" stroke="#6b5d4f" stroke-width="1.5" stroke-linecap="round" opacity="0.85"/><g transform="translate(100,0) scale(-1,1)"><path d="M18 52 C10 47 12 36 26 26 C19 34 19 44 27 47 Q22 51 18 52 Z" fill="#4a4038" stroke="#3a322a" stroke-width="1" stroke-linejoin="round"/><path d="M26 26 C19 34 19 44 27 47" fill="none" stroke="#6b5d4f" stroke-width="1.5" stroke-linecap="round" opacity="0.85"/></g>
     <ellipse cx="50" cy="55" rx="26" ry="25" fill="#5f636b" stroke="#43474e" stroke-width="1.5"/><ellipse cx="50" cy="66.3" rx="18.7" ry="9.5" fill="#4b4f57" opacity="0.55"/><ellipse cx="50" cy="41.3" rx="15.6" ry="5.5" fill="#6e727b" opacity="0.45"/>
-    <g class="g-eyes-scared"><circle cx="38.5" cy="52" r="8.5" fill="#f3ead0" stroke="#2e3844" stroke-width="1.5"/><circle cx="38.5" cy="52" r="2.2" fill="#16202c"/><circle cx="36.5" cy="49.8" r="2.0" fill="#ffffff"/><circle cx="40.6" cy="54.1" r="0.8" fill="#ffffff" opacity="0.85"/><circle cx="61.5" cy="52" r="8.5" fill="#f3ead0" stroke="#2e3844" stroke-width="1.5"/><circle cx="61.5" cy="52" r="2.2" fill="#16202c"/><circle cx="59.5" cy="49.8" r="2.0" fill="#ffffff"/><circle cx="63.6" cy="54.1" r="0.8" fill="#ffffff" opacity="0.85"/></g>
-    <path d="M31 38 L45 42" stroke="#2e3844" stroke-width="2.5" stroke-linecap="round" fill="none"/>
-    <path d="M69 38 L55 42" stroke="#2e3844" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+    <g class="g-eyes-scared"><circle cx="38.5" cy="52" r="9" fill="#ffffff"/><circle cx="38.5" cy="52" r="2.2" fill="#16202c"/><circle cx="36.5" cy="49.8" r="2.0" fill="#ffffff"/><circle cx="40.6" cy="54.1" r="0.8" fill="#ffffff" opacity="0.85"/><circle cx="61.5" cy="52" r="9" fill="#ffffff"/><circle cx="61.5" cy="52" r="2.2" fill="#16202c"/><circle cx="59.5" cy="49.8" r="2.0" fill="#ffffff"/><circle cx="63.6" cy="54.1" r="0.8" fill="#ffffff" opacity="0.85"/></g>
+    <path d="M31 42 L45 36" stroke="#2e3844" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+    <path d="M69 42 L55 36" stroke="#2e3844" stroke-width="2.5" stroke-linecap="round" fill="none"/>
     <ellipse cx="50" cy="64" rx="4.5" ry="3.1" fill="#33383f"/><ellipse cx="48.0" cy="64.7" rx="0.8" ry="1.1" fill="#1a1d24"/><ellipse cx="52.0" cy="64.7" rx="0.8" ry="1.1" fill="#1a1d24"/>
-    <ellipse cx="50" cy="75" rx="4" ry="4" fill="#26262e"/>
+    <ellipse cx="50" cy="75" rx="5" ry="6" fill="#26262e"/>
     <path d="M44 73 L48 73 L46.0 66.5 Z" fill="#f2e8c8" stroke="#d9c99a" stroke-width="0.75" stroke-linejoin="round"/><path d="M52 73 L56 73 L54.0 66.5 Z" fill="#f2e8c8" stroke="#d9c99a" stroke-width="0.75" stroke-linejoin="round"/>
     <path d="M34 27 L37 16 L42 24 L46 12.5 L50 20 L55 13 L60 23 L64 17 L66 27 Z" fill="#f7fafd"/>
   </g>
@@ -996,7 +1004,7 @@
   } catch (e) {}
 })();
 </script>
-<script src="/engine.js?v=332" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
+<script src="/engine.js?v=333" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script>
   <!-- v227 Phase 3 fix: the definition popover used to live inside
        #gameScreen, so it rendered 0x0 on the Dictionary screen (its
        ancestor was display:none) — the word-tap definition was set in
@@ -1004,4 +1012,4 @@
        so living at top level changes nothing about its placement in
        the game; it is now visible from every screen. -->
   <div id="defPopover" class="def-popover hidden"></div>
-<script src="/app.js?v=332" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>
+<script src="/app.js?v=333" onerror="var b=document.getElementById('bootError');if(b){b.style.display='block';b.textContent='Duello code failed to load. Check your connection and reload.';}"></script></body></html>

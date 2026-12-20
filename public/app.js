@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 332;
+const APP_VERSION = 333;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -3193,6 +3193,24 @@ function questHintUsedToday() {
   const s = questState();
   return s.hintDay === easternDateKey(new Date());
 }
+// v333 (Jeff, Dec 20, 2026): hours until the next Hint, from ms
+// until the next 12am Eastern reset — rounded to the nearest hour,
+// minimum 1, so the last 30 minutes before midnight still read
+// "Next in 1h" instead of the broken-looking "Next in 0h". Pure
+// function of ms so the probe can test the clamp directly.
+// The reset boundary is the same Eastern midnight msUntilBostonMidnight
+// (v142) and the hintDay reset (v328) use.
+function questHintHoursToReset(ms) {
+  return Math.max(1, Math.round(ms / 3600000));
+}
+// v333: the Hint button's label — "Next in #h" once the day's Hint
+// is used, "Hint" otherwise. Passed as a function to armButton (which
+// resolves a function label at each use), so the 3s auto-disarm and
+// the confirm path both restore the right label.
+function questHintButtonLabel() {
+  if (questHintUsedToday()) return 'Next in ' + questHintHoursToReset(msUntilBostonMidnight()) + 'h';
+  return 'Hint';
+}
 function questHintButtonState() {
   const btn = $('puzzleBoardQuestHintBtn'); if (!btn) return;
   const st = puzzleBoardState;
@@ -3205,7 +3223,10 @@ function questHintButtonState() {
   btn.disabled = questHintUsedToday() || hitOptimal || !!st.bossLost || puzzleCounting;
   // The armed label (SURE? / 1 per day) belongs to armButton — a
   // re-render mid-arm must not clobber it back to 'Hint'.
-  if (!armed[btn.id]) btn.textContent = 'Hint';
+  if (!armed[btn.id]) {
+    btn.textContent = questHintButtonLabel();
+    btn.classList.toggle('hint-next', questHintUsedToday());
+  }
 }
 function questHintConfirm() {
   const st = puzzleBoardState; if (!st || !st.quest) return;
@@ -5954,7 +5975,7 @@ $('puzzleBoardHintBtn').onclick = puzzleBoardHint;
 // v327: the QUEST Hint button — armButton is the exact in-game
 // SURE? confirm (passBtn '-30s', forfeitBtn): first tap arms to
 // SURE? + "1 per day" subtext for 3s, second tap confirms.
-$('puzzleBoardQuestHintBtn').onclick = armButton($('puzzleBoardQuestHintBtn'), 'Hint', questHintConfirm, '1 per day');
+$('puzzleBoardQuestHintBtn').onclick = armButton($('puzzleBoardQuestHintBtn'), questHintButtonLabel, questHintConfirm, '1 per day');
 // v148: the rack has no delegated click any more — rack-tile taps
 // select via the pointerup handler in enablePuzzleRackDrag, and a
 // delegated click would double-toggle after it.

@@ -417,6 +417,10 @@ so the corner reads unchanged; only the background's coverage grows. */
 .controls button.armed-red{background:#ff1303;color:#fff;border-color:transparent}
 .controls button .penalty{display:block;font-size:11px;line-height:1.2;font-weight:700}
 .controls button:disabled{background:#3a3f4b;color:#b3b2b1;border-color:transparent}
+/* v333 (Jeff, Dec 20, 2026): once the day's Hint is used the button
+   reads "Next in #h" — one line, small and muted in the existing
+   disabled look; the button itself is unchanged. */
+.controls button.hint-next{font-size:12px;white-space:nowrap}
 /* v236 (Jeff, Dec 3, 2026): v235 scoped this to the game screen, the stat
    window, and the Dictionary screens only — but Jeff reports the Game
    History / Aggregate / profile / settings / home / bot-selector buttons
@@ -2110,6 +2114,7 @@ body.duo .rack{gap:calc(var(--gs) * 6);margin:calc(var(--gs) * 8) 0;min-height:0
 body.duo .rack .tile{font-size:calc(var(--gs) * 30)}
 body.duo .controls{gap:calc(var(--gs) * 6);margin-top:calc(var(--gs) * 10)}
 body.duo .controls button{height:calc(var(--gs) * 46);font-size:calc(var(--gs) * 14);border-radius:calc(var(--gs) * 14)}
+body.duo .controls button.hint-next{font-size:calc(var(--gs) * 12)}
 body.duo .controls button .penalty{font-size:calc(var(--gs) * 11)}
 body.duo .board{gap:calc(var(--gs) * 3);padding:calc(var(--gs) * 3);border-radius:calc(var(--gs) * 10)}
 body.duo .cell{border-radius:calc(var(--gs) * 8)}

@@ -1445,7 +1445,7 @@ async function profileStatsFor(userId) {
   // in that order (v292, Jeff Dec 14, 2026: was 100); every other
   // stat stays all-time.
   const rows = (await q("SELECT id, state, bot_type, updated_at FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='finished' ORDER BY updated_at DESC", [userId])).rows;
-  function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueWordsListNoFish: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, bingosList: [], tenLetterWords: [], tenLetterWordCount: 0, dictTwoLetter: [], dictThreeLetter: [] }; }
+  function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueWordsListNoFish: [], uniqueWordsFirstPlayed: {}, uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, bingosList: [], tenLetterWords: [], tenLetterWordCount: 0, dictTwoLetter: [], dictThreeLetter: [] }; }
   // Record-word provenance (v128, item 6): which game and which move
   // a record word came from, so tapping it can open that board at
   // that move. The replay index is 1-based (moveLog[i] is replay
@@ -1476,6 +1476,10 @@ async function profileStatsFor(userId) {
     const isHumanGame = (g) => g.botType === 'persona' || g.botType === 'human';
     const skip = (g) => (mode === 'vsHumans' && !isHumanGame(g)) || (mode === 'vsBots' && isHumanGame(g));
     const st = empty(); let wordScoreSum = 0, wordCount = 0; const uniq = new Set(); const uniqNoFish = new Set(); const tenLetter = new Map(); const over50 = [], over100 = [], bingoList = [];
+    // v336 (Jeff, Dec 21, 2026): first-played date per word (ms
+    // since epoch, from the game's finished time) for the Unique
+    // Words sort — earliest wins across games.
+    const firstPlayed = {};
     const gs = [];
     for (const r of rows) {
       let g = r.state;
@@ -1596,11 +1600,24 @@ async function profileStatsFor(userId) {
         // (v205). Ten-letter words too (v206). v335: bingos, 50+/100+,
         // 2/3-letter words, unique words and highest game score count
         // Fishstick too now.
+        // v336 (Jeff, Dec 21, 2026 — Highest word score row would
+        // not open its review): a record pinned to a game with no
+        // resolvable move (pre-v123, no moveLog) stays untappable
+        // forever under the strict `>` above — a newer game tying
+        // the score never displaces it. On a tie, if the incumbent
+        // has no game and this game resolves the move, take this
+        // game: the word and score are unchanged, only the review
+        // target heals. Newest-first iteration means the repair
+        // fires for an older resolving game when the newest
+        // record-holder has no moveLog.
         if (ms > st.highestWordScore) {
           st.highestWordScore = ms; st.highestWord = m.mainWord || '';
           const idx = findMoveIndex(g, mySide, (e) => e.mainWord === m.mainWord && (e.score || 0) === ms);
           st.highestWordGameId = idx ? g.id : null;
           st.highestWordMoveIndex = idx;
+        } else if (ms === st.highestWordScore && ms > 0 && m.mainWord === st.highestWord && !st.highestWordGameId) {
+          const idx = findMoveIndex(g, mySide, (e) => e.mainWord === m.mainWord && (e.score || 0) === ms);
+          if (idx) { st.highestWordGameId = g.id; st.highestWordMoveIndex = idx; }
         }
         for (const w of (m.words || [])) {
           if (w.word && w.word.length > st.longestWordLen) {
@@ -1608,6 +1625,12 @@ async function profileStatsFor(userId) {
             const idx = findMoveIndex(g, mySide, (e) => (e.words || []).some((x) => x.word === w.word));
             st.longestWordGameId = idx ? g.id : null;
             st.longestWordMoveIndex = idx;
+          } else if (w.word && w.word.length === st.longestWordLen && st.longestWordLen > 0 && w.word === st.longestWord && !st.longestWordGameId) {
+            // v336: same tie-repair as the best word above — a
+            // longest word pinned to a moveLog-less game heals when
+            // an older game with the same word resolves.
+            const idx = findMoveIndex(g, mySide, (e) => (e.words || []).some((x) => x.word === w.word));
+            if (idx) { st.longestWordGameId = g.id; st.longestWordMoveIndex = idx; }
           }
           // Ten-letter words count for Fishstick too (v206) — the
           // 10-letter row is a record list, like longest/best word.
@@ -1628,6 +1651,12 @@ async function profileStatsFor(userId) {
             if (!prev || (!prev.moveIndex && cand.moveIndex)) tenLetter.set(w.word, cand);
           }
           uniq.add(w.word);
+          // v336: first-played date for the sort — the game's
+          // finished time (finishedAtMs, from updated_at). A game
+          // with no usable date leaves the word dateless (unknown)
+          // rather than stamping 0.
+          const fpT = g.finishedAtMs || 0;
+          if (fpT > 0 && (!firstPlayed[w.word] || fpT < firstPlayed[w.word])) firstPlayed[w.word] = fpT;
           // v335: the non-Fishstick set — Say My Name / Vowel
           // Movement stay Fishstick-free, so the backfill reads
           // this list for them (see achievementsBackfillFor).
@@ -1693,6 +1722,12 @@ async function profileStatsFor(userId) {
     const uniqCurrent = [...uniq].filter((w) => typeof w === 'string' && WORDS.has(w)).sort();
     st.uniqueWords = uniqCurrent.length;
     st.uniqueWordsList = uniqCurrent;
+    // v336: first-played dates for the Unique Words sort — only
+    // for words in the current-dictionary list (the sort screen
+    // shows exactly this list); a word with no dated game is
+    // absent (unknown) and sorts as oldest on the client.
+    st.uniqueWordsFirstPlayed = {};
+    for (const w of uniqCurrent) if (firstPlayed[w]) st.uniqueWordsFirstPlayed[w] = firstPlayed[w];
     // v335: the non-Fishstick unique-words list — Say My Name /
     // Vowel Movement stay Fishstick-free, so the backfill reads
     // this (see achievementsBackfillFor), never the list above.
@@ -1805,11 +1840,13 @@ async function profileStatsFor(userId) {
 // Perfect 10 and Centurion count Fishstick, like the counted
 // stats; Say My Name, Vowel Movement, Alpha and Optimus Prime
 // stay Fishstick-free. The result/end-state feats (Photo Finish,
-// Artist, Game Breaker, Comeback Kid, Buzzer Beater, Giant Slayer,
-// Angler) count every game type. The result feats (Photo Finish,
-// Giant Slayer, Buzzer Beater, Angler) require the game to have
-// ended by play, not by forfeit/abandonment/leave. Games without
-// a moveLog (pre-v123) or without clock snapshots in it
+// Artist, Game Breaker, Comeback Kid, Buzzer Beater, Angler)
+// count every game type; Giant Slayer is the exception — gated
+// against Fishstick (v336, Jeff Dec 21, 2026): a Fishstick win
+// never earns it, backfill included. The result feats (Photo
+// Finish, Giant Slayer, Buzzer Beater, Angler) require the game
+// to have ended by play, not by forfeit/abandonment/leave. Games
+// without a moveLog (pre-v123) or without clock snapshots in it
 // (pre-v126) cannot prove the moveLog feats, and games without
 // eloBefore snapshots (pre-v207) cannot prove Giant Slayer —
 // those stay unearned until a newer game proves them.
@@ -1869,7 +1906,11 @@ async function achievementsBackfillFor(userId) {
     if (endedByPlay && g.winner === mySide && myScore - oppScore === 1) earned.add('photo-finish');
     if (g.winner === 'draw') earned.add('artist');
     if (endedByPlay && g.botType === 'fishstick' && g.winner === mySide) earned.add('angler');
-    if (endedByPlay && g.winner === mySide && g.eloBeforeHuman != null && g.eloBeforeBot != null) {
+    // v336 (Jeff, Dec 21, 2026): Giant Slayer is gated against
+    // Fishstick — a Fishstick win never earns it, even with
+    // eloBefore snapshots (player Elo vs 3000). The gate is
+    // !isFish on the whole block, mirroring achEvaluateGame.
+    if (!isFish && endedByPlay && g.winner === mySide && g.eloBeforeHuman != null && g.eloBeforeBot != null) {
       const myBefore = mySide === 'human' ? g.eloBeforeHuman : g.eloBeforeBot;
       const oppBefore = mySide === 'human' ? g.eloBeforeBot : g.eloBeforeHuman;
       if ((oppBefore - myBefore) >= 300) earned.add('giant-slayer');
@@ -3807,21 +3848,43 @@ function clampPersonaElo(elo) { return Math.max(0, Math.round(elo)); }
 // PERSONA_SIM_MAX_GAP (v224 — see above); the delta is K=32
 // zero-sum on the TRUE Elos, exactly like a human game (engine
 // eloDelta), then floored at 0 (no ceiling).
+// v336 (Jeff, Dec 21, 2026): zero-sum floor — the old code floored
+// the loser at 0 but let the winner keep the full gain, creating
+// points out of thin air whenever the floor bound. The winner now
+// gains only what the loser actually lost, so the two Elos always
+// sum to the same total — no points created, ever.
 function simulatePersonaGame(aElo, bElo, rand) {
   const gap = bElo - aElo;
   const effGap = Math.max(-PERSONA_SIM_MAX_GAP, Math.min(PERSONA_SIM_MAX_GAP, gap));
   const expectedA = 1 / (1 + Math.pow(10, effGap / 400));
   const aWins = rand() < expectedA;
   const dA = eloDelta(aElo, bElo, aWins ? 1 : 0);
-  return { winner: aWins ? 'a' : 'b', aElo: clampPersonaElo(aElo + dA), bElo: clampPersonaElo(bElo - dA) };
+  const aNew = clampPersonaElo(aElo + dA);
+  const bNew = clampPersonaElo(bElo - dA);
+  if (aWins) return { winner: 'a', aElo: aElo + (bElo - bNew), bElo: bNew };
+  return { winner: 'b', aElo: aNew, bElo: bElo + (aElo - aNew) };
 }
+// v336 (Jeff, Dec 21, 2026): field games — 1 in 5 sim games pairs
+// across the FULL persona pool instead of the ±40 window, so the
+// isolated top meets the field and the v224 mean-reversion (a
+// strong player facing the field gains ~0 per win and loses ~32
+// per loss) can pull it back toward the pack. The other 80% keep
+// the ±40 near-partner rule, with the any-partner fallback when no
+// near partner exists. The v224 upset rule is untouched: the win
+// draw still uses the capped gap (75) and the delta still uses
+// the true Elos via eloDelta.
+const PERSONA_SIM_FIELD_SHARE = 0.2;
 // Pure: pick a pair — a random persona, then a partner within the
-// ±40 matchmaking window when one exists, else any other persona.
+// ±40 matchmaking window when one exists, else any other persona —
+// except on a field roll (20%), when the partner is drawn
+// uniformly from all other personas regardless of Elo.
 function pickSimPair(personas, rand) {
   if (!personas || personas.length < 2) return null;
   const a = personas[Math.floor(rand() * personas.length)];
-  const near = personas.filter(p => p.id !== a.id && Math.abs(p.elo - a.elo) <= 40);
-  const pool = near.length ? near : personas.filter(p => p.id !== a.id);
+  const others = personas.filter(p => p.id !== a.id);
+  if (rand() < PERSONA_SIM_FIELD_SHARE) return [a, others[Math.floor(rand() * others.length)]];
+  const near = others.filter(p => Math.abs(p.elo - a.elo) <= 40);
+  const pool = near.length ? near : others;
   return [a, pool[Math.floor(rand() * pool.length)]];
 }
 let personaSimRunning = false;

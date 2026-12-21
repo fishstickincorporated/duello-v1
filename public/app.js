@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 335;
+const APP_VERSION = 336;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -862,11 +862,20 @@ function questUnlocked(s, world) {
 // no completed list, so the climb stops there. The profile row's
 // tap AND its label both use this, so they can never disagree
 // about where the tap lands.
+// v336 (Jeff, Dec 21, 2026): once a world's boss is beaten the
+// frontier is the NEXT world, even when that world does not exist
+// yet — the climb returns {next world, 1} instead of stopping at
+// the last defined world, so a player who has beaten the Yeti
+// reads "3.1", not the first gap in World 2 ("2.4" — Jeff beat
+// the Yeti before v334's progression lock required solving
+// 2.4–2.9 first). The boss-beaten determination is unchanged:
+// completed includes 10, the same union-merged source of truth
+// the map and the sync already trust (not the bossBeaten flag).
 function questFarthestNode(s) {
   let world = 1;
   while (questCompletedList(s, world).includes(10)) {
     const next = world + 1;
-    if (!Array.isArray(s[next === 1 ? 'completed' : 'completed' + next])) break;
+    if (!Array.isArray(s[next === 1 ? 'completed' : 'completed' + next])) return { world: next, node: 1 };
     world = next;
   }
   return { world, node: questUnlocked(s, world) };
@@ -881,17 +890,21 @@ function questFarthestNode(s) {
 let questProfileReturn = null;
 // v334 (Jeff, Dec 21, 2026): the profile tab's Puzzle Quest row
 // shows the player's CURRENT quest level — a regular node as
-// "world.level" (e.g. 2.6); the boss node as "Boss {world}"
-// (e.g. Boss 2, Boss 1 for World 1). The boss is node 10, so a
-// player on the boss — including one who has beaten everything
-// and is replaying it, the last node — reads "Boss {world}".
+// "Level world.level" (e.g. Level 2.6); the boss node as
+// "Level {world} Boss" (e.g. Level 2 Boss). The boss is node 10,
+// so a player on the boss — including one who has beaten
+// everything and is replaying it, the last node — reads
+// "Level {world} Boss". v336: the "Level " prefix and the
+// "Level {world} Boss" boss format (Jeff, Dec 21, 2026) —
+// profile stat row ONLY; map titles ("Level X.# • Theme") are
+// questSelectLabel and stay as they are.
 // v335: the level is the FARTHEST unlocked node across all worlds
 // (questFarthestNode), not the last-visited world's — so the label
 // always agrees with where the tap lands.
 function questCurrentLevelLabel() {
   const qs = questState();
   const f = questFarthestNode(qs);
-  return f.node >= 10 ? 'Boss ' + f.world : f.world + '.' + f.node;
+  return f.node >= 10 ? 'Level ' + f.world + ' Boss' : 'Level ' + f.world + '.' + f.node;
 }
 // v325: the boss 2:00 window is wall-clock persisted per ATTEMPT
 // (boss key + queue position), exactly like the daily timer's
@@ -1327,6 +1340,52 @@ function renderQuestMap(knightAtLevel) {
       });
       dg.appendChild(dh);
       g.appendChild(dg);
+      // v336 (Jeff, Dec 21, 2026): the permanent UP chevron on the
+      // World 2 map — once the Yeti is beaten, an up-chevron sits
+      // at the top of the map, same component/style/placement as
+      // the World 1 post-boss chevron (bigger ~1.5x, thicker,
+      // black 14 under gold 9, hit r=34, .q-next-chev flash),
+      // mirrored to the Yeti's side: (31,58) is the mirror of
+      // World 1's (359,58) past Caesar (320,165) -> past the Yeti
+      // (70,165). Gated on completed2.includes(10) — the same
+      // completed-list source of truth as the World 1 chevron,
+      // NOT the bossBeaten flag. It is PERMANENT: it stays on
+      // every return once the boss is beaten and never disappears
+      // after being tapped. It does NOT travel anywhere (World 3
+      // does not exist): tapping it shows the "More quests coming
+      // soon!" ending overlay (questShowEndingOverlay — the exact
+      // text/styling of the post-boss ending message), which stays
+      // up until any tap dismisses it via the overlay's own
+      // handler (hide + renderQuestMap, so the chevron is still
+      // there after dismissal).
+      if (s.completed2.includes(10)) {
+        const ug = document.createElementNS(NS, 'g');
+        ug.setAttribute('class', 'q-next-chev');
+        const up = document.createElementNS(NS, 'path');
+        up.setAttribute('d', 'M-17 14 L0 -14 L17 14');
+        up.setAttribute('transform', 'translate(31,58)');
+        up.setAttribute('fill', 'none'); up.setAttribute('stroke', '#000000');
+        up.setAttribute('stroke-width', '14'); up.setAttribute('stroke-linejoin', 'round');
+        up.setAttribute('stroke-linecap', 'round');
+        ug.appendChild(up);
+        const up2 = document.createElementNS(NS, 'path');
+        up2.setAttribute('d', 'M-17 14 L0 -14 L17 14');
+        up2.setAttribute('transform', 'translate(31,58)');
+        up2.setAttribute('fill', 'none'); up2.setAttribute('stroke', '#ffd166');
+        up2.setAttribute('stroke-width', '9'); up2.setAttribute('stroke-linejoin', 'round');
+        up2.setAttribute('stroke-linecap', 'round');
+        ug.appendChild(up2);
+        const uh = document.createElementNS(NS, 'circle');
+        uh.setAttribute('cx', 31); uh.setAttribute('cy', 58); uh.setAttribute('r', 34);
+        uh.setAttribute('fill', 'transparent'); uh.style.cursor = 'pointer';
+        uh.addEventListener('click', () => {
+          if (questEndingRunning || questWorldTravel || questHopRunning) return;
+          hapticLight();
+          questShowEndingOverlay();
+        });
+        ug.appendChild(uh);
+        g.appendChild(ug);
+      }
     } else {
       if (yetiGroup) yetiGroup.style.display = 'none';
       // Boss node: the gorilla circle itself is static SVG (light
@@ -9791,13 +9850,17 @@ let localProfileStats = null; // {aggregate, vsBots, vsHumans} | null
 
 function localScopeStats(records) {
   function empty() {
-    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, bingosList: [], tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
+    return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueWordsFirstPlayed: {}, uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, bingosList: [], tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
   }
   function scope(mode) {
     const st = empty();
     const tenLetter = new Map();
     const over50 = [], over100 = [], bingoList = [];
     const uniq = new Set();
+    // v336 (Jeff, Dec 21, 2026): first-played date per word (ms
+    // since epoch, from the record's finishedAt) for the Unique
+    // Words sort — earliest wins across games.
+    const firstPlayed = {};
     // v335: the non-Fishstick unique-words set — Say My Name /
     // Vowel Movement stay Fishstick-free, so the backfill reads
     // this list for them (see achBackfillFromStats).
@@ -9914,6 +9977,11 @@ function localScopeStats(records) {
           // loadable) until the game syncs and the server entry wins.
           if (w.word && w.word.length === 10 && !tenLetter.has(w.word)) tenLetter.set(w.word, { word: w.word, score: ms, gameId: null, moveIndex: null });
           uniq.add(w.word);
+          // v336: first-played date for the sort — the record's
+          // finishedAt. A record with no finishedAt leaves the
+          // word dateless (unknown) rather than stamping 0.
+          const fpT = rec.finishedAt ? new Date(rec.finishedAt).getTime() : 0;
+          if (fpT > 0 && (!firstPlayed[w.word] || fpT < firstPlayed[w.word])) firstPlayed[w.word] = fpT;
           // v335: the non-Fishstick set — Say My Name / Vowel
           // Movement stay Fishstick-free, so the backfill reads
           // this list for them (see achBackfillFromStats), never
@@ -9944,6 +10012,10 @@ function localScopeStats(records) {
     // merge can union it against the server set (ten-letter
     // precedent).
     st.uniqueWordsList = [...uniq].filter((w) => typeof w === 'string').sort();
+    // v336: first-played dates for the Unique Words sort — the
+    // merge (below) takes the earliest across server + local and
+    // trims the map to the merged list.
+    st.uniqueWordsFirstPlayed = firstPlayed;
     // v335: the non-Fishstick played set — built unfiltered like
     // the rest (the merge filters it against the current
     // dictionary); the backfill's Say My Name / Vowel Movement
@@ -10101,6 +10173,22 @@ function mergeProfileStats(server, local) {
   } else {
     st.uniqueWordsListNoFish = [...(server.uniqueWordsListNoFish || [])].sort();
   }
+  // v336 (Jeff, Dec 21, 2026): first-played dates for the Unique
+  // Words sort — earliest date wins across the server set and the
+  // local unsynced set. A word dated on neither side stays absent
+  // (unknown) and sorts as oldest on the screen. The map is
+  // trimmed to the merged list so it can never carry a word the
+  // screen does not show. When the bundled dictionary has not
+  // loaded, the local side is dropped with the local list (same
+  // fail-closed rule as the list above).
+  const fp = {};
+  for (const [w, t] of Object.entries(server.uniqueWordsFirstPlayed || {})) if (typeof t === 'number' && t > 0) fp[w] = t;
+  if (localWords) {
+    for (const [w, t] of Object.entries(local.uniqueWordsFirstPlayed || {})) if (typeof t === 'number' && t > 0 && localWords.has(w) && (!fp[w] || t < fp[w])) fp[w] = t;
+  }
+  const fpWords = new Set(st.uniqueWordsList || []);
+  for (const w of Object.keys(fp)) if (!fpWords.has(w)) delete fp[w];
+  st.uniqueWordsFirstPlayed = fp;
   // v295: 50+/100+ word lists — server + local-unsynced plays,
   // one entry per qualifying play (the counts count plays). Union
   // by (word, gameId, moveIndex) so the same word in two games
@@ -13668,6 +13756,15 @@ function blankProfileUI() {
   const fixedEl = $('statsListFixed'); if (fixedEl) fixedEl.innerHTML = '';
   const chartCv = $('eloChart'); if (chartCv) chartCv.getContext('2d').clearRect(0, 0, chartCv.width, chartCv.height);
 }
+// v336 (Jeff, Dec 21, 2026 — Downgrade flip-back): the POST result
+// of a pro toggle is authoritative. A profile refresh whose fetch
+// started BEFORE the last toggle carries the pre-toggle pro value
+// (an in-flight warm, or the disk-cache fallback when the fetch
+// fails) — it must never overwrite me.pro. setPro records the
+// toggle here on success; the two refresh paths below compare
+// their fetch start against it.
+let lastProToggleAt = 0;
+let lastProTogglePro = false;
 async function renderProfileUI(prefetched) {
   // Sign-in is required: no token, or a rejected session, goes to auth.
   // v199 (ADD-ON 4): no token here means no account state, so the
@@ -13693,6 +13790,13 @@ async function renderProfileUI(prefetched) {
   // is not fetched twice at boot.
   let d = prefetched || null;
   let fromCache = false;
+  // v336 (Downgrade flip-back): capture when this fetch started —
+  // a payload fetched before the last pro toggle carries the old
+  // pro value. A prefetched payload predates the call, so it counts
+  // as infinitely old (start 0); a disk-cache fallback is older
+  // than any fetch that could have rewritten it, so fromCache is
+  // guarded on its own below.
+  const fetchStartedAt = d ? 0 : Date.now();
   try { if (!d) d = await api('/api/me'); }
   catch (err) {
     if (err && err.message === 'Not signed in.') { token = ''; storeDel('duello_token'); me = null; profileData = null; setAuthMode('signin'); show('authScreen'); }
@@ -13706,6 +13810,16 @@ async function renderProfileUI(prefetched) {
   // assignment below overwrites me — the cache fallback needs it.
   const prevPhoto = me && me.photoData;
   profileData = d; me = d.user;
+  // v336 (Downgrade flip-back): a stale refresh must not revert
+  // the toggle — the POST result is authoritative. A fetch that
+  // started before the last toggle, or a disk-cache fallback
+  // (whose write predates any toggle it could contradict — a
+  // cache written after the toggle already holds the new value,
+  // so re-asserting is a no-op there), keeps the toggled value.
+  // me and profileData.user are the same object, so this patches
+  // both; persistMe/cacheProfileData below then store the
+  // corrected value instead of the stale one.
+  if (lastProToggleAt > 0 && (fromCache || fetchStartedAt < lastProToggleAt)) me.pro = lastProTogglePro;
   // v176: a cached profile adopted offline can predate the current
   // photo (the cache is only rewritten on a fresh fetch). A fresh
   // fetch's null is authoritative — the photo really is gone — but
@@ -13791,8 +13905,13 @@ function invalidateLeaderboardCaches() {
   try { if (friendsRenderedScope !== null) renderFriendsUI().catch(() => {}); } catch {}
 }
 function rewarmProfile() {
-  try { renderProfileUI().catch(() => {}); } catch {}
+  // v336 (Downgrade flip-back): return the render promise so
+  // setPro can wait for the warm and re-assert the POST result
+  // after it resolves. Fire-and-forget callers are unaffected.
+  let p = null;
+  try { p = renderProfileUI(); p.catch(() => {}); } catch {}
   invalidateLeaderboardCaches();
+  return p;
 }
 // v205: light profile refresh after a live online game ends (see the
 // renderGame hook). Re-fetches /api/me and replaces the frozen
@@ -13817,10 +13936,16 @@ async function refreshProfileStats() {
   if (!token) return;
   if (profileWarmInFlight) return profileWarmInFlight;
   profileWarmInFlight = (async () => {
+    // v336 (Downgrade flip-back): capture when this warm started.
+    // A warm that started before the last pro toggle resolves with
+    // the pre-toggle pro value — it must not overwrite me.pro.
+    const startedAt = Date.now();
     let d = null;
     try { d = await api('/api/me'); } catch { return; }
     if (!d || !d.user) return;
-    profileData = d; me = d.user; persistMe(); cacheProfileData(d);
+    profileData = d; me = d.user;
+    if (lastProToggleAt > 0 && startedAt < lastProToggleAt) me.pro = lastProTogglePro;
+    persistMe(); cacheProfileData(d);
     try { renderStatsList(); } catch {}
     // v334: stats-based achievement backfill (Break, word feats)
     // runs whenever fresh profile stats land, and the server sync
@@ -13963,7 +14088,7 @@ function renderStatsList() {
     const pRow = fixedEl.querySelector('[data-perf-chart]');
     if (pRow) pRow.onclick = () => openPerfChartModal('puzzle');
     const qRow = fixedEl.querySelector('[data-puzzle-quest]');
-    if (qRow) qRow.onclick = () => { const qs = questState(); const f = questFarthestNode(qs); qs.world = f.world; qs.selected = f.node; questProfileReturn = { at: Date.now() }; questWrite(qs); openQuestMap(); };
+    if (qRow) qRow.onclick = () => { const qs = questState(); const f = questFarthestNode(qs); /* v336 (Jeff, Dec 21, 2026): farthest can sit past the last existing world ("3.1" once the Yeti is beaten) — World 3 has no map, so clamp the tap to the highest existing world with the boss node selected: the knight stands at the boss node and the permanent World 2 chevron is visible at the top. Never set qs.world = 3 (questState normalizes world to 1|2, so an unclamped write would land the player back on World 1). */ if (f.world > 2) { qs.world = 2; qs.selected = 10; } else { qs.world = f.world; qs.selected = f.node; } questProfileReturn = { at: Date.now() }; questWrite(qs); openQuestMap(); };
     const aRow = fixedEl.querySelector('[data-achievements]');
     if (aRow) aRow.onclick = () => openAchievementsModal();
   }
@@ -14136,7 +14261,9 @@ function achBackfillFromPuzzles() {
 // finished stats patch lands (the provisional window has no
 // eloBefore / stats yet, so the patch re-evaluation is what
 // catches Giant Slayer / Optimus Prime / the score feats). The
-// result/end-state feats count every game type. The score feats
+// result/end-state feats count every game type EXCEPT Giant
+// Slayer, which is gated against Fishstick (v336, Jeff Dec 21,
+// 2026 — a Fishstick win never earns it). The score feats
 // (Break 200/300/400) and Centurion / Perfect 10 count Fishstick
 // (v335, Jeff Dec 21, 2026); Say My Name, Vowel Movement, Alpha
 // and Optimus Prime stay Fishstick-free.
@@ -14187,7 +14314,11 @@ function achEvaluateGame(g) {
   if (endedByPlay && g.winner === 'human' && myScore - oppScore === 1) add('photo-finish');
   if (g.winner === 'draw') add('artist');
   if (endedByPlay && isFish && g.winner === 'human') add('angler');
-  if (endedByPlay && g.winner === 'human' && g.eloBeforeHuman != null && g.eloBeforeBot != null && (g.eloBeforeBot - g.eloBeforeHuman) >= 300) add('giant-slayer');
+  // v336 (Jeff, Dec 21, 2026): Giant Slayer is gated against
+  // Fishstick — a Fishstick win never earns it, even with
+  // eloBefore snapshots (player Elo vs 3000). Angler above is the
+  // Fishstick feat; this one is human opponents only.
+  if (!isFish && endedByPlay && g.winner === 'human' && g.eloBeforeHuman != null && g.eloBeforeBot != null && (g.eloBeforeBot - g.eloBeforeHuman) >= 300) add('giant-slayer');
   if (log.length) {
     const last = log[log.length - 1];
     if (last && last.passed && last.noMoves) {
@@ -16518,7 +16649,7 @@ document.querySelectorAll('#playedWordsScreen .stats-tab').forEach((b) => { b.on
 $('playedWordsBackBtn').onclick = () => goBackTo('profileScreen');
 // v291 (Jeff, Dec 14, 2026): Unique Words — opened from the Profile
 // tab's "Unique words" row. Same data as the profile count (merged
-// server + local-unsynced set, Fishstick excluded — see
+// server + local-unsynced set, Fishstick included since v335 — see
 // mergeProfileStats), so the subheading count always equals the
 // tapped row's count. Search mirrors the Dictionary search (250ms
 // debounce, prefix match, first 5); empty shows the full played
@@ -16533,6 +16664,31 @@ $('playedWordsBackBtn').onclick = () => goBackTo('profileScreen');
 // path — show('profileScreen'), same as the Game History and
 // Dictionary list backs.
 let uniqueWordsList = [], uniqueWordsShown = 0, uniqueWordsQuery = '', uniqueWordsTimer = null, uniqueWordsSeq = 0;
+// v336 (Jeff, Dec 21, 2026): Unique Words sort — Newest (most
+// recently first-played first), Oldest (earliest first-played
+// first), A-Z (alphabetical). Default Newest on open; the choice
+// persists while the screen is open and resets on reopen.
+// uniqueWordsAlpha is the alphabetical list the search runs over
+// (playedPrefixMatches binary-searches, so it needs A-Z order
+// whatever the display sort is) and the A–Z sort itself.
+// Words with no known first-play date (pre-moveLog history, or a
+// local record with no finishedAt) sort AFTER all dated words in
+// both chronological sorts — they are the oldest, but burying the
+// dated sequence under a block of undated words would hide the
+// real chronology — A-Z within the undated block. Same-date ties
+// break A-Z.
+let uniqueWordsSort = 'newest', uniqueWordsAlpha = [];
+function sortUniqueWords(words, firstPlayed, sort) {
+  if (sort === 'az') return [...words].sort();
+  const dated = [], undated = [];
+  for (const w of words) {
+    const t = firstPlayed && firstPlayed[w];
+    if (typeof t === 'number' && t > 0) dated.push([w, t]); else undated.push(w);
+  }
+  dated.sort((a, b) => (sort === 'newest' ? b[1] - a[1] : a[1] - b[1]) || a[0].localeCompare(b[0]));
+  undated.sort();
+  return [...dated.map(([w]) => w), ...undated];
+}
 const UNIQUE_WORDS_PAGE = 100;
 function playedPrefixMatches(list, q, limit) {
   // Prefix match over a sorted list — the same binary search as
@@ -16611,8 +16767,9 @@ async function runUniqueWordsSearch() {
   uniqueWordsQuery = q;
   // v293: the A–Z rail only makes sense in full-list mode — while
   // searching there are 5 rows at most, so hide it until the query
-  // clears.
-  $('uniqueWordsAzRail').classList.toggle('hidden', !!q);
+  // clears. v336: the rail only exists on the A-Z sort at all, so
+  // it stays hidden on Newest/Oldest even with no query.
+  $('uniqueWordsAzRail').classList.toggle('hidden', !!q || uniqueWordsSort !== 'az');
   const el = $('uniqueWordsRows');
   if (!q) {
     // Empty: back to the full list, first page.
@@ -16621,7 +16778,10 @@ async function runUniqueWordsSearch() {
     uniqueWordsRenderList();
     return;
   }
-  const matches = playedPrefixMatches(uniqueWordsList, q, 5);
+  // v336: the search runs over the alphabetical list, not the
+  // display list — playedPrefixMatches binary-searches, so it
+  // needs A-Z order whatever the sort pill says.
+  const matches = playedPrefixMatches(uniqueWordsAlpha, q, 5);
   const frag = document.createDocumentFragment();
   if (!matches.length) {
     const none = document.createElement('div');
@@ -16639,7 +16799,13 @@ async function openUniqueWords() {
   // Definitions come from the bundled chunks (offline-first).
   await preloadDefinitions();
   const st = mergedStatsForScope();
-  uniqueWordsList = (st && st.uniqueWordsList) || [];
+  // v336: sort pills — Newest by default on every open. The
+  // alphabetical list is kept separately: the search runs over it
+  // (prefix binary search needs A-Z order) and the A-Z sort is it.
+  uniqueWordsAlpha = (st && st.uniqueWordsList) || [];
+  uniqueWordsSort = 'newest';
+  document.querySelectorAll('#uniqueWordsScreen .stats-tab').forEach((b) => b.classList.toggle('active', b.dataset.uniqueSort === 'newest'));
+  uniqueWordsList = sortUniqueWords(uniqueWordsAlpha, st && st.uniqueWordsFirstPlayed, 'newest');
   $('uniqueWordsHeading').textContent = 'Unique Words';
   $('uniqueWordsSubhead').textContent = `${uniqueWordsList.length.toLocaleString('en-US')} words played`;
   $('uniqueWordsSearch').value = '';
@@ -16647,10 +16813,13 @@ async function openUniqueWords() {
   uniqueWordsShown = 0;
   show('uniqueWordsScreen');
   $('uniqueWordsRows').innerHTML = '';
-  // v293: A–Z rail for the full played list.
-  uniqueWordsAzPresent = azLettersPresent(uniqueWordsList);
+  // v293: A–Z rail for the full played list — v336: the rail only
+  // exists on the A-Z sort (a letter rail makes no sense on a
+  // chronological list), so it starts hidden under the Newest
+  // default and appears when the A-Z pill is tapped.
+  uniqueWordsAzPresent = azLettersPresent(uniqueWordsAlpha);
   renderAzRail($('uniqueWordsAzRail'), uniqueWordsAzPresent);
-  $('uniqueWordsAzRail').classList.remove('hidden');
+  $('uniqueWordsAzRail').classList.toggle('hidden', uniqueWordsSort !== 'az');
   uniqueWordsRenderList();
   const pill = $('uniqueWordsBackBtn');
   if (pill) $('uniqueWordsScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
@@ -16659,6 +16828,15 @@ $('uniqueWordsSearch').addEventListener('input', () => {
   clearTimeout(uniqueWordsTimer);
   uniqueWordsTimer = setTimeout(runUniqueWordsSearch, 250);
 });
+// v336 (Jeff, Dec 21, 2026): Unique Words sort pills — Newest /
+// Oldest / A-Z, same .stats-tab style as the 2/3-letter page.
+// Switching re-sorts in place (first page; the endless scroll
+// continues from there) and clears any search, since the search
+// runs over the A-Z order. The A–Z rail only exists on the A-Z
+// sort — a letter rail makes no sense on a chronological list;
+// switching to A-Z shows it, switching back hides it. The
+// 2/3-letter and Dictionary rails are unchanged (always there).
+document.querySelectorAll('#uniqueWordsScreen .stats-tab').forEach((b) => { b.onclick = () => { uniqueWordsSort = b.dataset.uniqueSort; document.querySelectorAll('#uniqueWordsScreen .stats-tab').forEach((x) => x.classList.toggle('active', x === b)); const st = mergedStatsForScope(); uniqueWordsList = sortUniqueWords(uniqueWordsAlpha, st && st.uniqueWordsFirstPlayed, uniqueWordsSort); $('uniqueWordsSearch').value = ''; uniqueWordsQuery = ''; $('uniqueWordsRows').innerHTML = ''; uniqueWordsShown = 0; $('uniqueWordsAzRail').classList.toggle('hidden', uniqueWordsSort !== 'az'); uniqueWordsAzPresent = azLettersPresent(uniqueWordsAlpha); renderAzRail($('uniqueWordsAzRail'), uniqueWordsAzPresent); uniqueWordsRenderList(); }; });
 $('uniqueWordsBackBtn').onclick = () => goBackTo('profileScreen');
 let dictSearchTimer = null, dictSearchSeq = 0;
 async function runDictSearch() {
@@ -17103,10 +17281,22 @@ async function setPro(on, opts) {
   try {
     const d = await api('/api/me/pro', { method: 'POST', body: JSON.stringify({ pro: on }) });
     me = d.user; persistMe();
+    // v336 (Jeff, Dec 21, 2026 — Downgrade flip-back): the POST
+    // result is authoritative. Record the toggle so any refresh
+    // that started before it can never overwrite me.pro (see the
+    // guards in renderProfileUI and refreshProfileStats).
+    lastProToggleAt = Date.now(); lastProTogglePro = on;
     if (deferRefresh) { if (profileData && profileData.user) profileData.user.pro = on; }
     else profileData = null;
     renderProScreen(); renderEditList(); renderHomeHeader();
-    if (!deferRefresh) rewarmProfile();
+    if (!deferRefresh) {
+      // Wait for the warm, then re-assert the POST result so the
+      // toggled value is the last write no matter what the refresh
+      // carried — a stale warm resolving under us used to flip the
+      // button back (briefly Active, then Downgrade again).
+      await rewarmProfile();
+      me = d.user; persistMe(); renderProScreen(); renderHomeHeader();
+    }
   } catch (err) {
     // Re-render first (it restores the checkmark AND clears the error
     // line), then set the error — the other order wipes the message.

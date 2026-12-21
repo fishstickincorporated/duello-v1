@@ -922,6 +922,15 @@ same 52px column, right-aligned, on every row including your own
    its own rule, not by joining the shared selector lists. */
 #uniqueWordsScreen{padding-top:calc(4px + var(--sat));padding-bottom:calc(71px + env(safe-area-inset-bottom) * 2 / 3 + var(--dict-pill-h,33px) / 2)}
 #uniqueWordsScreen .auth-heading{margin-top:0}
+/* v336 (Jeff, Dec 21, 2026): the Unique Words sort pills sit BELOW
+   the search bar with EQUAL gaps — the shared .stats-board keeps
+   its 10px bottom margin, and this adds the matching 10px top
+   margin (the search bar has no bottom margin), so search-to-board
+   and board-to-list both measure 10px. The tabs' bottom margin is
+   zeroed inside this board like the 2/3-letter page (the board
+   holds nothing below the pills here). */
+#uniqueWordsScreen .stats-board{margin-top:10px}
+#uniqueWordsScreen .stats-tabs{margin-bottom:0}
 #uniqueWordsRows{text-align:left}
 /* v293: A–Z jump rail (Jeff, Dec 14, 2026) — Contacts-style index
    down the right edge of the word lists (Dictionary 2/3-letter,

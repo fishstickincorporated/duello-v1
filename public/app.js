@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 333;
+const APP_VERSION = 334;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -233,14 +233,27 @@ const APP_VERSION = 333;
 // the gateway answered bare — either way, never the raw browser
 // text.
 const API_NO_RETRY = ['/api/signup', '/api/auth/request-code', '/api/auth/request-reset', '/api/me/delete/request-code', '/api/me/email-change/request-code'];
+// v334 (Jeff, Dec 21, 2026 — bandwidth): per-path ETag cache for
+// GETs. The server sends an ETag (sha1 of the JSON body) on the
+// hot polled GETs; api() re-sends it as If-None-Match and a 304
+// returns the cached body, so an unchanged poll costs ~0 bytes.
+// A 304 is only ever sent when the fresh body is byte-identical
+// to the cached one, so the cached body IS the current body —
+// even across account switches. Bodies are deep-copied on store
+// and on return so no caller can mutate the cached copy.
+const apiEtagCache = {};
 async function api(path, opts = {}) {
   const base = String(path).split('?')[0];
   const retryable = !API_NO_RETRY.includes(base);
+  const isGet = !opts.method || opts.method === 'GET';
   const delays = [300, 900];
   for (let attempt = 0; ; attempt++) {
     let r, j;
     try {
-      r = await fetch(API_BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}) } });
+      r = await fetch(API_BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}), ...(isGet && apiEtagCache[path] ? { 'If-None-Match': apiEtagCache[path].etag } : {}) } });
+      // 304: the server says the body is unchanged — reuse the
+      // cached copy (deep copy, so callers cannot mutate it).
+      if (r.status === 304 && isGet && apiEtagCache[path]) { scheduleDrain(); return JSON.parse(JSON.stringify(apiEtagCache[path].body)); }
       j = await r.json().catch(() => ({}));
     } catch (e) {
       // fetch threw: the network failed before any response.
@@ -253,6 +266,7 @@ async function api(path, opts = {}) {
       // A successful call means we are online: if finished offline games are
       // waiting, drain them in the background (see scheduleDrain/drainOutbox).
       scheduleDrain();
+      if (isGet) { const etag = r.headers.get('ETag'); if (etag) apiEtagCache[path] = { etag, body: JSON.parse(JSON.stringify(j)) }; }
       return j;
     }
     if (retryable && (r.status === 502 || r.status === 503 || r.status === 504) && attempt < delays.length) { await new Promise(res => setTimeout(res, delays[attempt])); continue; }
@@ -365,6 +379,11 @@ function puzzleSavePlay(dateKey, placements, score) {
   // First play wins — a better word later in the day keeps the original time.
   if (!times[dateKey]) times[dateKey] = new Date().toISOString();
   puzzleWriteStore(set, moves, times, best);
+  // v334 (Jeff, Dec 21, 2026 — Achievements): a puzzle solve can
+  // earn Puzzle Pro (under 9s) or a streak (7/30/100 days). The
+  // ids record silently — there are no post-game banners for
+  // puzzles (banners are for games only, over the stat window).
+  try { achNoteEarned(achBackfillFromPuzzles()); } catch {}
   if (isNewBest && token && !isOffline()) api('/api/daily-puzzle/solve', { method: 'POST', body: JSON.stringify({ date: dateKey, placements: moves[dateKey] || undefined, solvedAt: times[dateKey], bestScore: score }) }).catch(() => {});
   // v308: a new best changes the Average Daily Puzzle — refresh the
   // profile stats in the background so the tab shows it. The first
@@ -734,7 +753,13 @@ const QUEST_BOSS_KEYS = ['boss-1','boss-2','boss-3','boss-4','boss-5','boss-6','
 // know which world it is in.
 const QUEST_BOSS_KEYS2 = ['w2-boss-1','w2-boss-2','w2-boss-3','w2-boss-4','w2-boss-5','w2-boss-6','w2-boss-7','w2-boss-8','w2-boss-9','w2-boss-10'];
 function questBossKeys(world) { return world === 2 ? QUEST_BOSS_KEYS2 : QUEST_BOSS_KEYS; }
-function questCompletedList(s, world) { return world === 2 ? s.completed2 : s.completed; }
+// v334 (Jeff, Dec 21, 2026 — world-agnostic): the completion list
+// for world N is `completed` for world 1 and `completedN` for any
+// later world. A world whose list does not exist yet reads as empty
+// — never another world's list — so a future world inherits the
+// progression gate automatically the moment its state field exists
+// (the same one-spot addition v330 made for completed2).
+function questCompletedList(s, world) { const k = (world || 1) === 1 ? 'completed' : 'completed' + world; const l = s[k]; return Array.isArray(l) ? l : []; }
 function questBossName(world) { return world === 2 ? 'Yeti' : 'Caesar'; }
 function questThemeName(world) { return world === 2 ? 'Mountains' : 'Forest'; }
 function questLevelKey(level, world) { return world === 2 ? 'w2-level-' + level : 'level-' + level; }
@@ -830,6 +855,18 @@ function questUnlocked(s, world) {
   for (let n = 1; n <= 10; n++) if (!done.includes(n)) return n;
   return 10; // everything beaten — the boss stays replayable
 }
+// v334 (Jeff, Dec 21, 2026): the profile tab's Puzzle Quest row
+// shows the player's CURRENT quest level — a regular node as
+// "world.level" (e.g. 2.6); the boss node as "Boss {world}"
+// (e.g. Boss 2, Boss 1 for World 1). The boss is node 10, so a
+// player on the boss — including one who has beaten everything
+// and is replaying it, the last node — reads "Boss {world}".
+function questCurrentLevelLabel() {
+  const qs = questState();
+  const world = qs.world || 1;
+  const level = questUnlocked(qs, world);
+  return level >= 10 ? 'Boss ' + world : world + '.' + level;
+}
 // v325: the boss 2:00 window is wall-clock persisted per ATTEMPT
 // (boss key + queue position), exactly like the daily timer's
 // per-date store — leaving the puzzle or closing the app never
@@ -896,6 +933,10 @@ async function questSyncFromServer() {
   if (!token || isOffline()) return false;
   let srv = null;
   try { srv = await api('/api/quest'); } catch { return false; }
+  // v334: the quest optimals, for gating the solved merge and the
+  // repair prune below. Null when the file can't be loaded — then
+  // the server's (now filtered) `solved` list is trusted as-is.
+  const qp = await loadQuestPuzzles();
   const local = questState();
   const sBest = (srv && srv.bestScores && typeof srv.bestScores === 'object') ? srv.bestScores : {};
   const sSolved = new Set(Array.isArray(srv && srv.solved) ? srv.solved : []);
@@ -913,17 +954,36 @@ async function questSyncFromServer() {
     try { await api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: local.bossQueue, bossPos: local.bossPos, bossBeaten: local.bossBeaten, bossQueue2: local.bossQueue2, bossPos2: local.bossPos2, bossBeaten2: local.bossBeaten2 }) }); } catch {}
   }
   const merged = questState();
+  // v334 (world-agnostic, Jeff Dec 21, 2026): the key pattern takes
+  // ANY world prefix (w3-, w4-, ...) — World 1 keys have no prefix.
+  // The list is resolved by world number, never by a hardcoded
+  // world: a world whose list does not exist yet is skipped (its
+  // state field is added with the world, as completed2 was in
+  // v330), so a future world inherits the gate with zero changes.
+  const touchedWorlds = new Set();
   for (const key of (srv && srv.solved) || []) {
-    // v330: World 2 keys ('w2-level-N' / 'w2-boss-N') merge into
-    // completed2; World 1 keys into completed, as before.
-    const m = /^(w2-)?(level|boss)-(\d+)$/.exec(String(key));
+    const m = /^(?:w(\d+)-)?(level|boss)-(\d+)$/.exec(String(key));
     if (!m) continue;
+    // v334: only a 100% best proves a solve. The old server listed
+    // every row in `solved`, so a partial play unlocked the next
+    // node — gate on the puzzle's optimal (server best, else local
+    // best). When the optimals can't be loaded, the server's list
+    // is trusted as-is.
+    if (qp) {
+      const opt = qp[key] && qp[key].optimalScore;
+      const b = sBest[key] != null ? sBest[key] : merged.best[key];
+      if (typeof opt !== 'number' || typeof b !== 'number' || b < opt) continue;
+    }
+    const world = m[1] ? Number(m[1]) : 1;
     const n = m[2] === 'boss' ? 10 : Number(m[3]);
-    const list = m[1] ? merged.completed2 : merged.completed;
-    if (n >= 1 && n <= 10 && !list.includes(n)) list.push(n);
+    const list = merged[world === 1 ? 'completed' : 'completed' + world];
+    if (!Array.isArray(list)) continue;
+    if (n >= 1 && n <= 10 && !list.includes(n)) { list.push(n); touchedWorlds.add(world); }
   }
-  merged.completed.sort((a, b) => a - b);
-  merged.completed2.sort((a, b) => a - b);
+  for (const world of touchedWorlds) {
+    const list = merged[world === 1 ? 'completed' : 'completed' + world];
+    list.sort((a, b) => a - b);
+  }
   for (const key of Object.keys(sBest)) {
     const sb = sBest[key], lb = merged.best[key];
     if (lb == null || sb > lb) {
@@ -942,6 +1002,36 @@ async function questSyncFromServer() {
     merged.bossQueue2 = srv.bossQueue2;
     merged.bossPos2 = Number.isInteger(srv.bossPos2) ? srv.bossPos2 : 0;
     merged.bossBeaten2 = !!srv.bossBeaten2;
+  }
+  // v334: repair — prune completions the old unfiltered merge let
+  // in. A completed entry whose stored best is below the puzzle's
+  // optimal could only have come from that merge (the local path
+  // only adds on a 100%). An entry with no recorded best is
+  // preserved — contamination can't be proven. Node 10 is tied to
+  // bossBeaten, not a level best: a 10 without a beaten boss is
+  // contamination; a beaten boss is never pruned. Worlds are
+  // derived from the quest-puzzles keys, never hardcoded, so a
+  // future world is pruned by the same rule automatically.
+  if (qp) {
+    const worlds = new Set([1]);
+    for (const k of Object.keys(qp)) {
+      const m = /^(?:w(\d+)-)?(level|boss)-\d+$/.exec(k);
+      if (m && m[1]) worlds.add(Number(m[1]));
+    }
+    for (const world of worlds) {
+      const list = merged[world === 1 ? 'completed' : 'completed' + world];
+      if (!Array.isArray(list)) continue;
+      const prefix = world === 1 ? '' : 'w' + world + '-';
+      const beaten = !!merged[world === 1 ? 'bossBeaten' : 'bossBeaten' + world];
+      for (let i = list.length - 1; i >= 0; i--) {
+        const node = list[i];
+        if (node === 10) { if (!beaten) list.splice(i, 1); continue; }
+        const key = prefix + 'level-' + node;
+        const opt = qp[key] && qp[key].optimalScore;
+        const b = merged.best[key];
+        if (typeof opt === 'number' && typeof b === 'number' && b < opt) list.splice(i, 1);
+      }
+    }
   }
   if (!questCompletedList(merged, merged.world || 1).includes(merged.selected) && merged.selected !== questUnlocked(merged)) merged.selected = questUnlocked(merged);
   questWrite(merged);
@@ -3203,12 +3293,14 @@ function questHintUsedToday() {
 function questHintHoursToReset(ms) {
   return Math.max(1, Math.round(ms / 3600000));
 }
-// v333: the Hint button's label — "Next in #h" once the day's Hint
-// is used, "Hint" otherwise. Passed as a function to armButton (which
-// resolves a function label at each use), so the 3s auto-disarm and
-// the confirm path both restore the right label.
+// v334 (Jeff, Dec 21, 2026): the button ALWAYS says "Hint" —
+// the v333 label swap is gone. The label function is just the main
+// label now; the "next in #h" subtext is applied by
+// questHintButtonState below. (Safe against armButton: the button
+// is disabled while used, so armButton can never fire in the used
+// state — its disarm/confirm paths only ever restore plain "Hint"
+// when the hint is still available, which is correct.)
 function questHintButtonLabel() {
-  if (questHintUsedToday()) return 'Next in ' + questHintHoursToReset(msUntilBostonMidnight()) + 'h';
   return 'Hint';
 }
 function questHintButtonState() {
@@ -3224,7 +3316,15 @@ function questHintButtonState() {
   // The armed label (SURE? / 1 per day) belongs to armButton — a
   // re-render mid-arm must not clobber it back to 'Hint'.
   if (!armed[btn.id]) {
-    btn.textContent = questHintButtonLabel();
+    // v334: main label stays "Hint" always; once the day's Hint is
+    // used, a small subtle "next in #h" subtext appears underneath
+    // it (same Eastern-midnight math as v333). The button is 46px
+    // with a column flex layout, so both lines fit.
+    if (questHintUsedToday()) {
+      btn.innerHTML = 'Hint<span class="hint-sub">next in ' + questHintHoursToReset(msUntilBostonMidnight()) + 'h</span>';
+    } else {
+      btn.textContent = 'Hint';
+    }
     btn.classList.toggle('hint-next', questHintUsedToday());
   }
 }
@@ -4542,9 +4642,17 @@ async function fetchServerFriends() {
 // screen isn't showing, never in delete mode (a rebuild would
 // clobber a pending remove), and never when the data is the
 // same — a no-op leaves the DOM (and the scroll position) alone.
-async function maybeRefreshFriendsList() {
+let lastFriendsPollMs = 0;
+// v334 (Jeff, Dec 21, 2026 — bandwidth): the 2s challenge poll
+// used to force a full GET /api/friends on every tick. With the
+// v334 ETag the unchanged fetch is a ~0-byte 304, and the poll
+// now also throttles to one friends fetch per 30s — the dock
+// badge can lag up to 30s instead of 2s. Foreground returns and
+// explicit refreshes are NOT throttled.
+async function maybeRefreshFriendsList(fromPoll) {
   if (!token) return;
   if (deleteMode) return;
+  if (fromPoll) { const now = Date.now(); if (now - lastFriendsPollMs < 30000) return; lastFriendsPollMs = now; }
   // v254: the dock badge must stay fresh on every tab, not just
   // Friends — so the friend-state refresh runs even when the
   // Friends screen is not showing. Only the list re-render stays
@@ -5307,7 +5415,7 @@ async function checkIncomingChallenges() {
   try { maybeOpenInviteDeepLink(); } catch {}
   // v190: a friend request accepted elsewhere lands on this
   // screen within one poll cycle — no tap needed.
-  try { maybeRefreshFriendsList(); } catch {}
+  try { maybeRefreshFriendsList(true); } catch {}
   // v192: a push tap stashed before the session was ready lands
   // here, within one poll cycle.
   try { maybeOpenPushChallenge(); } catch {}
@@ -6859,6 +6967,9 @@ function replayCanStep() {
 // (pre-v126) falls back to the final clocks.
 function replayClocksAt(n) {
   const log = (game && game.moveLog) || [];
+  // v334: the timeout step shows YOUR clock at 0:00 and the
+  // opponent's clock as it stood when your clock expired.
+  if (reviewIsTimeoutStep(n)) return { human: 0, bot: reviewTimeoutBotClock() };
   const total = log.length;
   if (n === 0) return { human: 240000, bot: 240000 };
   if (n >= total) {
@@ -6981,6 +7092,13 @@ function validatedHumanRack() {
 function replayRackAt(n) {
   if (!game) return null;
   const log = game.moveLog || [];
+  // v334: on the timeout step your rack is the rack as it stood at
+  // game end — the stored final rack (validatedHumanRack):
+  // post-refill if you played last, whatever you held if the
+  // opponent played last. replayRackAt(log.length) would return
+  // the pre-move rack when you played last, so the timeout step
+  // must not fall through to the log-based path.
+  if (reviewIsTimeoutStep(n)) return validatedHumanRack();
   // v270 (Jeff, Dec 8, 2026): a 0-0 forfeit has an empty moveLog,
   // so there is no log entry to read a rack from — but the opening
   // rack was dealt (game.humanRack) unless the forfeit came before
@@ -7137,6 +7255,17 @@ function renderReviewMoveLine(n) {
     moveEl.classList.add('from-human');
     return;
   }
+  // v334: the timeout step's move line is EMPTY — no move was
+  // played on it (the game ended because you ran out of time).
+  // Same classes as step 0 (from-human, no auto-pass) so the
+  // .lastplay slot keeps its height.
+  if (reviewIsTimeoutStep(n)) {
+    moveEl.textContent = '';
+    moveEl.classList.remove('auto-pass');
+    moveEl.classList.remove('from-bot');
+    moveEl.classList.add('from-human');
+    return;
+  }
   const m = log[n - 1];
   if (!m) {
     moveEl.textContent = 'Final board';
@@ -7209,6 +7338,21 @@ function renderReviewMoveLine(n) {
 // first move (n === 1) plays on the empty board, so isFirst.
 function reviewOptimalMove(n) {
   if (!localEngine || n < 1) return null;
+  // v334: on the timeout step the Optimal button shows the optimal
+  // move you could have played with your final rack on the final
+  // board — the missed move. The pre-move board is the final board
+  // (replayStateAt(log.length)); it is the first move only if that
+  // board is empty (a game that timed out before anyone played,
+  // which cannot have a timeout step — but the guard is free).
+  if (reviewIsTimeoutStep(n)) {
+    const rack = replayRackAt(n);
+    if (!rack) return null;
+    const st = replayStateAt((game.moveLog || []).length);
+    if (!st) return null;
+    let moves = [];
+    try { moves = solveMovesLocal(st.board, rack, localEngine.boardIsEmpty(st.board), true) || []; } catch { moves = []; }
+    return moves[0] || null;
+  }
   // v218 (Jeff, Nov 30, 2026): the Optimal button is clickable
   // ONLY on the viewing player's own moves. On the opponent's
   // steps your rack does not apply, so no optimal is computed or
@@ -7407,6 +7551,56 @@ function reviewBoardHint() {
   if (btn) btn.textContent = 'Hide';
   reviewSyncOptimalButton(n);
 }
+// v334 (Jeff, Dec 21, 2026 — game-review timeout step): one extra
+// right-arrow step past the last played move, ONLY when the game
+// ended because YOU (the reviewer) ran out of time. It shows the
+// final board, your deck as it stood at game end (post-refill),
+// your clock at 0:00, the opponent's clock as it stood when your
+// clock expired, an EMPTY move line, and a functional Optimal
+// button (the move you missed). NOT when the game ended because
+// no possible moves remained (then the last played move is the
+// true end), and NOT when only the opponent timed out (your clock
+// above 0 at the end), and NOT on a forfeit/abandonment/leave.
+// The step is the last step (log.length + 1); the review opens at
+// the last played move as before, and you step right once to it.
+// A game with no moves at all has no step (there is no last played
+// move to step past, and replayCanStep already refuses it).
+function reviewHasTimeoutStep() {
+  if (!game || game.status !== 'finished') return false;
+  const log = game.moveLog || [];
+  if (!log.length) return false;
+  const last = log[log.length - 1];
+  if (last && last.passed && last.noMoves) return false;
+  if (game.reason === 'By forfeit' || game.reason === 'By abandonment.' || (typeof game.reason === 'string' && game.reason.endsWith('left the game.'))) return false;
+  const fc = game.clocks || {};
+  if (!(typeof fc.human === 'number' && fc.human <= 0)) return false;
+  return true;
+}
+function reviewTotalSteps() {
+  const log = (game && game.moveLog) || [];
+  return log.length + (reviewHasTimeoutStep() ? 1 : 0);
+}
+function reviewIsTimeoutStep(n) {
+  return reviewHasTimeoutStep() && n === reviewTotalSteps();
+}
+// The opponent's clock at the moment YOUR clock hit 0:00.
+// Preferred: game.timeoutClocks.human (viewer terms — the server
+// captures it in settleClock, the client in armByoyomi). Fallback
+// for older games without it: the clocks snapshot of the last
+// entry at or before the first byoyomi-marked move — the
+// opponent's clock then is the clock at the timeout moment (it
+// does not drain on your turn). Without byoyomi markers (pre-v259)
+// the last entry's snapshot is the best available; with no clocks
+// at all, the final clocks.
+function reviewTimeoutBotClock() {
+  if (game && game.timeoutClocks && typeof game.timeoutClocks.human === 'number') return game.timeoutClocks.human;
+  const log = (game && game.moveLog) || [];
+  let firstByo = -1;
+  for (let i = 0; i < log.length; i++) if (log[i] && typeof log[i].byoyomi === 'number') { firstByo = i; break; }
+  const upto = firstByo >= 0 ? firstByo : log.length;
+  for (let i = upto - 1; i >= 0; i--) { const e = log[i]; if (e && e.clocks && typeof e.clocks.bot === 'number') return e.clocks.bot; }
+  return (game && game.clocks && typeof game.clocks.bot === 'number') ? game.clocks.bot : 240000;
+}
 function renderReplay() {
   if (replayIndex === null || !game) return;
   const log = game.moveLog || [];
@@ -7416,9 +7610,12 @@ function renderReplay() {
   // review position; replayStateAt(0) is still used internally for
   // the pre-move board (Optimal), but the displayed index never
   // goes below 1.
-  const n = Math.max(1, Math.min(replayIndex, log.length));
+  // v334: the last step may be the timeout step (log.length + 1),
+  // so the clamp and the total both use reviewTotalSteps, not
+  // log.length — the timeout step is a real review position.
+  const n = Math.max(1, Math.min(replayIndex, reviewTotalSteps()));
   replayIndex = n;
-  const total = log.length;
+  const total = reviewTotalSteps();
   const st = replayStateAt(n);
   // Rebuild the board from the replay state (no pending tiles, no
   // drag — the game is over). The last move applied is highlighted.
@@ -7525,7 +7722,13 @@ function renderReplay() {
     // rack does not apply, so the button is disabled there too
     // (grey, no border, no bubble).
     const stepMove = n >= 1 ? log[n - 1] : null;
-    const isMyStep = !!stepMove && stepMove.side === 'human';
+    // v334: the timeout step is always YOUR step (it exists only
+    // when you ran out of time), so Optimal is live there whenever
+    // the final rack is known — the step has no move of its own, so
+    // isMyStep and replayMoveIsOptimal (false past the log) both
+    // need the timeout branch, not the log entry.
+    const isTimeoutStep = reviewIsTimeoutStep(n);
+    const isMyStep = isTimeoutStep || (!!stepMove && stepMove.side === 'human');
     if (hintBtn) hintBtn.disabled = !(n >= 1 && isMyStep && !!replayRackAt(n) && !!localEngine) || replayMoveIsOptimal(n);
     const rback = $('reviewBackBtn'), rfwd = $('reviewFwdBtn');
     // v250 (Jeff, Dec 4, 2026): at the first move the back arrow is
@@ -7562,7 +7765,9 @@ function stepReplay(dir) {
   // arrows can be tapped (renderGame enters it at the finish),
   // so there is no first-tap review entry any more. This just
   // steps the replay.
-  const total = game.moveLog.length;
+  // v334: the last step may be the timeout step (log.length + 1),
+  // so the total uses reviewTotalSteps, not log.length.
+  const total = reviewTotalSteps();
   if (replayIndex === null) replayIndex = total;
   // v249: clamp to 1, not 0 — the first move is the left-most play.
   replayIndex = Math.max(1, Math.min(total, replayIndex + dir));
@@ -8165,6 +8370,22 @@ let byoyomiEnding = false, byoyomiLastSide = null;
 function armByoyomi(side) {
   if (byoyomiSide) return;
   byoyomiSide = side; byoyomiEndsAt = Date.now() + BYOYOMI_MS; byoyomiLastSide = side;
+  // v334 (Jeff, Dec 21, 2026 — game-review timeout step): capture
+  // the timeout-moment clocks — the opponent's remaining time when
+  // MY clock hit 0. armByoyomi is the single chokepoint (fires
+  // once per countdown, from the raw server clocks), so this is the
+  // exact moment; side 'bot' means the human is at 0 (the bot
+  // holds the countdown). Stored under `human` in viewer terms:
+  // the opponent's remaining ms at my timeout. The server captures
+  // the same value independently (settleClock) and sends it back —
+  // the server value wins on the next fetch, since a fetch replaces
+  // the game object. Never overwrite a value already present: a
+  // late arm would read a bot clock already drained by a think.
+  // For offline games this local capture is the only source, and
+  // it rides to the server in the sync payload (buildSyncPayload).
+  if (side === 'bot' && game && (!game.timeoutClocks || game.timeoutClocks.human == null)) {
+    game.timeoutClocks = { ...(game.timeoutClocks || {}), human: Math.max(0, game.clocks.bot) };
+  }
   // v239: a fresh shot-clock period (the human just ran out of time)
   // resets the bot-move count — the first bot move thinks 3s, the
   // ones after think 1s (see botThinkMsForLocal).
@@ -8275,7 +8496,13 @@ function renderReviewByoyomi(n) {
   for (let i = Math.min(n, log.length) - 1; i >= 0; i--) { if (log[i]) { entry = log[i]; break; } }
   const rc = replayClocksAt(n);
   let side = null, secs = null;
-  if (entry && typeof entry.byoyomi === 'number' && entry.byoyomi >= 1 && entry.byoyomi <= 9) {
+  // v334: on the timeout step the countdown is on the opponent
+  // (bot side) at the full 9s — your clock is at 0:00 and the game
+  // ended mid-countdown, so no move step's byoyomi marker applies.
+  // The entry lookup above would surface the last move's marker
+  // instead, so the timeout step is handled here.
+  if (reviewIsTimeoutStep(n)) { side = 'bot'; secs = 9; }
+  else if (entry && typeof entry.byoyomi === 'number' && entry.byoyomi >= 1 && entry.byoyomi <= 9) {
     side = entry.side; secs = entry.byoyomi;
   } else if (rc.human <= 0 && rc.bot > 0 && entry && !entry.passed && entry.side === 'bot') {
     // v260 (Jeff, Dec 7, 2026): the clocks-derived 9 is only for a
@@ -11137,6 +11364,12 @@ function buildSyncPayload(rec) {
       clocks: { human: st.clocks.human, bot: st.clocks.bot, turn: st.clocks.turn, turnStartedAt: st.clocks.turnStartedAt },
       botThinkUntil: st.botThinkUntil || null, botThinkRemainingMs: st.botThinkRemainingMs || null, botThinkMs: st.botThinkMs || null,
       status: st.status, reason: st.reason, winner: st.winner,
+      // v334: the timeout-moment clocks for the game-review timeout
+      // step (armByoyomi captures them locally; the server captures
+      // the same value in settleClock for online games). The sync
+      // validator does not whitelist state fields, and the stored
+      // state is the payload state wholesale, so this rides along.
+      timeoutClocks: st.timeoutClocks ? { ...st.timeoutClocks } : undefined,
       moves: {
         human: (st.moves.human || []).map((m) => ({ ...m, words: (m.words || []).map((w) => ({ ...w })) })),
         bot: (st.moves.bot || []).map((m) => ({ ...m, words: (m.words || []).map((w) => ({ ...w })) })),
@@ -12338,6 +12571,16 @@ function showStatWindow(stats, opts) {
     const oppBoxPfp = boxes[1] && boxes[1].querySelector('.stat-box-head .pfp');
     if (oppBoxPfp) { oppBoxPfp.style.cursor = 'pointer'; oppBoxPfp.onclick = () => openPersonModal(oppPerson); }
   }
+  // v334 (Jeff, Dec 21, 2026 — Achievements): evaluate the game
+  // and banner the delta over this stat window — only for a game
+  // that just ended (reviewOrigin 'game' and a finished or
+  // provisional game). A history/profile review (reviewOrigin
+  // !== 'game') never banners: those achievements were earned
+  // long ago, and the launch backfill already marked them. The
+  // provisional call banners the live-score delta; the patched
+  // call (when the finished stats land) appends the late delta
+  // (Giant Slayer, Optimus Prime) to the same carousel.
+  if (reviewOrigin === 'game' && game && (game.status === 'finished' || (opts && opts.provisional))) { try { achEvaluateAndBanner(game); } catch {} }
   // A challenge that arrived during the game waited until it ended:
   // check now so its window pops up at once instead of on the next
   // 5-second poll.
@@ -12498,10 +12741,13 @@ $('statPlayAgainBtn').onclick = onPlayAgain;
 // and the only place this needs to run.
 async function refreshLeaderboards() {
   // A finished game changed the Elo and stats, so the cached
-  // profile is stale: the next Profile tap refetches it. The
-  // Friends list is invalidated the same way, via the forced
-  // friends refetch below. Ranks moved too, so the rank cache
-  // goes with them.
+  // profile is stale: the next Profile tap refetches it. Ranks
+  // moved too, so the rank cache goes with them. The Friends list
+  // is NOT refetched here anymore (v334): the 2s challenge poll
+  // owns friends freshness (throttled to 30s), so goHome skips
+  // the redundant fetch — the badge just re-renders from the
+  // last-known state. /api/me still refetches (Elo freshness),
+  // and its unchanged response is a ~0-byte 304 via the ETag.
   profileData = null; rankCache.clear();
   // v149: d is declared OUTSIDE the try — a const inside the try
   // block is scoped to it, so the re-warm below would throw a
@@ -12516,7 +12762,7 @@ async function refreshLeaderboards() {
   // preloaded, even though the boot preload had filled it. Filling
   // the (hidden) profile screen here makes the next tap instant again.
   try { await renderProfileUI(d); } catch {}
-  await loadServerFriends(true);
+  renderFriendsBadge();
 }
 function goHome() { clearStatDelay(); clearPlayAgainHideTimer(); clearReplay(); reviewMode = false; $('statWindow').classList.add('hidden'); show('homeScreen'); refreshLeaderboards(); }
 // v218 (Jeff, Nov 30, 2026): the old end screen is gone — its
@@ -13243,6 +13489,13 @@ function enablePlacedDrag(el, pend) {
   let resumed = false;
   try { resumed = await maybeResumeOfflineGame(); } catch {}
   if (!resumed) { show('homeScreen'); try { maybeOpenPuzzleDeepLink(); maybeOpenFriendDeepLink(); maybeOpenChallengeDeepLink(); maybeOpenInviteDeepLink(); maybeOpenPushChallenge(); maybeOpenActiveHumanGame('boot'); } catch {} }
+  // v334 (Jeff, Dec 21, 2026 — Achievements): launch backfill —
+  // mark every achievement already qualified for (local stats +
+  // puzzles + the server backfill scan). Fire-and-forget; the
+  // profile count refreshes when the sync lands. The banner
+  // carousel's touch handlers attach once here.
+  try { achLaunchBackfill(); } catch {}
+  try { achCarouselTouchInit(); } catch {}
   // Push notifications (v120): register the listeners and, when the
   // preference is on and iOS permission is already granted,
   // (re-)register the device token. Fire and forget — a push setup
@@ -13270,6 +13523,9 @@ function blankProfileUI() {
   $('profileName').textContent = ''; $('profileUsername').textContent = '';
   $('profileElo').textContent = ''; $('profileEloHigh').textContent = ''; $('profileGlobalRank').textContent = '';
   $('statsList').innerHTML = '';
+  // v334: the fixed block (Average Daily Puzzle + Achievements)
+  // blanks with the main board.
+  const fixedEl = $('statsListFixed'); if (fixedEl) fixedEl.innerHTML = '';
   const chartCv = $('eloChart'); if (chartCv) chartCv.getContext('2d').clearRect(0, 0, chartCv.width, chartCv.height);
 }
 async function renderProfileUI(prefetched) {
@@ -13418,6 +13674,13 @@ async function refreshProfileStats() {
     if (!d || !d.user) return;
     profileData = d; me = d.user; persistMe(); cacheProfileData(d);
     try { renderStatsList(); } catch {}
+    // v334: stats-based achievement backfill (Break, word feats)
+    // runs whenever fresh profile stats land, and the server sync
+    // (which runs the server backfill scan) keeps the set whole.
+    // A stats-only delta records silently — banners come only from
+    // the stat-window path (achEvaluateAndBanner).
+    try { achNoteEarned(achBackfillFromStats()); } catch {}
+    try { achSyncFromServer(); } catch {}
     try { drawEloChart(); } catch {}
   })();
   profileWarmInFlight.finally(() => { profileWarmInFlight = null; });
@@ -13485,7 +13748,9 @@ function renderStatsList() {
     // format — this is the profile rows only.
     ['2-letter words', letterRowText(st.uniqueTwoLetter || 0, 109)],
     ['3-letter words', letterRowText(st.uniqueThreeLetter || 0, 1095)],
-    ['Average Daily Puzzle', fmt1(st.avgPuzzleScore) + '%'],
+    // v334: Average Daily Puzzle moved out of the main board into
+    // the fixed block below (with Achievements) — it does not
+    // change with the three filters.
   ];
   // v209: no sync state in the profile at all — the "Games waiting
   // to sync" line (v106) and the "Couldn't sync" line (v208) are
@@ -13533,6 +13798,27 @@ function renderStatsList() {
   // chart. They look like every other stat line, not links — same
   // as the 10-letter row.
   document.querySelectorAll('#statsList [data-perf-chart]').forEach((row) => { row.onclick = () => openPerfChartModal(row.dataset.perfChart); });
+  // v334 (Jeff, Dec 21, 2026 — Achievements + Puzzle Quest row):
+  // Average Daily Puzzle + Puzzle Quest + Achievements live in
+  // their OWN block below the main board — a second .stats-board
+  // with a small gap above and below. They do not change with the
+  // three filters (all are lifetime, so they read the aggregate
+  // scope). The puzzle row keeps its chart tap and its Pro lock;
+  // the Puzzle Quest row shows the CURRENT level ("world.level",
+  // e.g. 2.6 — "Boss 2" on the boss) and opens the quest map at
+  // that node; the Achievements row shows the BARE count earned
+  // ("3", not "3 of 23" — that lives in the modal) and opens the list.
+  const fixedEl = $('statsListFixed');
+  if (fixedEl) {
+    const stAgg = mergedStatsForScope('aggregate') || st;
+    fixedEl.innerHTML = `<div class="stat-line" data-perf-chart="puzzle"><span>Average Daily Puzzle</span><b>${(statsLocked && gatedPerfKeys.includes('Average Daily Puzzle')) ? lockSVG(22) : numify(fmt1(stAgg.avgPuzzleScore) + '%')}</b></div><div class="stat-line stat-line-clickable" data-puzzle-quest="1"><span>Puzzle Quest</span><b>${questCurrentLevelLabel()}</b></div><div class="stat-line stat-line-clickable" data-achievements="1"><span>Achievements</span><b>${achEarned.size}</b></div>`;
+    const pRow = fixedEl.querySelector('[data-perf-chart]');
+    if (pRow) pRow.onclick = () => openPerfChartModal('puzzle');
+    const qRow = fixedEl.querySelector('[data-puzzle-quest]');
+    if (qRow) qRow.onclick = () => { const qs = questState(); qs.selected = questUnlocked(qs, qs.world || 1); questWrite(qs); openQuestMap(); };
+    const aRow = fixedEl.querySelector('[data-achievements]');
+    if (aRow) aRow.onclick = () => openAchievementsModal();
+  }
   // Click a record word to open its board (v128, item 6): the stats
   // know which game and move each record word came from, so the row
   // opens the board at that move with the same arrows as a Game
@@ -13568,6 +13854,370 @@ function renderStatsList() {
   prefetchStatWordGame(st.highestGameScoreGameId);
   prefetchStatWordGame(st.highestWordGameId);
   prefetchStatWordGame(st.longestWordGameId);
+}
+
+// v334 (Jeff, Dec 21, 2026 — Achievements): 23 achievements, in
+// the exact order and copy Jeff approved. The client is the
+// evaluator: it has the profile stats (aggregate scope), the
+// puzzle store, and every finished game's object at the moment
+// the game ends. The server is the durable union store (GET/POST
+// /api/me/achievements) plus the backfill scanner for games the
+// client never sees in full. Earned state never gets lost on
+// sync — every merge is a UNION, and the client only ever POSTs
+// ids it holds (the server only ever adds, never removes).
+const ACHIEVEMENTS = [
+  { id: 'break200', name: 'Break 200', desc: 'Score 200 points in a match.' },
+  { id: 'break300', name: 'Break 300', desc: 'Score 300 points in a match.' },
+  { id: 'break400', name: 'Break 400', desc: 'Score 400 points in a match.' },
+  { id: 'pair-fectionist', name: 'Pair-Fectionist', desc: 'Play all the 2-letter words.' },
+  { id: 'halfway-hero', name: 'Halfway Hero', desc: 'Play half of the 3-letter words.' },
+  { id: 'trifecta', name: 'Trifecta', desc: 'Play all the 3-letter words.' },
+  { id: 'say-my-name', name: 'Say My Name', desc: 'Play "Duello" in a game.' },
+  { id: 'game-breaker', name: 'Game Breaker', desc: 'No possible moves with 25 or fewer total letters played.' },
+  { id: 'comeback-kid', name: 'Comeback Kid', desc: 'Erase a 50-point deficit using shot clock time.' },
+  { id: 'perfect-10', name: 'Perfect 10', desc: 'Play a 10-letter word.' },
+  { id: 'centurion', name: 'Centurion', desc: 'Play a 100-point word.' },
+  { id: 'vowel-movement', name: 'Vowel Movement', desc: 'Play a word containing 4 unique vowels.' },
+  { id: 'buzzer-beater', name: 'Buzzer Beater', desc: 'Make a game-winning play with less than 1 second left.' },
+  { id: 'photo-finish', name: 'Photo Finish', desc: 'Win by exactly 1 point.' },
+  { id: 'artist', name: 'Artist', desc: 'Draw.' },
+  { id: 'giant-slayer', name: 'Giant Slayer', desc: 'Beat someone 300 Elo stronger than you.' },
+  { id: 'angler', name: 'Angler', desc: 'Beat Fishstick.' },
+  { id: 'optimus-prime', name: 'Optimus Prime', desc: 'Play 10 optimal moves in a single game.' },
+  { id: 'puzzle-pro', name: 'Puzzle Pro', desc: 'Solve the daily puzzle in under 9 seconds.' },
+  { id: 'seven-straight', name: 'Seven Straight', desc: 'Solve the daily puzzle 7 days in a row.' },
+  { id: 'dirty-30', name: 'Dirty 30', desc: 'Solve the daily puzzle 30 days in a row.' },
+  { id: '100-piece', name: '100-Piece', desc: 'Solve the daily puzzle 100 days in a row.' },
+  { id: 'alpha', name: 'Alpha', desc: 'Play every letter in a single game.' },
+];
+const ACH_CHECK_SVG = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 12.5 L9.5 18 L20 6.5" fill="none" stroke="#1a1d24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ACH_CHECK_SVG_BIG = '<svg viewBox="0 0 24 24" width="28" height="28"><path d="M4 12.5 L9.5 18 L20 6.5" fill="none" stroke="#1a1d24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+// Per-account store, like the puzzle store (same tag, so a second
+// account on the device has its own set). A Set in memory; the
+// server holds the same ids (see achSyncFromServer).
+let achEarned = new Set();
+let achBannered = new Set();
+let achCarouselIds = [];
+let achCarouselIndex = 0;
+let achCarouselGameId = null;
+function achStoreKey() { return 'duello-achievements-v1:' + puzzleAccountTag(); }
+function achLoad() {
+  achEarned = new Set();
+  try {
+    const raw = localStorage.getItem(achStoreKey());
+    if (raw) for (const id of JSON.parse(raw)) if (typeof id === 'string') achEarned.add(id);
+  } catch { achEarned = new Set(); }
+}
+function achSave() {
+  try { localStorage.setItem(achStoreKey(), JSON.stringify([...achEarned])); } catch {}
+}
+// Backfill from the profile stats (aggregate scope — lifetime, so
+// it is filter-independent). These are the achievements provable
+// from the stats alone: Break 200/300/400 (highest game score,
+// non-Fishstick population), Pair-Fectionist / Halfway Hero /
+// Trifecta (unique 2/3-letter counts: 109 / 548 / 1095), Say My
+// Name (DUELLO in the unique words), Vowel Movement (any unique
+// word with 4 unique vowels), Perfect 10 (longest word >= 10 or a
+// 10-letter word — Fishstick included, like longest word),
+// Centurion (highest word >= 100 or a 100+ word — Fishstick
+// included, like best word).
+function achBackfillFromStats() {
+  const st = mergedStatsForScope('aggregate');
+  if (!st) return [];
+  const out = [];
+  const add = (id) => { if (!achEarned.has(id)) out.push(id); };
+  if ((st.highestGameScore || 0) >= 200) add('break200');
+  if ((st.highestGameScore || 0) >= 300) add('break300');
+  if ((st.highestGameScore || 0) >= 400) add('break400');
+  if ((st.uniqueTwoLetter || 0) >= 109) add('pair-fectionist');
+  if ((st.uniqueThreeLetter || 0) >= 548) add('halfway-hero');
+  if ((st.uniqueThreeLetter || 0) >= 1095) add('trifecta');
+  const uniq = st.uniqueWordsList || [];
+  if (uniq.includes('DUELLO')) add('say-my-name');
+  for (const w of uniq) {
+    const v = new Set();
+    for (const ch of String(w || '')) if ('AEIOU'.includes(ch)) v.add(ch);
+    if (v.size >= 4) { add('vowel-movement'); break; }
+  }
+  if ((st.longestWordLen || 0) >= 10 || (st.tenLetterWordCount || 0) > 0) add('perfect-10');
+  if ((st.highestWordScore || 0) >= 100 || (st.wordsOver100 || 0) > 0) add('centurion');
+  return out;
+}
+// Backfill from the local puzzle store. Puzzle Pro: a date whose
+// first-play time is under 9s after the window opened (the timer
+// starts on first puzzle open, the time is recorded on the first
+// valid word — so the duration is window-open to first valid
+// word). Streaks: the max consecutive run of solved days ever —
+// the achievement is having done it, not currently doing it. The
+// server cannot prove Puzzle Pro (no duration is stored) or the
+// streaks (it has solve dates, but the client store is the
+// source of truth for what this device saw) — so this runs
+// locally on launch, and the ids ride to the server on POST.
+function achBackfillFromPuzzles() {
+  const out = [];
+  const add = (id) => { if (!achEarned.has(id)) out.push(id); };
+  const times = puzzleSolvedTimes();
+  const starts = puzzleTimerStarts();
+  for (const d of Object.keys(times)) {
+    const t = new Date(times[d]).getTime();
+    const s = starts[d];
+    if (Number.isFinite(t) && Number.isFinite(s) && t - s < 9000) { add('puzzle-pro'); break; }
+  }
+  const dates = puzzleSolvedDates();
+  let maxRun = 0, run = 0, prev = null;
+  for (const d of dates) {
+    if (prev) {
+      const prevMs = Date.parse(prev + 'T00:00:00Z'), curMs = Date.parse(d + 'T00:00:00Z');
+      run = (curMs - prevMs === 86400000) ? run + 1 : 1;
+    } else run = 1;
+    if (run > maxRun) maxRun = run;
+    prev = d;
+  }
+  if (maxRun >= 7) add('seven-straight');
+  if (maxRun >= 30) add('dirty-30');
+  if (maxRun >= 100) add('100-piece');
+  return out;
+}
+// Per-game evaluation, in VIEWER terms (game.scores.human is
+// always the reviewer). Called when a game ends and when the
+// finished stats patch lands (the provisional window has no
+// eloBefore / stats yet, so the patch re-evaluation is what
+// catches Giant Slayer / Optimus Prime / the score feats). The
+// result/end-state feats count every game type; the word feats
+// follow the stats populations (non-Fishstick, except Perfect 10
+// and Centurion which count Fishstick like longest/best word).
+function achEvaluateGame(g) {
+  if (!g || g.status !== 'finished') return [];
+  const out = [];
+  const add = (id) => { if (!achEarned.has(id)) out.push(id); };
+  const isFish = g.botType === 'fishstick';
+  const myScore = (g.scores && g.scores.human) || 0;
+  const oppScore = (g.scores && g.scores.bot) || 0;
+  const moves = (g.moves && g.moves.human) || [];
+  const log = Array.isArray(g.moveLog) ? g.moveLog : [];
+  const endedByPlay = !(g.reason === 'By forfeit' || g.reason === 'By abandonment.' || (typeof g.reason === 'string' && g.reason.endsWith('left the game.')));
+  if (!isFish) {
+    if (myScore >= 200) add('break200');
+    if (myScore >= 300) add('break300');
+    if (myScore >= 400) add('break400');
+    let hasDuello = false, hasVowel4 = false;
+    for (const m of moves) for (const w of (m.words || [])) {
+      if (w.word === 'DUELLO') hasDuello = true;
+      const v = new Set();
+      for (const ch of String(w.word || '')) if ('AEIOU'.includes(ch)) v.add(ch);
+      if (v.size >= 4) hasVowel4 = true;
+    }
+    if (hasDuello) add('say-my-name');
+    if (hasVowel4) add('vowel-movement');
+    // Alpha: every letter placed by me in one game (placements,
+    // not words formed — a word built off the opponent's tiles
+    // does not count their letters as mine).
+    const letters = new Set();
+    for (const e of log) if (e.side === 'human') for (const p of (e.placements || [])) letters.add(p.letter);
+    if (letters.size >= 26) add('alpha');
+    // Optimus Prime: 10 optimal moves in one game. The live prime
+    // tags moves as they happen; the deferred scan backfills them
+    // on the server. The patch re-evaluation (after the stats
+    // land) is what catches games whose tags arrive late.
+    let opt = 0; for (const m of moves) if (m.isOptimal) opt++;
+    if (opt >= 10) add('optimus-prime');
+    else if (g.stats && g.stats.human && (g.stats.human.optimal || 0) >= 10) add('optimus-prime');
+  }
+  for (const m of moves) {
+    const ms = m.score || 0;
+    if (ms >= 100) add('centurion');
+    for (const w of (m.words || [])) if (w.word && w.word.length >= 10) add('perfect-10');
+  }
+  if (endedByPlay && g.winner === 'human' && myScore - oppScore === 1) add('photo-finish');
+  if (g.winner === 'draw') add('artist');
+  if (endedByPlay && isFish && g.winner === 'human') add('angler');
+  if (endedByPlay && g.winner === 'human' && g.eloBeforeHuman != null && g.eloBeforeBot != null && (g.eloBeforeBot - g.eloBeforeHuman) >= 300) add('giant-slayer');
+  if (log.length) {
+    const last = log[log.length - 1];
+    if (last && last.passed && last.noMoves) {
+      let totalLetters = 0;
+      for (const e of log) totalLetters += (e.placements || []).length;
+      if (totalLetters <= 25) add('game-breaker');
+    }
+    let lastReal = null;
+    for (let i = log.length - 1; i >= 0; i--) { if (log[i] && !log[i].passed && (log[i].placements || []).length) { lastReal = log[i]; break; } }
+    if (endedByPlay && lastReal && lastReal.side === 'human' && g.winner === 'human' && lastReal.clocks && typeof lastReal.clocks.human === 'number' && lastReal.clocks.human < 1000) add('buzzer-beater');
+    let myCum = 0, oppCum = 0, maxDeficit = 0;
+    for (const e of log) {
+      if (e.side === 'human') myCum += (e.score || 0); else oppCum += (e.score || 0);
+      const deficit = oppCum - myCum;
+      if (e.side === 'human' && !e.passed && (e.placements || []).length) {
+        if (maxDeficit >= 50 && deficit <= 0 && e.clocks && e.clocks.human === 0) add('comeback-kid');
+      }
+      if (deficit > maxDeficit) maxDeficit = deficit;
+    }
+  }
+  return out;
+}
+// Record newly-earned ids (local save + queued server sync) and
+// return the delta. Banners are a separate step (achShowBanners)
+// — only the stat-window path calls them.
+function achNoteEarned(ids) {
+  const fresh = [];
+  for (const id of ids || []) {
+    if (typeof id !== 'string' || achEarned.has(id)) continue;
+    achEarned.add(id); fresh.push(id);
+  }
+  if (fresh.length) { achSave(); achSyncFromServer().catch(() => {}); }
+  return fresh;
+}
+// Evaluate a just-finished game and banner the delta over its
+// stat window. Called from showStatWindow (both the provisional
+// and the patched call), so the provisional delta (e.g. Break 200
+// from the live score) banners immediately and the patch delta
+// (e.g. Giant Slayer once eloBefore lands) appends to the same
+// carousel instead of opening a second layer.
+function achEvaluateAndBanner(g) {
+  if (!g || !g.id) return;
+  const fresh = achNoteEarned(achEvaluateGame(g));
+  const showable = fresh.filter((id) => !achBannered.has(g.id + ':' + id));
+  if (!showable.length) return;
+  for (const id of showable) achBannered.add(g.id + ':' + id);
+  achShowBanners(showable, g.id);
+}
+// Sync with the server. GET returns the stored set UNION the
+// server backfill scan; the union with the local set (incl.
+// locally-computed Puzzle Pro / streaks) is saved, and only the
+// delta the server lacks is POSTed back — so a fresh install
+// restores the set, and an earned id is never lost by a sync.
+// Offline-safe: a failed fetch leaves the local set alone, and
+// the local backfill still runs (achLaunchBackfill).
+let achSyncing = false;
+async function achSyncFromServer() {
+  if (achSyncing) return;
+  if (!me || !me.id) return;
+  achSyncing = true;
+  try {
+    // The token is the module-level `token` (localStorage
+    // 'duello_token', read at script eval) — there is no getToken
+    // accessor; calling one throws and the sync silently never
+    // runs (the launch call swallows the rejection).
+    if (!token) return;
+    const res = await fetch(API_BASE + '/api/me/achievements', { headers: { Authorization: 'Bearer ' + token } });
+    if (!res.ok) return;
+    const d = await res.json().catch(() => null);
+    const serverIds = Array.isArray(d && d.earned) ? d.earned : [];
+    const before = new Set(achEarned);
+    for (const id of serverIds) if (typeof id === 'string') achEarned.add(id);
+    achSave();
+    const delta = [...achEarned].filter((id) => !serverIds.includes(id));
+    if (delta.length) {
+      await fetch(API_BASE + '/api/me/achievements', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ earned: delta }) }).catch(() => {});
+    }
+    if ([...achEarned].some((id) => !before.has(id))) renderStatsList();
+  } finally { achSyncing = false; }
+}
+// Launch backfill (Jeff, Dec 21, 2026): "Ensure any achievements
+// a player already qualifies for are checked on launch." Runs the
+// local checks (stats + puzzles) and the server sync (which runs
+// the server backfill scan) — the union is what the profile
+// count shows. Fire-and-forget; the count refreshes when the
+// sync lands.
+function achLaunchBackfill() {
+  achLoad();
+  const fresh = achNoteEarned([...achBackfillFromStats(), ...achBackfillFromPuzzles()]);
+  if (fresh.length) renderStatsList();
+  achSyncFromServer().catch(() => {});
+}
+// The achievements list modal: reuses the word-list modal shell
+// (#tenLetterModal — same .person-modal/.person-card, same close
+// button, same lockBodyScroll holder). Rows are name + desc
+// stacked left, badge right: earned = gold circle + dark check,
+// unearned = empty grey-ringed circle with muted (but readable)
+// text.
+function openAchievementsModal() {
+  const titleEl = $('tenLetterTitle'), subEl = $('tenLetterSub'), listEl = $('tenLetterList');
+  if (!titleEl || !subEl || !listEl) return;
+  titleEl.textContent = 'Achievements';
+  subEl.textContent = achEarned.size + ' of 23 earned';
+  listEl.innerHTML = ACHIEVEMENTS.map((a) => {
+    const earned = achEarned.has(a.id);
+    return `<div class="ach-row${earned ? '' : ' ach-locked'}"><div class="ach-text"><div class="ach-name">${a.name}</div><div class="ach-desc">${a.desc}</div></div><div class="ach-badge">${earned ? ACH_CHECK_SVG : ''}</div></div>`;
+  }).join('');
+  $('tenLetterModal').classList.remove('hidden');
+  lockBodyScroll('tenLetterModal');
+}
+// Post-game achievement banners: a sideways carousel over the
+// stat window, like the subscription banners (270px cards, pitch
+// 290, viewed card centered, peek flush to the edge, dots below).
+// X top-right dismisses; tapping the dim behind dismisses. The
+// banner covers the middle of the stat window (winner/score/Play
+// Again stay visible; the stat boxes' top rows sit behind it) —
+// Jeff was told. A second delta for the same game (the patch
+// re-evaluation) appends cards to the open carousel instead of
+// opening a second layer; the dots hide when there is only one
+// card.
+function achShowBanners(ids, gameId) {
+  const wrap = $('achWrap'), track = $('achTrack'), dots = $('achDots'), dim = $('achDim');
+  if (!wrap || !track || !dots || !dim) return;
+  const ordered = ACHIEVEMENTS.filter((a) => ids.includes(a.id));
+  if (!ordered.length) return;
+  if (achCarouselGameId === gameId && !wrap.classList.contains('hidden')) {
+    achCarouselIds = [...achCarouselIds, ...ordered.map((a) => a.id)];
+  } else {
+    achCarouselIds = ordered.map((a) => a.id);
+    achCarouselIndex = 0;
+  }
+  achCarouselGameId = gameId;
+  track.innerHTML = achCarouselIds.map((id) => {
+    const a = ACHIEVEMENTS.find((x) => x.id === id);
+    if (!a) return '';
+    return `<div class="ach-banner"><div class="ach-badge-big">${ACH_CHECK_SVG_BIG}</div><div class="person-close ach-close" data-ach-close="1">×</div><div class="ach-kicker">ACHIEVEMENT UNLOCKED</div><div class="ach-name-big">${a.name}</div><div class="ach-desc-big">${a.desc}</div></div>`;
+  }).join('');
+  dots.innerHTML = achCarouselIds.map((_, i) => `<span class="sub-dot${i === achCarouselIndex ? ' active' : ''}" data-ach-dot="${i}"></span>`).join('');
+  dots.style.display = achCarouselIds.length <= 1 ? 'none' : '';
+  track.style.transform = `translateX(${60 - achCarouselIndex * 290}px)`;
+  dim.classList.remove('hidden');
+  wrap.classList.remove('hidden');
+  track.querySelectorAll('[data-ach-close]').forEach((el) => { el.onclick = (e) => { e.stopPropagation(); achHideBanners(); }; });
+  track.querySelectorAll('[data-ach-dot]').forEach((el) => { el.onclick = (e) => { e.stopPropagation(); achSetCarouselIndex(Number(el.dataset.achDot)); }; });
+}
+function achSetCarouselIndex(i) {
+  const track = $('achTrack'), dots = $('achDots');
+  if (!track || !dots) return;
+  achCarouselIndex = Math.max(0, Math.min(achCarouselIds.length - 1, i));
+  track.style.transform = `translateX(${60 - achCarouselIndex * 290}px)`;
+  dots.querySelectorAll('.sub-dot').forEach((d, j) => d.classList.toggle('active', j === achCarouselIndex));
+}
+function achHideBanners() {
+  const wrap = $('achWrap'), dim = $('achDim');
+  if (wrap) wrap.classList.add('hidden');
+  if (dim) dim.classList.add('hidden');
+  achCarouselIds = [];
+  achCarouselIndex = 0;
+  achCarouselGameId = null;
+}
+function achCarouselTouchInit() {
+  const carousel = $('achCarousel');
+  if (!carousel || carousel._achInit) return;
+  carousel._achInit = true;
+  let startX = 0, startY = 0, dragging = false;
+  carousel.addEventListener('touchstart', (e) => {
+    if (!e.touches || !e.touches.length) return;
+    startX = e.touches[0].clientX; startY = e.touches[0].clientY; dragging = true;
+  }, { passive: true });
+  carousel.addEventListener('touchmove', (e) => {
+    if (!dragging || !e.touches || !e.touches.length) return;
+    const dx = e.touches[0].clientX - startX, dy = e.touches[0].clientY - startY;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      dragging = false;
+      achSetCarouselIndex(achCarouselIndex + (dx < 0 ? 1 : -1));
+    }
+  }, { passive: true });
+  carousel.addEventListener('touchend', () => { dragging = false; }, { passive: true });
+  carousel.addEventListener('click', (e) => {
+    const card = e.target.closest && e.target.closest('.ach-banner');
+    if (!card) return;
+    const idx = Array.prototype.indexOf.call($('achTrack').children, card);
+    if (idx >= 0 && idx !== achCarouselIndex) achSetCarouselIndex(idx);
+  });
+  const dim = $('achDim');
+  if (dim) dim.addEventListener('click', () => achHideBanners());
 }
 // The 10-letter words list: a plain modal reusing the person-modal
 // shell. The row that opens it looks like any other stat line.

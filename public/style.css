@@ -420,7 +420,7 @@ so the corner reads unchanged; only the background's coverage grows. */
 /* v333 (Jeff, Dec 20, 2026): once the day's Hint is used the button
    reads "Next in #h" — one line, small and muted in the existing
    disabled look; the button itself is unchanged. */
-.controls button.hint-next{font-size:12px;white-space:nowrap}
+.controls button .hint-sub{display:block;font-size:11px;line-height:1.2;font-weight:700}
 /* v236 (Jeff, Dec 3, 2026): v235 scoped this to the game screen, the stat
    window, and the Dictionary screens only — but Jeff reports the Game
    History / Aggregate / profile / settings / home / bot-selector buttons
@@ -2114,7 +2114,7 @@ body.duo .rack{gap:calc(var(--gs) * 6);margin:calc(var(--gs) * 8) 0;min-height:0
 body.duo .rack .tile{font-size:calc(var(--gs) * 30)}
 body.duo .controls{gap:calc(var(--gs) * 6);margin-top:calc(var(--gs) * 10)}
 body.duo .controls button{height:calc(var(--gs) * 46);font-size:calc(var(--gs) * 14);border-radius:calc(var(--gs) * 14)}
-body.duo .controls button.hint-next{font-size:calc(var(--gs) * 12)}
+body.duo .controls button .hint-sub{font-size:calc(var(--gs) * 11)}
 body.duo .controls button .penalty{font-size:calc(var(--gs) * 11)}
 body.duo .board{gap:calc(var(--gs) * 3);padding:calc(var(--gs) * 3);border-radius:calc(var(--gs) * 10)}
 body.duo .cell{border-radius:calc(var(--gs) * 8)}
@@ -2139,6 +2139,7 @@ body.duo #puzzleRack .tile{font-size:calc(var(--ps) * 30)}
 body.duo #puzzleDim .controls{gap:calc(var(--ps) * 6);margin-top:calc(var(--ps) * 10)}
 body.duo #puzzleDim .controls button{height:calc(var(--ps) * 46);font-size:calc(var(--ps) * 14);border-radius:calc(var(--ps) * 14)}
 body.duo #puzzleDim .controls button .penalty{font-size:calc(var(--ps) * 11)}
+body.duo #puzzleDim .controls button .hint-sub{font-size:calc(var(--ps) * 11)}
 /* Tab dock ~40% shorter on Duo only: 64px -> 38px (+ bottom inset).
    The screens' bottom padding shrinks to match, and the floating
    challenge button / mask ride up by the same 27px.
@@ -3111,6 +3112,39 @@ body.duo .puzzle-timer-pill{transform:none}
 .sub-dots{display:flex;justify-content:center;gap:8px;margin-top:16px}
 .sub-dot{width:8px;height:8px;border-radius:50%;background:#555;cursor:pointer}
 .sub-dot.active{background:#fff}
+
+/* v334 (Jeff, Dec 21, 2026 — Achievements): the list rows and the
+   post-game banner carousel. List rows reuse the word-list modal
+   shell; the name is 15px/800, the desc 13px, the badge a 22px
+   circle right — earned gold with a dark check, unearned an empty
+   grey ring with muted (but readable) text. The banner carousel
+   reuses .sub-carousel/.sub-track/.sub-dots geometry (270px cards,
+   pitch 290, viewed card centered, peek flush to the edge) over
+   the stat window (z 30/31, like the Pro overlay); the dim is a
+   tap-behind dismiss. The banner is black with a 3px gold border,
+   18px radius, 270x210, with a 48px gold check circle straddling
+   the top edge. The dots hide when there is only one card (the
+   wrap sets display:none inline). */
+.ach-row{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid #333}
+.ach-row:last-child{border-bottom:0}
+.ach-text{flex:1;min-width:0}
+.ach-name{font-size:15px;font-weight:800}
+.ach-desc{color:#b3b2b1;font-size:13px;line-height:1.35;margin-top:2px}
+.ach-badge{flex:0 0 auto;width:22px;height:22px;border-radius:50%;margin-top:2px;display:flex;align-items:center;justify-content:center}
+.ach-row:not(.ach-locked) .ach-badge{background:#ffd166}
+.ach-row.ach-locked .ach-badge{border:2px solid #555;background:transparent}
+.ach-row.ach-locked .ach-name{color:#8a8f9c}
+.ach-row.ach-locked .ach-desc{color:#6b6f78}
+.ach-dim{position:fixed;inset:0;z-index:30;background:rgba(8,18,10,.68);cursor:pointer}
+.ach-wrap{position:fixed;inset:0;z-index:31;display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:16px;pointer-events:none;padding:0 16px}
+.ach-wrap .sub-carousel{height:250px;flex:none;min-height:0}
+.ach-wrap .sub-dots{margin-top:0}
+.ach-banner{position:relative;flex:none;width:270px;height:210px;margin-top:30px;background:#000;border:3px solid #ffd166;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:34px 16px 16px;pointer-events:auto;text-align:center}
+.ach-badge-big{position:absolute;top:-24px;left:50%;transform:translateX(-50%);width:48px;height:48px;border-radius:50%;background:#ffd166;display:flex;align-items:center;justify-content:center}
+.ach-kicker{color:#ffd166;font-size:11px;font-weight:800;letter-spacing:2px}
+.ach-name-big{color:#fff;font-size:22px;font-weight:800;margin-top:10px}
+.ach-desc-big{color:#e8ecf1;font-size:14px;font-weight:700;line-height:1.5;margin-top:8px}
+.ach-banner .person-close{color:#e8ecf1}
 
 /* v320 (Jeff, Dec 17, 2026 — "you can still slightly scroll on the
    subscription setting page"): the v317 exact-fit broke. Measured

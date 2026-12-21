@@ -661,6 +661,23 @@ try {
   }
 } catch (e) { /* no puzzle optimals — averages skip those dates */ }
 
+// v334 (Jeff, Dec 21, 2026): the same startup load for Puzzle
+// Quest — each quest key's optimalScore from public/quest-puzzles.json,
+// so GET /api/quest can list a key as `solved` only when its best
+// score reaches the optimal (100%). A partial play used to list the
+// key as solved (every row counted), and the client's sync merge
+// then unlocked the next node. Same defensive shape as
+// PUZZLE_OPTIMAL: a missing/unreadable file just means no key has
+// a known optimal, and no key lists as solved.
+const QUEST_OPTIMAL = new Map();
+try {
+  const qpuzzles = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'quest-puzzles.json'), 'utf8'));
+  for (const [key, entry] of Object.entries(qpuzzles || {})) {
+    const opt = entry && entry.optimalScore;
+    if (typeof opt === 'number' && opt > 0) QUEST_OPTIMAL.set(String(key), opt);
+  }
+} catch (e) { /* no quest optimals — no key lists as solved */ }
+
 // ---------- Shared engine (public/engine.js) ----------
 // The pure game logic (solver, validation, scoring, pickers, rack
 // dealing, Elo, stats) lives in one file both Node and the browser
@@ -692,6 +709,16 @@ async function initDb() {
   // on a date — the week strip's % is best / that day's optimal,
   // and the puzzle is a high-score chase now, not a 100% gate.
   await pool.query('ALTER TABLE daily_puzzle_solves ADD COLUMN IF NOT EXISTS best_score INTEGER');
+  // v334 (Jeff, Dec 21, 2026 — Achievements): earned achievements
+  // per user. The client is the evaluator (it has the profile
+  // stats + puzzle store); the server is the durable union store
+  // plus the backfill scanner (achievementsBackfillFor) for games
+  // whose data the client never sees in full.
+  await pool.query(`CREATE TABLE IF NOT EXISTS user_achievements (
+    user_id INTEGER NOT NULL, achievement_id TEXT NOT NULL,
+    earned_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, achievement_id)
+  )`);
   // Puzzle Quest (v325): per-account solves + boss queue state.
   // Same shape as daily_puzzle_solves; quest stays out of
   // profile stats (profileStatsFor reads daily only).
@@ -1745,6 +1772,142 @@ async function profileStatsFor(userId) {
   return out;
 }
 
+// v334 (Jeff, Dec 21, 2026 — Achievements): the server-side
+// backfill scan. The client cannot see full game history (it
+// pages /api/games 25 at a time), so the per-game achievements
+// can only be proven here, from the stored rows — the same rows
+// profileStatsFor reads. Returns the ids this user already
+// qualifies for. Deliberately separate from profileStatsFor (its
+// scope objects are harness-compared whole; this returns only
+// ids). Puzzle Pro is NOT here: no solve duration is stored
+// anywhere (the server has solved_at, the client has the window
+// start) — the client backfills it from its local puzzle store.
+// Populations mirror the profile stats: the word-based feats
+// (Break, Say My Name, Vowel Movement, Alpha) count
+// non-Fishstick games only, like uniqueWords; Perfect 10 and
+// Centurion count Fishstick too, like longest/best word. The
+// result/end-state feats (Photo Finish, Artist, Game Breaker,
+// Comeback Kid, Buzzer Beater, Giant Slayer, Angler, Optimus
+// Prime) count every game type. The result feats (Photo Finish,
+// Giant Slayer, Buzzer Beater, Angler) require the game to have
+// ended by play, not by forfeit/abandonment/leave. Games without
+// a moveLog (pre-v123) or without clock snapshots in it
+// (pre-v126) cannot prove the moveLog feats, and games without
+// eloBefore snapshots (pre-v207) cannot prove Giant Slayer —
+// those stay unearned until a newer game proves them.
+const ACHIEVEMENT_IDS = ['break200', 'break300', 'break400', 'pair-fectionist', 'halfway-hero', 'trifecta', 'say-my-name', 'game-breaker', 'comeback-kid', 'perfect-10', 'centurion', 'vowel-movement', 'buzzer-beater', 'photo-finish', 'artist', 'giant-slayer', 'angler', 'optimus-prime', 'puzzle-pro', 'seven-straight', 'dirty-30', '100-piece', 'alpha'];
+async function achievementsBackfillFor(userId) {
+  const earned = new Set();
+  const rows = (await q("SELECT id, state, bot_type, updated_at FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='finished' ORDER BY updated_at DESC", [userId])).rows || [];
+  const uniq = new Set();
+  let highestGameScore = 0, longestWordLen = 0, highestWordScore = 0;
+  let hasVowel4Word = false, hasDuello = false;
+  const hasVowel4 = (w) => { const s = new Set(); for (const ch of String(w || '')) if ('AEIOU'.includes(ch)) s.add(ch); return s.size >= 4; };
+  for (const r of rows) {
+    let g = r.state;
+    if (typeof g === 'string') { try { g = JSON.parse(g); } catch { continue; } }
+    if (!g.botType && r.bot_type) g.botType = r.bot_type;
+    g.id = r.id;
+    const isFish = g.botType === 'fishstick';
+    const mySide = (g.userId === userId) ? 'human' : 'bot';
+    const oppSide = mySide === 'human' ? 'bot' : 'human';
+    const myScore = (g.scores && g.scores[mySide]) || 0;
+    const oppScore = (g.scores && g.scores[oppSide]) || 0;
+    const moves = (g.moves && g.moves[mySide]) || [];
+    const log = Array.isArray(g.moveLog) ? g.moveLog : [];
+    const endedByPlay = !(g.reason === 'By forfeit' || g.reason === 'By abandonment.' || (typeof g.reason === 'string' && g.reason.endsWith('left the game.')));
+    if (!isFish) {
+      if (myScore > highestGameScore) highestGameScore = myScore;
+      for (const m of moves) for (const w of (m.words || [])) {
+        if (w.word && WORDS.has(w.word)) {
+          uniq.add(w.word);
+          if (w.word === 'DUELLO') hasDuello = true;
+          if (hasVowel4(w.word)) hasVowel4Word = true;
+        }
+      }
+      // Alpha: every letter placed by me in one game (placements,
+      // not words formed — a word built off the opponent's tiles
+      // does not count their letters as mine).
+      const letters = new Set();
+      for (const e of log) if (e.side === mySide) for (const p of (e.placements || [])) letters.add(p.letter);
+      if (letters.size >= 26) earned.add('alpha');
+      let opt = 0; for (const m of moves) if (m.isOptimal) opt++;
+      if (opt >= 10) earned.add('optimus-prime');
+    }
+    // Longest + best word: every game counts, Fishstick included.
+    for (const m of moves) {
+      const ms = m.score || 0;
+      if (ms > highestWordScore) highestWordScore = ms;
+      for (const w of (m.words || [])) if (w.word && w.word.length > longestWordLen) longestWordLen = w.word.length;
+    }
+    if (endedByPlay && g.winner === mySide && myScore - oppScore === 1) earned.add('photo-finish');
+    if (g.winner === 'draw') earned.add('artist');
+    if (endedByPlay && g.botType === 'fishstick' && g.winner === mySide) earned.add('angler');
+    if (endedByPlay && g.winner === mySide && g.eloBeforeHuman != null && g.eloBeforeBot != null) {
+      const myBefore = mySide === 'human' ? g.eloBeforeHuman : g.eloBeforeBot;
+      const oppBefore = mySide === 'human' ? g.eloBeforeBot : g.eloBeforeHuman;
+      if ((oppBefore - myBefore) >= 300) earned.add('giant-slayer');
+    }
+    if (log.length) {
+      const last = log[log.length - 1];
+      if (last && last.passed && last.noMoves) {
+        let totalLetters = 0;
+        for (const e of log) totalLetters += (e.placements || []).length;
+        if (totalLetters <= 25) earned.add('game-breaker');
+      }
+      let lastReal = null;
+      for (let i = log.length - 1; i >= 0; i--) { if (log[i] && !log[i].passed && (log[i].placements || []).length) { lastReal = log[i]; break; } }
+      if (endedByPlay && lastReal && lastReal.side === mySide && g.winner === mySide && lastReal.clocks && typeof lastReal.clocks[mySide] === 'number' && lastReal.clocks[mySide] < 1000) earned.add('buzzer-beater');
+      // Comeback Kid: a move played at 0:00 that erases a deficit
+      // which had reached 50+ earlier in the game. The entry's
+      // clocks are the post-move snapshot, so 0 means the move was
+      // played while the clock was already at 0 (byoyomi).
+      let myCum = 0, oppCum = 0, maxDeficit = 0;
+      for (const e of log) {
+        if (e.side === mySide) myCum += (e.score || 0); else oppCum += (e.score || 0);
+        const deficit = oppCum - myCum;
+        if (e.side === mySide && !e.passed && (e.placements || []).length) {
+          if (maxDeficit >= 50 && deficit <= 0 && e.clocks && e.clocks[mySide] === 0) earned.add('comeback-kid');
+        }
+        if (deficit > maxDeficit) maxDeficit = deficit;
+      }
+    }
+  }
+  if (highestGameScore >= 200) earned.add('break200');
+  if (highestGameScore >= 300) earned.add('break300');
+  if (highestGameScore >= 400) earned.add('break400');
+  let two = 0, three = 0;
+  for (const w of uniq) { if (w.length === 2) two++; else if (w.length === 3) three++; }
+  if (two >= 109) earned.add('pair-fectionist');
+  if (three >= 548) earned.add('halfway-hero');
+  if (three >= 1095) earned.add('trifecta');
+  if (hasDuello) earned.add('say-my-name');
+  if (hasVowel4Word) earned.add('vowel-movement');
+  if (longestWordLen >= 10) earned.add('perfect-10');
+  if (highestWordScore >= 100) earned.add('centurion');
+  // Puzzle streaks: max consecutive run of played days
+  // (best_score > 0 = a word was played that day, same population
+  // as the Average Daily Puzzle). A run anywhere in history
+  // counts — the achievement is having done it, not currently
+  // doing it.
+  const solves = (await q('SELECT date FROM daily_puzzle_solves WHERE user_id=$1 AND best_score > 0 ORDER BY date', [userId])).rows || [];
+  let maxRun = 0, run = 0, prev = null;
+  for (const s of solves) {
+    const d = String(s.date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+    if (prev) {
+      const prevMs = Date.parse(prev + 'T00:00:00Z'), curMs = Date.parse(d + 'T00:00:00Z');
+      run = (curMs - prevMs === 86400000) ? run + 1 : 1;
+    } else run = 1;
+    if (run > maxRun) maxRun = run;
+    prev = d;
+  }
+  if (maxRun >= 7) earned.add('seven-straight');
+  if (maxRun >= 30) earned.add('dirty-30');
+  if (maxRun >= 100) earned.add('100-piece');
+  return [...earned];
+}
+
 
 // ---------- Game state ----------
 function newGame(user, botType, persona, opponent) {
@@ -1881,6 +2044,13 @@ function serializeGame(game, user) {
     botRackCount: isOpponent ? (game.humanRack ? game.humanRack.length : 0) : (game.botRack ? game.botRack.length : (typeof game.botRackCount === 'number' ? game.botRackCount : 0)),
     scores: { human: isOpponent ? game.scores.bot : game.scores.human, bot: isOpponent ? game.scores.human : game.scores.bot },
     clocks: { human: isOpponent ? clockBot : clockHuman, bot: isOpponent ? clockHuman : clockBot, turn: flipSide(game.turn), turnStartedAt: game.turnStartedAt },
+    // v334: the timeout-moment clocks for the game-review timeout
+    // step (see settleClock). Stored terms: `human` is the stored
+    // bot's remaining ms when the stored human's clock hit 0. The
+    // opponent viewer timed out on the stored 'bot' side, so the
+    // keys flip for them — the viewer always reads their own
+    // timeout under `human`.
+    timeoutClocks: game.timeoutClocks ? (isOpponent ? { human: game.timeoutClocks.bot ?? null, bot: game.timeoutClocks.human ?? null } : { human: game.timeoutClocks.human ?? null, bot: game.timeoutClocks.bot ?? null }) : undefined,
     botThinkUntil: game.botType === 'human' ? null : (game.botThinkUntil || null),
     // Relative remaining time, not just the absolute server timestamp: the
     // client must never compare a Render server clock to the phone clock
@@ -2339,6 +2509,21 @@ function settleClock(game, clientElapsedMs) {
   if (game.turn === 'human') game.clocks.human = Math.max(0, game.clocks.human - elapsed);
   else game.clocks.bot = Math.max(0, game.clocks.bot - elapsed);
   game.turnStartedAt = now;
+  // v334 (Jeff, Dec 21, 2026 — game-review timeout step): record
+  // the clocks at the moment a side's clock first hits 0.
+  // timeoutClocks is keyed by the side that timed out: `human` is
+  // the OPPONENT's remaining ms when the stored human's clock hit
+  // 0 (null when it never did); `bot` is the stored human's
+  // remaining ms when the stored bot's clock hit 0. settleClock
+  // runs before any turn flip or bot move in the same request, so
+  // the other side's clock here is exactly its value at the
+  // timeout moment. Idempotent — the first capture stands, so a
+  // later settle can never overwrite it with a drained value.
+  if (game.clocks.human <= 0 || game.clocks.bot <= 0) {
+    game.timeoutClocks = game.timeoutClocks || {};
+    if (game.clocks.human <= 0 && game.timeoutClocks.human == null) game.timeoutClocks.human = Math.max(0, game.clocks.bot);
+    if (game.clocks.bot <= 0 && game.timeoutClocks.bot == null) game.timeoutClocks.bot = Math.max(0, game.clocks.human);
+  }
 }
 function updateStatsForMove(game, side, move, bestScoreBefore) {
   const list = game.moves[side];
@@ -3516,6 +3701,31 @@ function sendJson(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), ...CORS_HEADERS });
   res.end(body);
 }
+// v334 (Jeff, Dec 21, 2026 — bandwidth): ETag / 304 for the hot
+// polled API GETs (/api/friends every 2s from the challenge poll,
+// /api/challenges/incoming, /api/leaderboard, /api/me). Same
+// pattern the static handler already uses: the ETag is a sha1 of
+// the exact JSON body, so a 304 is only ever sent when the body
+// the client already holds is byte-identical to the fresh one.
+// The client sends If-None-Match via api() (see apiEtagCache) and
+// reuses its cached body on a 304, so an unchanged poll costs
+// ~0 bytes instead of the full payload (friends rows carry full
+// photoData). Cache-Control is private, max-age=0, must-revalidate:
+// the client revalidates every call and never serves a stale
+// body from its own cache. ETag is exposed for the cross-origin
+// (capacitor://) fetch via Access-Control-Expose-Headers —
+// without it the client cannot read the header at all.
+function sendJsonEtag(res, req, code, obj) {
+  const body = JSON.stringify(obj);
+  const etag = '"' + crypto.createHash('sha1').update(body).digest('hex') + '"';
+  const headers = { 'ETag': etag, 'Cache-Control': 'private, max-age=0, must-revalidate', 'Access-Control-Expose-Headers': 'ETag', ...CORS_HEADERS };
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, headers);
+    return res.end();
+  }
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), ...headers });
+  res.end(body);
+}
 function readBody(req) {
   return new Promise((resolve) => {
     let data = '';
@@ -3667,7 +3877,12 @@ const server = http.createServer(async (req, res) => {
     // (/assets/app-icon.png, /assets/logo.png, /assets/app-store-badge.png).
     // Everything under /api/* is below and unchanged — the iOS app
     // runs off the bundled UI and only talks to the API.
-    if (req.method === 'GET' && (pathname === '/' || pathname === '/privacy.html' || pathname === '/support.html' || pathname === '/support' || pathname === '/favicon.ico' || pathname === '/.well-known/apple-app-site-association' || pathname === '/assets/app-icon.png' || pathname === '/assets/logo.png' || pathname === '/assets/app-store-badge.png')) {
+    // v334 (Jeff, Dec 21, 2026 — bandwidth): /robots.txt tells
+    // crawlers to stay out of /api/ (the 1.28 MB /api/words and
+    // the up-to-2 MB /api/share-card/ PNGs have zero legitimate
+    // crawler callers). The landing page itself stays crawlable —
+    // only /api/ is disallowed.
+    if (req.method === 'GET' && (pathname === '/' || pathname === '/robots.txt' || pathname === '/privacy.html' || pathname === '/support.html' || pathname === '/support' || pathname === '/favicon.ico' || pathname === '/.well-known/apple-app-site-association' || pathname === '/assets/app-icon.png' || pathname === '/assets/logo.png' || pathname === '/assets/app-store-badge.png')) {
       const file = pathname === '/' ? 'landing.html' : pathname === '/favicon.ico' ? 'assets/app-icon.png' : pathname === '/support' ? 'support.html' : pathname.slice(1);
       const safe = path.join(ROOT, 'public', file);
       if (!safe.startsWith(path.join(ROOT, 'public'))) { res.writeHead(403); return res.end(); }
@@ -3740,9 +3955,18 @@ const server = http.createServer(async (req, res) => {
       return fs.createReadStream(safe).pipe(res);
     }
     if (pathname === '/api/words' && req.method === 'GET') {
-      // Word list for the client's instant local pre-check (the verdict
-      // shown while placing tiles). The server still validates every
-      // submitted play authoritatively; this only feeds the pre-check.
+      // v334 (Jeff, Dec 21, 2026 — bandwidth, his call): auth-gated,
+      // NOT deleted. The handler stays for compatibility, but no
+      // legitimate caller exists anymore — v311 deleted the
+      // per-session client fetch, app.js has zero refs, and the
+      // server reads data/words.txt directly (fs) wherever it
+      // needs the list. Gating it like every other API endpoint
+      // stops anonymous bots pulling the 1.28 MB list (368 KB
+      // gzipped) while changing nothing for signed-in clients.
+      // The ETag/304 below is kept: an authed revalidation is
+      // still a ~0-byte 304.
+      const user = await authUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
       const wordsFile = path.join(DATA_DIR, 'words.txt');
       const st = fs.statSync(wordsFile);
       const etag = '"' + st.size + '-' + Math.floor(st.mtimeMs) + '"';
@@ -3937,7 +4161,31 @@ const server = http.createServer(async (req, res) => {
       const user = await authUser(req);
       if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
       const hist = await q('SELECT elo_after, created_at FROM elo_history WHERE user_id=$1 ORDER BY id', [user.id]);
-      return sendJson(res, 200, { user: publicUser(user), stats: { eloHistory: hist.rows }, profileStats: await profileStatsFor(user.id) });
+      return sendJsonEtag(res, req, 200, { user: publicUser(user), stats: { eloHistory: hist.rows }, profileStats: await profileStatsFor(user.id) });
+    }
+    // v334 Achievements (Jeff, Dec 21, 2026): the earned set.
+    // GET returns the stored set UNION the server backfill scan
+    // (achievementsBackfillFor) — read-only, ETag'd like /api/me.
+    // POST unions the client's set in (local backfill incl. Puzzle
+    // Pro, which only the client can prove) and returns the stored
+    // set. Unknown ids are ignored, so an old client can never
+    // poison the set.
+    if (pathname === '/api/me/achievements' && req.method === 'GET') {
+      const user = await authUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
+      const stored = (await q('SELECT achievement_id FROM user_achievements WHERE user_id=$1', [user.id])).rows.map((x) => x.achievement_id);
+      const backfilled = await achievementsBackfillFor(user.id);
+      const earned = [...new Set([...stored, ...backfilled])].sort();
+      return sendJsonEtag(res, req, 200, { earned, backfilled });
+    }
+    if (pathname === '/api/me/achievements' && req.method === 'POST') {
+      const user = await authUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
+      const b = await readBody(req);
+      const ids = Array.isArray(b && b.earned) ? b.earned.filter((x) => typeof x === 'string' && ACHIEVEMENT_IDS.includes(x)) : [];
+      for (const id of [...new Set(ids)]) await q('INSERT INTO user_achievements (user_id, achievement_id) VALUES ($1,$2) ON CONFLICT (user_id, achievement_id) DO NOTHING', [user.id, id]);
+      const stored = (await q('SELECT achievement_id FROM user_achievements WHERE user_id=$1', [user.id])).rows.map((x) => x.achievement_id);
+      return sendJson(res, 200, { earned: stored.sort() });
     }
     // ---------- Push notifications (v120) ----------
     // The Settings toggle writes the preference; the device token is
@@ -4250,6 +4498,8 @@ const server = http.createServer(async (req, res) => {
         await client.query('DELETE FROM daily_puzzle_solves WHERE user_id=$1', [user.id]);
         await client.query('DELETE FROM quest_solves WHERE user_id=$1', [user.id]);
         await client.query('DELETE FROM quest_state WHERE user_id=$1', [user.id]);
+        // v334: achievements go with the account too.
+        await client.query('DELETE FROM user_achievements WHERE user_id=$1', [user.id]);
         await client.query('DELETE FROM verification_codes WHERE email=$1', [user.email]);
         await client.query('DELETE FROM password_reset_codes WHERE email=$1', [user.email]);
         await client.query('DELETE FROM delete_codes WHERE email=$1', [user.email]);
@@ -4355,7 +4605,14 @@ const server = http.createServer(async (req, res) => {
       }
       const st = await q('SELECT boss_queue, boss_pos, boss_beaten, boss_queue2, boss_pos2, boss_beaten2 FROM quest_state WHERE user_id=$1', [user.id]);
       const row = (st.rows || [])[0] || null;
-      return sendJson(res, 200, { solved: r.rows.map(x => x.key), moves, solvedAt, bestScores,
+      // v334: `solved` lists a key ONLY when its best score reaches
+      // that puzzle's optimal (100%). The old derivation listed
+      // every row, so a partial play counted as a solve and the
+      // client's sync merge unlocked the next node. bestScores /
+      // moves / solvedAt keep returning partial bests for restore —
+      // only the `solved` derivation changes. A key with no known
+      // optimal never lists as solved (can't prove 100%).
+      return sendJson(res, 200, { solved: r.rows.filter(x => typeof x.best_score === 'number' && QUEST_OPTIMAL.has(x.key) && x.best_score >= QUEST_OPTIMAL.get(x.key)).map(x => x.key), moves, solvedAt, bestScores,
         bossQueue: row && Array.isArray(row.boss_queue) ? row.boss_queue : null,
         bossPos: row && Number.isInteger(row.boss_pos) ? row.boss_pos : 0,
         bossBeaten: row ? !!row.boss_beaten : false,
@@ -4448,7 +4705,7 @@ const server = http.createServer(async (req, res) => {
       // is the single number the persona_seed table already stores.
       const pv = await q('SELECT MAX(version) AS v FROM persona_seed');
       const personasVersion = Number(pv.rows[0] && pv.rows[0].v) || 0;
-      return sendJson(res, 200, { users: r.rows.map(u => {
+      return sendJsonEtag(res, req, 200, { users: r.rows.map(u => {
         const pf = leaderboardPhotoFields(u.photo_data, knownPhotos[(u.is_persona === 1 ? 'p' : 'u') + ':' + u.id]);
         return { id: u.id, username: u.username, firstName: u.first_name, lastName: u.last_name, elo: u.elo, photoData: pf.photoData, photoHash: pf.photoHash, isPersona: u.is_persona === 1, rank: Number(u.rank), pro: !!u.pro };
       }), personasVersion });
@@ -4564,12 +4821,12 @@ const server = http.createServer(async (req, res) => {
     if (shareCardMatch && req.method === 'GET') {
       const row = (await q('SELECT png FROM share_cards WHERE username=$1', [shareCardMatch[1]])).rows[0];
       if (row && row.png) {
-        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=300', ...CORS_HEADERS });
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400', ...CORS_HEADERS });
         return res.end(row.png);
       }
       const icon = path.join(ROOT, 'public', 'assets', 'app-icon.png');
       if (!fs.existsSync(icon)) return sendJson(res, 404, { error: 'No image.' });
-      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=300', ...CORS_HEADERS });
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400', ...CORS_HEADERS });
       return fs.createReadStream(icon).pipe(res);
     }
     // ---------- Friends (real requests, v53) ----------
@@ -4593,7 +4850,7 @@ const server = http.createServer(async (req, res) => {
         else if (row.to_user_id === user.id) incoming.push(other);
         else outgoing.push(other);
       }
-      return sendJson(res, 200, { friends, incoming, outgoing });
+      return sendJsonEtag(res, req, 200, { friends, incoming, outgoing });
     }
     if (pathname === '/api/friends/request' && req.method === 'POST') {
       const user = await authUser(req);
@@ -4784,7 +5041,7 @@ const server = http.createServer(async (req, res) => {
       if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
       await expireStaleChallenges();
       const r = await q(`SELECT c.id AS cid, c.status, c.game_id, c.created_at, u.id AS uid, u.username, u.first_name, u.last_name, u.elo, u.photo_data FROM challenges c JOIN users u ON u.id = c.from_user_id WHERE c.to_user_id=$1 AND c.status='pending' ORDER BY c.created_at ASC`, [user.id]);
-      return sendJson(res, 200, { challenges: r.rows.map(c => ({ id: Number(c.cid), status: c.status, gameId: c.game_id ? Number(c.game_id) : null, createdAt: c.created_at, from: { id: Number(c.uid), username: c.username, firstName: c.first_name, lastName: c.last_name, elo: c.elo, photoData: c.photo_data || null } })) });
+      return sendJsonEtag(res, req, 200, { challenges: r.rows.map(c => ({ id: Number(c.cid), status: c.status, gameId: c.game_id ? Number(c.game_id) : null, createdAt: c.created_at, from: { id: Number(c.uid), username: c.username, firstName: c.first_name, lastName: c.last_name, elo: c.elo, photoData: c.photo_data || null } })) });
     }
     const challengeMatch = pathname.match(/^\/api\/challenges\/(\d+)(?:\/(respond|cancel))?$/);
     if (challengeMatch) {

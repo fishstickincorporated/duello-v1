@@ -20,15 +20,15 @@
 // preserves that). Old caches are deleted on activate.
 'use strict';
 
-var CACHE_NAME = 'duello-v333';
+var CACHE_NAME = 'duello-v334';
 
 // Precached on install (small shell only). /api/words is deliberately NOT
 // precached — it is a 1.2 MB lazy fetch, cached on first use (see below).
 var PRECACHE_URLS = [
   '/',
-  '/app.js?v=333',
-  '/engine.js?v=333',
-  '/style.css?v=333',
+  '/app.js?v=334',
+  '/engine.js?v=334',
+  '/style.css?v=334',
   '/privacy.html',
   '/rules.html' // v218: Rules, like the Privacy Policy above
 ];

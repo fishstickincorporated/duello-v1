@@ -1445,7 +1445,7 @@ async function profileStatsFor(userId) {
   // in that order (v292, Jeff Dec 14, 2026: was 100); every other
   // stat stays all-time.
   const rows = (await q("SELECT id, state, bot_type, updated_at FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='finished' ORDER BY updated_at DESC", [userId])).rows;
-  function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, bingosList: [], tenLetterWords: [], tenLetterWordCount: 0, dictTwoLetter: [], dictThreeLetter: [] }; }
+  function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueWordsListNoFish: [], uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, bingosList: [], tenLetterWords: [], tenLetterWordCount: 0, dictTwoLetter: [], dictThreeLetter: [] }; }
   // Record-word provenance (v128, item 6): which game and which move
   // a record word came from, so tapping it can open that board at
   // that move. The replay index is 1-based (moveLog[i] is replay
@@ -1462,19 +1462,20 @@ async function profileStatsFor(userId) {
   }
   // Personas and real players both count as humans everywhere stats
   // split by opponent: vsHumans is persona + real-player games,
-  // vsBots is Doppelgänger only, and aggregate counts every
-  // non-Fishstick game except for the two record words below.
-  // Fishstick (v205, Jeff Nov 27, 2026): a Fishstick game counts
-  // toward ONLY longest word and best word — the v199 freeze was
-  // total, and it removed words like REENACTING from profiles
-  // entirely. Games played, W-L, averages, words over 50/100,
-  // optimal moves, unique words, bingos, and ten-letter words all
-  // stay excluded for Fishstick, in aggregate and vsBots. Elo is
-  // untouched by this (it still never moves on Fishstick games).
+  // vsBots is Doppelgänger + Fishstick, and aggregate counts every
+  // game except for the exclusions below.
+  // Fishstick (v335, Jeff Dec 21, 2026 — supersedes the v205 Nov 27,
+  // 2026 rule, which counted only longest/best word): a Fishstick
+  // game counts toward longest word, best word, ten-letter words,
+  // 2/3-letter words, bingos, unique words, words over 50/100 and
+  // highest game score. Games played, W-L, averages, optimal moves
+  // and the chart series stay excluded for Fishstick, in aggregate
+  // and vsBots. Elo is untouched by this (it still never moves on
+  // Fishstick games).
   function scope(mode) {
     const isHumanGame = (g) => g.botType === 'persona' || g.botType === 'human';
     const skip = (g) => (mode === 'vsHumans' && !isHumanGame(g)) || (mode === 'vsBots' && isHumanGame(g));
-    const st = empty(); let wordScoreSum = 0, wordCount = 0; const uniq = new Set(); const tenLetter = new Map(); const over50 = [], over100 = [], bingoList = [];
+    const st = empty(); let wordScoreSum = 0, wordCount = 0; const uniq = new Set(); const uniqNoFish = new Set(); const tenLetter = new Map(); const over50 = [], over100 = [], bingoList = [];
     const gs = [];
     for (const r of rows) {
       let g = r.state;
@@ -1505,10 +1506,12 @@ async function profileStatsFor(userId) {
     for (const g of gs) { if (skip(g)) continue; if (g.botType === 'fishstick') continue; if (windowIds.size >= 30) break; windowIds.add(g.id); }
     for (const g of gs) {
       if (skip(g)) continue;
-      // v205/v206: Fishstick games reach here now, but only for the
-      // record words below — longest word, best word (v205) and
-      // ten-letter words (v206). Every other counter stays gated
-      // behind !isFish, so a Fishstick game still moves nothing else.
+      // v205/v206: Fishstick games reach here now, for the record
+      // words below — longest word, best word (v205) and ten-letter
+      // words (v206) — and, since v335, bingos, 50+/100+ words,
+      // 2/3-letter words, unique words and highest game score. Only
+      // games played, W-L and the averages window stay gated behind
+      // !isFish.
       const isFish = g.botType === 'fishstick';
       // Which side this player was: the row owner is 'human', the
       // recipient of a real-player game is 'bot'. Every stat below
@@ -1519,14 +1522,17 @@ async function profileStatsFor(userId) {
         st.gamesPlayed++;
         if (g.winner === mySide) st.wins++; else if (g.winner === oppSide) st.losses++; else if (g.winner === 'draw') st.draws++;
         else if (g.reason === 'By forfeit') st.losses++; else if (g.scores[mySide] > g.scores[oppSide]) st.wins++; else if (g.scores[oppSide] > g.scores[mySide]) st.losses++; else st.draws++;
-        // v212 item 15: track WHICH game the highest score came
-        // from, so the profile row can open it in review. Same
-        // population as the stat itself (non-Fishstick only — the
-        // !isFish gate above); g.id is the canonical row id (set
-        // from r.id above, never a client 'offline-...' placeholder).
-        const myScore = (g.scores && g.scores[mySide]) || 0;
-        if (myScore > st.highestGameScore) { st.highestGameScore = myScore; st.highestGameScoreGameId = g.id; }
       }
+      // v335 (Jeff, Dec 21, 2026): highest game score counts
+      // Fishstick now — out of the !isFish gate (games played and
+      // W-L above stay Fishstick-free).
+      // v212 item 15: track WHICH game the highest score came
+      // from, so the profile row can open it in review. Same
+      // population as the stat itself (Fishstick included since
+      // v335); g.id is the canonical row id (set from r.id above,
+      // never a client 'offline-...' placeholder).
+      const myScore = (g.scores && g.scores[mySide]) || 0;
+      if (myScore > st.highestGameScore) { st.highestGameScore = myScore; st.highestGameScoreGameId = g.id; }
       const moves = (g.moves && g.moves[mySide]) || [];
       for (const m of moves) {
         // Word-score stats measure the PLAY's total, not one word
@@ -1545,47 +1551,51 @@ async function profileStatsFor(userId) {
             if (m.isOptimal) st.optimalMoves++;
             wordScoreSum += ms; wordCount++;
           }
-          // v275 (Jeff, Dec 9, 2026): DUELLO counts double when it
-          // used all 6 tiles (bingo) and single when formed with
-          // fewer (reuse); an ordinary bingo counts 1. mainWord is
-          // the detector — the engine only awards the duello bonus
-          // when the MAIN word is DUELLO.
-          // v298 (Jeff, Dec 14, 2026): the Lifetime Bingos LIST —
-          // one entry per bingo earned, same population as the count
-          // (non-Fishstick only — this whole block is inside
-          // !isFish). A DUELLO play with all 6 tiles earns 2 bingos
-          // and appears twice; `n` distinguishes the pair so the
-          // client merge (which dedupes by word|gameId|moveIndex)
-          // keeps both. Score is the play total, same as the
-          // 50/100 lists. The count increments even when mainWord
-          // is missing (same as the 50/100 counts); the list push
-          // needs the word, like the 50/100 lists.
-          const bingoN = m.mainWord === 'DUELLO' ? (m.bingo ? 2 : 1) : (m.bingo ? 1 : 0);
-          if (bingoN > 0) {
-            st.bingos += bingoN;
-            if (m.mainWord) {
-              const idx = findMoveIndex(g, mySide, (e) => e.mainWord === m.mainWord && (e.score || 0) === ms);
-              for (let b = 0; b < bingoN; b++) bingoList.push({ word: m.mainWord, score: ms, gameId: idx ? g.id : null, moveIndex: idx, n: b });
-            }
-          }
-          // v295 (Jeff, Dec 14, 2026): the 50+/100+ word LISTS —
-          // one entry per qualifying play (the counts count plays,
-          // so the list length matches the count; a word that
-          // scores 50+ in two games appears twice, once per game).
-          // Same population as the counts (non-Fishstick only —
-          // this whole block is inside !isFish). Each entry carries
-          // the game's id + move index so tapping it opens that
-          // move in review, ten-letter precedent.
-          if (ms >= 50) {
-            st.wordsOver50++;
+        }
+        // v335 (Jeff, Dec 21, 2026): bingos + 50+/100+ count
+        // Fishstick now — out of the !isFish gate (the averages
+        // window above stays Fishstick-free).
+        // v275 (Jeff, Dec 9, 2026): DUELLO counts double when it
+        // used all 6 tiles (bingo) and single when formed with
+        // fewer (reuse); an ordinary bingo counts 1. mainWord is
+        // the detector — the engine only awards the duello bonus
+        // when the MAIN word is DUELLO.
+        // v298 (Jeff, Dec 14, 2026): the Lifetime Bingos LIST —
+        // one entry per bingo earned, same population as the count
+        // (Fishstick included since v335). A DUELLO play with all 6
+        // tiles earns 2 bingos and appears twice; `n` distinguishes
+        // the pair so the client merge (which dedupes by
+        // word|gameId|moveIndex) keeps both. Score is the play
+        // total, same as the 50/100 lists. The count increments
+        // even when mainWord is missing (same as the 50/100
+        // counts); the list push needs the word, like the 50/100
+        // lists.
+        const bingoN = m.mainWord === 'DUELLO' ? (m.bingo ? 2 : 1) : (m.bingo ? 1 : 0);
+        if (bingoN > 0) {
+          st.bingos += bingoN;
+          if (m.mainWord) {
             const idx = findMoveIndex(g, mySide, (e) => e.mainWord === m.mainWord && (e.score || 0) === ms);
-            if (m.mainWord) over50.push({ word: m.mainWord, score: ms, gameId: idx ? g.id : null, moveIndex: idx });
-            if (ms >= 100) { st.wordsOver100++; if (m.mainWord) over100.push({ word: m.mainWord, score: ms, gameId: idx ? g.id : null, moveIndex: idx }); }
+            for (let b = 0; b < bingoN; b++) bingoList.push({ word: m.mainWord, score: ms, gameId: idx ? g.id : null, moveIndex: idx, n: b });
           }
         }
+        // v295 (Jeff, Dec 14, 2026): the 50+/100+ word LISTS —
+        // one entry per qualifying play (the counts count plays,
+        // so the list length matches the count; a word that
+        // scores 50+ in two games appears twice, once per game).
+        // Same population as the counts (Fishstick included since
+        // v335). Each entry carries the game's id + move index so
+        // tapping it opens that move in review, ten-letter
+        // precedent.
+        if (ms >= 50) {
+          st.wordsOver50++;
+          const idx = findMoveIndex(g, mySide, (e) => e.mainWord === m.mainWord && (e.score || 0) === ms);
+          if (m.mainWord) over50.push({ word: m.mainWord, score: ms, gameId: idx ? g.id : null, moveIndex: idx });
+          if (ms >= 100) { st.wordsOver100++; if (m.mainWord) over100.push({ word: m.mainWord, score: ms, gameId: idx ? g.id : null, moveIndex: idx }); }
+        }
         // Longest + best word: every game counts, Fishstick included
-        // (v205). Ten-letter words too (v206). These are the only
-        // three stats a Fishstick game moves.
+        // (v205). Ten-letter words too (v206). v335: bingos, 50+/100+,
+        // 2/3-letter words, unique words and highest game score count
+        // Fishstick too now.
         if (ms > st.highestWordScore) {
           st.highestWordScore = ms; st.highestWord = m.mainWord || '';
           const idx = findMoveIndex(g, mySide, (e) => e.mainWord === m.mainWord && (e.score || 0) === ms);
@@ -1617,7 +1627,11 @@ async function profileStatsFor(userId) {
             const prev = tenLetter.get(w.word);
             if (!prev || (!prev.moveIndex && cand.moveIndex)) tenLetter.set(w.word, cand);
           }
-          if (!isFish) uniq.add(w.word);
+          uniq.add(w.word);
+          // v335: the non-Fishstick set — Say My Name / Vowel
+          // Movement stay Fishstick-free, so the backfill reads
+          // this list for them (see achievementsBackfillFor).
+          if (!isFish) uniqNoFish.add(w.word);
         }
       }
     }
@@ -1679,6 +1693,10 @@ async function profileStatsFor(userId) {
     const uniqCurrent = [...uniq].filter((w) => typeof w === 'string' && WORDS.has(w)).sort();
     st.uniqueWords = uniqCurrent.length;
     st.uniqueWordsList = uniqCurrent;
+    // v335: the non-Fishstick unique-words list — Say My Name /
+    // Vowel Movement stay Fishstick-free, so the backfill reads
+    // this (see achievementsBackfillFor), never the list above.
+    st.uniqueWordsListNoFish = [...uniqNoFish].filter((w) => typeof w === 'string' && WORDS.has(w)).sort();
     // v271 (Jeff, Dec 9, 2026): unique 2- and 3-letter words, derived
     // from the same uniq set — no second word scan.
     // v272 (Jeff, Dec 9, 2026): only count words still in the current
@@ -1689,9 +1707,9 @@ async function profileStatsFor(userId) {
     for (const w of uniq) { if (!WORDS.has(w)) continue; if (w.length === 2) two++; else if (w.length === 3) three++; }
     st.uniqueTwoLetter = two; st.uniqueThreeLetter = three;
     // v291 (Jeff, Dec 14, 2026): the played 2/3-letter word SETS —
-    // the same population as the counts above (non-Fishstick games
-    // only — uniq never takes Fishstick words — current dictionary
-    // only), sorted, so the profile lists can show a ✅ per word.
+    // the same population as the counts above (Fishstick included
+    // since v335 — uniq takes Fishstick words now — current
+    // dictionary only), sorted, so the profile lists can show a ✅ per word.
     // Ten-letter precedent: the server returns the words and the
     // client unions its unsynced games over them. The typeof guard
     // matters: uniq can hold a non-string entry (an unguarded
@@ -1782,13 +1800,13 @@ async function profileStatsFor(userId) {
 // ids). Puzzle Pro is NOT here: no solve duration is stored
 // anywhere (the server has solved_at, the client has the window
 // start) — the client backfills it from its local puzzle store.
-// Populations mirror the profile stats: the word-based feats
-// (Break, Say My Name, Vowel Movement, Alpha) count
-// non-Fishstick games only, like uniqueWords; Perfect 10 and
-// Centurion count Fishstick too, like longest/best word. The
-// result/end-state feats (Photo Finish, Artist, Game Breaker,
-// Comeback Kid, Buzzer Beater, Giant Slayer, Angler, Optimus
-// Prime) count every game type. The result feats (Photo Finish,
+// Populations mirror the profile stats (v335, Jeff Dec 21, 2026):
+// Break 200/300/400, Pair-Fectionist, Halfway Hero, Trifecta,
+// Perfect 10 and Centurion count Fishstick, like the counted
+// stats; Say My Name, Vowel Movement, Alpha and Optimus Prime
+// stay Fishstick-free. The result/end-state feats (Photo Finish,
+// Artist, Game Breaker, Comeback Kid, Buzzer Beater, Giant Slayer,
+// Angler) count every game type. The result feats (Photo Finish,
 // Giant Slayer, Buzzer Beater, Angler) require the game to have
 // ended by play, not by forfeit/abandonment/leave. Games without
 // a moveLog (pre-v123) or without clock snapshots in it
@@ -1816,15 +1834,23 @@ async function achievementsBackfillFor(userId) {
     const moves = (g.moves && g.moves[mySide]) || [];
     const log = Array.isArray(g.moveLog) ? g.moveLog : [];
     const endedByPlay = !(g.reason === 'By forfeit' || g.reason === 'By abandonment.' || (typeof g.reason === 'string' && g.reason.endsWith('left the game.')));
-    if (!isFish) {
-      if (myScore > highestGameScore) highestGameScore = myScore;
-      for (const m of moves) for (const w of (m.words || [])) {
-        if (w.word && WORDS.has(w.word)) {
-          uniq.add(w.word);
+    // v335: highest game score counts Fishstick now (Break
+    // 200/300/400), and the uniq set takes Fishstick words (the
+    // 2/3-letter counts). Say My Name / Vowel Movement stay
+    // Fishstick-free — DUELLO and 4-vowel words only count from
+    // non-Fishstick games. Alpha and Optimus Prime stay
+    // Fishstick-free too.
+    if (myScore > highestGameScore) highestGameScore = myScore;
+    for (const m of moves) for (const w of (m.words || [])) {
+      if (w.word && WORDS.has(w.word)) {
+        uniq.add(w.word);
+        if (!isFish) {
           if (w.word === 'DUELLO') hasDuello = true;
           if (hasVowel4(w.word)) hasVowel4Word = true;
         }
       }
+    }
+    if (!isFish) {
       // Alpha: every letter placed by me in one game (placements,
       // not words formed — a word built off the opponent's tiles
       // does not count their letters as mine).

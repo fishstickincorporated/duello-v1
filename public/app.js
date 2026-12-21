@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 334;
+const APP_VERSION = 335;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -855,17 +855,43 @@ function questUnlocked(s, world) {
   for (let n = 1; n <= 10; n++) if (!done.includes(n)) return n;
   return 10; // everything beaten — the boss stays replayable
 }
+// v335 (Jeff, Dec 21, 2026 — item 2): the farthest unlocked node
+// across ALL worlds — the first unsolved node in the furthest
+// world reached. A world is reached once the previous world's
+// boss (node 10) is beaten; worlds past the last defined one have
+// no completed list, so the climb stops there. The profile row's
+// tap AND its label both use this, so they can never disagree
+// about where the tap lands.
+function questFarthestNode(s) {
+  let world = 1;
+  while (questCompletedList(s, world).includes(10)) {
+    const next = world + 1;
+    if (!Array.isArray(s[next === 1 ? 'completed' : 'completed' + next])) break;
+    world = next;
+  }
+  return { world, node: questUnlocked(s, world) };
+}
+// v335 (Jeff, Dec 21, 2026 — item 1): the 30s return-to-profile
+// record — set when the Quest map is opened from the profile tab's
+// Puzzle Quest stat ({at} = the tap's timestamp). The map's back
+// button returns to the profile tab (same scroll, via goBackTo)
+// when under 30s, home after. Entry from the home Quest button
+// never sets it, so it always goes home. Entering a puzzle does
+// NOT clear it — only the back button does, either way.
+let questProfileReturn = null;
 // v334 (Jeff, Dec 21, 2026): the profile tab's Puzzle Quest row
 // shows the player's CURRENT quest level — a regular node as
 // "world.level" (e.g. 2.6); the boss node as "Boss {world}"
 // (e.g. Boss 2, Boss 1 for World 1). The boss is node 10, so a
 // player on the boss — including one who has beaten everything
 // and is replaying it, the last node — reads "Boss {world}".
+// v335: the level is the FARTHEST unlocked node across all worlds
+// (questFarthestNode), not the last-visited world's — so the label
+// always agrees with where the tap lands.
 function questCurrentLevelLabel() {
   const qs = questState();
-  const world = qs.world || 1;
-  const level = questUnlocked(qs, world);
-  return level >= 10 ? 'Boss ' + world : world + '.' + level;
+  const f = questFarthestNode(qs);
+  return f.node >= 10 ? 'Boss ' + f.world : f.world + '.' + f.node;
 }
 // v325: the boss 2:00 window is wall-clock persisted per ATTEMPT
 // (boss key + queue position), exactly like the daily timer's
@@ -991,17 +1017,63 @@ async function questSyncFromServer() {
       if (srv.moves && srv.moves[key]) merged.moves[key] = srv.moves[key];
     }
   }
+  // v335 (Jeff, Dec 21, 2026 — item 4): the boss merge is a UNION,
+  // never a server overwrite. A stale server record (bossBeaten
+  // false after a win whose state POST never landed) used to
+  // regress a beaten boss — then the v334 prune deleted node 10
+  // from completed, so the up chevron and the boss shrink (both
+  // gated on completed) vanished. Beaten is sticky: once either
+  // side says beaten, it stays beaten. Queue/pos: the server wins
+  // UNLESS local is ahead (beaten locally but not on the server,
+  // or a further pos) and holds a full queue — then local wins.
+  const srvPos1 = (srv && Number.isInteger(srv.bossPos)) ? srv.bossPos : 0;
+  const localAhead1 = (!!merged.bossBeaten && !(srv && srv.bossBeaten)) || (merged.bossPos || 0) > srvPos1;
   if (srv && Array.isArray(srv.bossQueue) && srv.bossQueue.length === 10) {
-    merged.bossQueue = srv.bossQueue;
-    merged.bossPos = Number.isInteger(srv.bossPos) ? srv.bossPos : 0;
-    merged.bossBeaten = !!srv.bossBeaten;
+    if (!(localAhead1 && Array.isArray(merged.bossQueue) && merged.bossQueue.length === 10)) {
+      merged.bossQueue = srv.bossQueue;
+      merged.bossPos = srvPos1;
+    }
+    merged.bossBeaten = !!merged.bossBeaten || !!(srv && srv.bossBeaten);
   }
   // v330: the Yeti queue merges the same way — the server's wins
   // when it has one.
+  const srvPos2 = (srv && Number.isInteger(srv.bossPos2)) ? srv.bossPos2 : 0;
+  const localAhead2 = (!!merged.bossBeaten2 && !(srv && srv.bossBeaten2)) || (merged.bossPos2 || 0) > srvPos2;
   if (srv && Array.isArray(srv.bossQueue2) && srv.bossQueue2.length === 10) {
-    merged.bossQueue2 = srv.bossQueue2;
-    merged.bossPos2 = Number.isInteger(srv.bossPos2) ? srv.bossPos2 : 0;
-    merged.bossBeaten2 = !!srv.bossBeaten2;
+    if (!(localAhead2 && Array.isArray(merged.bossQueue2) && merged.bossQueue2.length === 10)) {
+      merged.bossQueue2 = srv.bossQueue2;
+      merged.bossPos2 = srvPos2;
+    }
+    merged.bossBeaten2 = !!merged.bossBeaten2 || !!(srv && srv.bossBeaten2);
+  }
+  // v335: derive beaten from solve evidence. A 100% boss-key best
+  // IS a boss win (the optimal play wins the attempt immediately),
+  // so if any boss key for a world has best >= its optimal, that
+  // world's boss is beaten — and node 10 belongs in completed.
+  // This self-heals a phone whose bossBeaten already regressed
+  // (the win's best survived the prune — bests are never pruned)
+  // and a fully-offline boss win. Worlds are derived from the
+  // quest-puzzles keys, never hardcoded, like the prune below.
+  if (qp) {
+    const worlds = new Set([1]);
+    for (const k of Object.keys(qp)) {
+      const m = /^(?:w(\d+)-)?(level|boss)-\d+$/.exec(k);
+      if (m && m[1]) worlds.add(Number(m[1]));
+    }
+    for (const world of worlds) {
+      const prefix = world === 1 ? '' : 'w' + world + '-';
+      let won = false;
+      for (let i = 1; i <= 10; i++) {
+        const key = prefix + 'boss-' + i;
+        const opt = qp[key] && qp[key].optimalScore;
+        const b = merged.best[key];
+        if (typeof opt === 'number' && typeof b === 'number' && b >= opt) { won = true; break; }
+      }
+      if (!won) continue;
+      merged[world === 1 ? 'bossBeaten' : 'bossBeaten' + world] = true;
+      const list = merged[world === 1 ? 'completed' : 'completed' + world];
+      if (Array.isArray(list) && !list.includes(10)) { list.push(10); list.sort((a, b) => a - b); }
+    }
   }
   // v334: repair — prune completions the old unfiltered merge let
   // in. A completed entry whose stored best is below the puzzle's
@@ -1034,6 +1106,16 @@ async function questSyncFromServer() {
     }
   }
   if (!questCompletedList(merged, merged.world || 1).includes(merged.selected) && merged.selected !== questUnlocked(merged)) merged.selected = questUnlocked(merged);
+  // v335: repair — if local boss state is ahead of a server that
+  // HAS a queue (beaten locally but not on the server, or a
+  // further pos, either world), push it back so the server learns
+  // the win. The top-of-sync guard only posts when the server has
+  // NO queue; this covers the stale-queue case.
+  const srvHasQueue1 = !!(srv && Array.isArray(srv.bossQueue) && srv.bossQueue.length);
+  const srvHasQueue2 = !!(srv && Array.isArray(srv.bossQueue2) && srv.bossQueue2.length);
+  if ((srvHasQueue1 && ((merged.bossBeaten && !(srv && srv.bossBeaten)) || (merged.bossPos || 0) > srvPos1)) || (srvHasQueue2 && ((merged.bossBeaten2 && !(srv && srv.bossBeaten2)) || (merged.bossPos2 || 0) > srvPos2))) {
+    try { await api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: merged.bossQueue, bossPos: merged.bossPos, bossBeaten: merged.bossBeaten, bossQueue2: merged.bossQueue2, bossPos2: merged.bossPos2, bossBeaten2: merged.bossBeaten2 }) }); } catch {}
+  }
   questWrite(merged);
   return true;
 }
@@ -6042,7 +6124,12 @@ $('questBtn').onclick = () => { hapticLight(); openQuestMap(); };
 // the knight stands on. v327: a node tap hops him there first
 // (questRunHop, always 1.5s) — the post-win hop on map return is
 // the same function.
-$('questMapBackBtn').onclick = () => { hapticLight(); questClearFrogTimer(); show('homeScreen'); };
+// v335 (Jeff, Dec 21, 2026 — item 1): when the map was opened from
+// the profile tab's Puzzle Quest stat under 30s ago, the back
+// arrow returns to the profile tab with the same scroll position
+// (goBackTo restores it); after 30s — or from any other entry —
+// it goes home as before. The 30s clock starts at the stat tap.
+$('questMapBackBtn').onclick = () => { hapticLight(); questClearFrogTimer(); if (questProfileReturn && Date.now() - questProfileReturn.at < 30000) { questProfileReturn = null; goBackTo('profileScreen'); } else { questProfileReturn = null; show('homeScreen'); } };
 $('questPlayBtn').onclick = () => { hapticLight(); openQuestPuzzle(); };
 enablePress($('questPlayBtn'));
 // v327: the Free limit banner — tap outside (the dim) dismisses
@@ -9684,9 +9771,12 @@ function localElo() {
 // replace the merged ones — never add to them, never double-count.
 //
 // The merge mirrors the server's profileStatsFor scope rules exactly:
-// Fishstick contributes ONLY longest word and best word (v205, Jeff
-// Nov 27, 2026 — the same rule as the server); every other stat
-// stays excluded for Fishstick, and vsHumans stays persona +
+// Fishstick counts toward longest word, best word, 10-letter words,
+// 2/3-letter words, bingos, unique words, 50+/100+ words and
+// highest game score (v335, Jeff Dec 21, 2026 — supersedes the v205
+// Nov 27, 2026 rule, which counted only longest/best word). Games
+// played, W-L, averages, optimal % and the chart series stay
+// excluded for Fishstick, and vsHumans stays persona +
 // real-player only (local games are bots, so it gets nothing).
 // One field can never be merged locally and keeps the server value
 // until sync: avgGameScore (its denominator is "games where your own
@@ -9708,6 +9798,10 @@ function localScopeStats(records) {
     const tenLetter = new Map();
     const over50 = [], over100 = [], bingoList = [];
     const uniq = new Set();
+    // v335: the non-Fishstick unique-words set — Say My Name /
+    // Vowel Movement stay Fishstick-free, so the backfill reads
+    // this list for them (see achBackfillFromStats).
+    const uniqNoFish = new Set();
     // v292: per-game series for the Performance Charts page (see
     // the per-record loop below) — oldest first at the end.
     const series = { gameScore: [], wordScore: [], optimalPct: [] };
@@ -9735,7 +9829,10 @@ function localScopeStats(records) {
       const botType = rec.botType || g.botType;
       const isFish = botType === 'fishstick';
       if (mode === 'vsHumans') continue; // local games are bots only
-      if (mode === 'vsBots' && botType !== 'competitive') continue;
+      // v335: vsBots is Doppelgänger + Fishstick now (was
+      // Doppelgänger only) — Fishstick games count toward the
+      // counted stats in this scope too.
+      if (mode === 'vsBots' && botType !== 'competitive' && botType !== 'fishstick') continue;
       const mySide = 'human';
       const oppSide = 'bot';
       if (!isFish) {
@@ -9747,14 +9844,17 @@ function localScopeStats(records) {
         else if (((g.scores && g.scores[mySide]) || 0) > ((g.scores && g.scores[oppSide]) || 0)) st.wins++;
         else if (((g.scores && g.scores[oppSide]) || 0) > ((g.scores && g.scores[mySide]) || 0)) st.losses++;
         else st.draws++;
-        // v212 item 15: the best game here is a local (unsynced)
-        // bot game — not loadable, so its game id stays null and
-        // the row stays plain text until the game syncs and the
-        // server stats carry the real id. Same as the record words
-        // above. Population is non-Fishstick only (the !isFish gate).
-        const myScore = (g.scores && g.scores[mySide]) || 0;
-        if (myScore > st.highestGameScore) { st.highestGameScore = myScore; st.highestGameScoreGameId = null; }
       }
+      // v335 (Jeff, Dec 21, 2026): highest game score counts
+      // Fishstick now — out of the !isFish gate (games played and
+      // W-L above stay Fishstick-free).
+      // v212 item 15: the best game here is a local (unsynced)
+      // bot game — not loadable, so its game id stays null and
+      // the row stays plain text until the game syncs and the
+      // server stats carry the real id. Same as the record words
+      // above.
+      const myScore = (g.scores && g.scores[mySide]) || 0;
+      if (myScore > st.highestGameScore) { st.highestGameScore = myScore; st.highestGameScoreGameId = null; }
       const moves = (g.moves && g.moves[mySide]) || [];
       for (const m of moves) {
         const ms = m.score || 0;
@@ -9766,40 +9866,44 @@ function localScopeStats(records) {
             if (m.isOptimal) st.optimalMoves++;
             st.wordScoreSum += ms;
           }
-          // v275 (Jeff, Dec 9, 2026): DUELLO counts double when it
-          // used all 6 tiles (bingo) and single when formed with
-          // fewer (reuse); an ordinary bingo counts 1. mainWord is
-          // the detector — the engine only awards the duello bonus
-          // when the MAIN word is DUELLO.
-          // v298 (Jeff, Dec 14, 2026): the Bingos LIST,
-          // local side — one entry per bingo earned, same
-          // population as the count (non-Fishstick only). A
-          // locally-finished game is not loadable, so gameId /
-          // moveIndex stay null and its rows render as plain text
-          // until the game syncs (ten-letter precedent). `n`
-          // distinguishes a DUELLO double-bingo pair for the merge.
-          const bingoN = m.mainWord === 'DUELLO' ? (m.bingo ? 2 : 1) : (m.bingo ? 1 : 0);
-          if (bingoN > 0) {
-            st.bingos += bingoN;
-            if (m.mainWord) for (let b = 0; b < bingoN; b++) bingoList.push({ word: m.mainWord, score: ms, gameId: null, moveIndex: null, n: b });
-          }
-          // v295: the 50+/100+ word lists, local side — one entry
-          // per qualifying play, same population as the counts
-          // (non-Fishstick only). A locally-finished game is not
-          // loadable, so gameId/moveIndex stay null and its rows
-          // render as plain text until the game syncs (ten-letter
-          // precedent).
-          if (ms >= 50) {
-            st.wordsOver50++;
-            if (m.mainWord) over50.push({ word: m.mainWord, score: ms, gameId: null, moveIndex: null });
-            if (ms >= 100) { st.wordsOver100++; if (m.mainWord) over100.push({ word: m.mainWord, score: ms, gameId: null, moveIndex: null }); }
-          }
+        }
+        // v335 (Jeff, Dec 21, 2026): bingos + 50+/100+ count
+        // Fishstick now — out of the !isFish gate (the averages
+        // window above stays Fishstick-free).
+        // v275 (Jeff, Dec 9, 2026): DUELLO counts double when it
+        // used all 6 tiles (bingo) and single when formed with
+        // fewer (reuse); an ordinary bingo counts 1. mainWord is
+        // the detector — the engine only awards the duello bonus
+        // when the MAIN word is DUELLO.
+        // v298 (Jeff, Dec 14, 2026): the Bingos LIST,
+        // local side — one entry per bingo earned, same
+        // population as the count (Fishstick included since v335). A
+        // locally-finished game is not loadable, so gameId /
+        // moveIndex stay null and its rows render as plain text
+        // until the game syncs (ten-letter precedent). `n`
+        // distinguishes a DUELLO double-bingo pair for the merge.
+        const bingoN = m.mainWord === 'DUELLO' ? (m.bingo ? 2 : 1) : (m.bingo ? 1 : 0);
+        if (bingoN > 0) {
+          st.bingos += bingoN;
+          if (m.mainWord) for (let b = 0; b < bingoN; b++) bingoList.push({ word: m.mainWord, score: ms, gameId: null, moveIndex: null, n: b });
+        }
+        // v295: the 50+/100+ word lists, local side — one entry
+        // per qualifying play, same population as the counts
+        // (Fishstick included since v335). A locally-finished game is not
+        // loadable, so gameId/moveIndex stay null and its rows
+        // render as plain text until the game syncs (ten-letter
+        // precedent).
+        if (ms >= 50) {
+          st.wordsOver50++;
+          if (m.mainWord) over50.push({ word: m.mainWord, score: ms, gameId: null, moveIndex: null });
+          if (ms >= 100) { st.wordsOver100++; if (m.mainWord) over100.push({ word: m.mainWord, score: ms, gameId: null, moveIndex: null }); }
         }
         // Longest + best word: every game counts, Fishstick included
-        // (v205). Ten-letter words too (v206). A locally-finished
-        // Fishstick game merges ONLY these three — its gameId is null
-        // (not loadable), so the record rows render as plain text,
-        // never a dead tap.
+        // (v205). Ten-letter words too (v206). v335: bingos, 50+/100+,
+        // 2/3-letter words, unique words and highest game score count
+        // Fishstick too now — a locally-finished Fishstick game merges
+        // all of them (gameId null, not loadable, so the record rows
+        // render as plain text, never a dead tap).
         if (ms > st.highestWordScore) { st.highestWordScore = ms; st.highestWord = m.mainWord || ''; st.highestWordGameId = null; st.highestWordMoveIndex = null; }
         for (const w of (m.words || [])) {
           if (w.word && w.word.length > st.longestWordLen) { st.longestWord = w.word; st.longestWordLen = w.word.length; st.longestWordGameId = null; st.longestWordMoveIndex = null; }
@@ -9809,7 +9913,12 @@ function localScopeStats(records) {
           // moveIndex stay null (a locally-finished game is not
           // loadable) until the game syncs and the server entry wins.
           if (w.word && w.word.length === 10 && !tenLetter.has(w.word)) tenLetter.set(w.word, { word: w.word, score: ms, gameId: null, moveIndex: null });
-          if (!isFish) uniq.add(w.word);
+          uniq.add(w.word);
+          // v335: the non-Fishstick set — Say My Name / Vowel
+          // Movement stay Fishstick-free, so the backfill reads
+          // this list for them (see achBackfillFromStats), never
+          // the merged uniqueWordsList.
+          if (!isFish) uniqNoFish.add(w.word);
         }
       }
       // v292: per-game series for the Performance Charts page —
@@ -9830,11 +9939,16 @@ function localScopeStats(records) {
     st.optimalPct = st.totalMoves ? Math.round(st.optimalMoves / st.totalMoves * 1000) / 10 : 0;
     st.uniqueWords = uniq.size;
     // v291: the played unique-words SET — same population as the
-    // count above (non-Fishstick outbox games only, no dictionary
+    // count above (v335: Fishstick included now, no dictionary
     // filter — uniqueWords counts every word ever played), so the
     // merge can union it against the server set (ten-letter
     // precedent).
     st.uniqueWordsList = [...uniq].filter((w) => typeof w === 'string').sort();
+    // v335: the non-Fishstick played set — built unfiltered like
+    // the rest (the merge filters it against the current
+    // dictionary); the backfill's Say My Name / Vowel Movement
+    // check reads this, never the Fishstick-inclusive list above.
+    st.uniqueWordsListNoFish = [...uniqNoFish].filter((w) => typeof w === 'string').sort();
     // v271 (Jeff, Dec 9, 2026): unique 2- and 3-letter words, derived
     // from the same uniq set — no second word scan.
     // v272 (Jeff, Dec 9, 2026): only count words still in the current
@@ -9852,7 +9966,7 @@ function localScopeStats(records) {
     for (const w of uniq) { if (w.length === 2) two++; else if (w.length === 3) three++; }
     st.uniqueTwoLetter = two; st.uniqueThreeLetter = three;
     // v291: the played 2/3-letter SETS — same population as the
-    // counts above (non-Fishstick outbox games only), so the merge
+    // counts above (Fishstick included since v335), so the merge
     // can union them against the server sets (ten-letter precedent).
     // v295: built unfiltered — the merge filters them against the
     // server's current dictionary (see mergeProfileStats); a
@@ -9973,6 +10087,19 @@ function mergeProfileStats(server, local) {
     if ((local.uniqueWordsList || []).length && typeof ensureLocalWords === 'function') ensureLocalWords().then(() => { try { if (typeof refreshOfflineTotals === 'function') refreshOfflineTotals(); } catch {} }).catch(() => {});
     st.uniqueWordsList = [...(server.uniqueWordsList || [])].sort();
     st.uniqueWords = server.uniqueWords || 0;
+  }
+  // v335: the non-Fishstick unique-words list — Say My Name /
+  // Vowel Movement stay Fishstick-free, so the backfill reads this
+  // (server set UNION local unsynced non-Fishstick words, filtered
+  // against the bundled dictionary like the list above). The server
+  // set covers synced games; the local set covers unsynced ones.
+  // No ensureLocalWords kick here — the block above already kicks
+  // it when there are local words to filter.
+  if (localWords) {
+    const uniqNoFishSet = new Set([...(server.uniqueWordsListNoFish || []), ...(local.uniqueWordsListNoFish || []).filter((w) => typeof w === 'string' && localWords.has(w))]);
+    st.uniqueWordsListNoFish = [...uniqNoFishSet].sort();
+  } else {
+    st.uniqueWordsListNoFish = [...(server.uniqueWordsListNoFish || [])].sort();
   }
   // v295: 50+/100+ word lists — server + local-unsynced plays,
   // one entry per qualifying play (the counts count plays). Union
@@ -10738,7 +10865,9 @@ function doLocalForfeit() {
   // window — leave straight to the main menu, like the online path.
   if (wasOutOfTime) statShownGameId = game.id;
   endLocalGame('By forfeit', 'bot');
-  if (wasOutOfTime) goHome();
+  // v335: no stat window on this Exit path — evaluate the
+  // just-finished game here and banner over home.
+  if (wasOutOfTime) { try { achEvaluateAndBanner(game); } catch {} goHome(); }
 }
 function scheduleLocalBotTurn() {
   if (botTimer) clearTimeout(botTimer);
@@ -12016,7 +12145,11 @@ $('forfeitBtn').onclick = armButton($('forfeitBtn'), () => forfeitLabel(), async
   if (wasOutOfTime && wasLosing) {
     statShownGameId = game.id;
     if (game.offline) { doLocalForfeit(); goHome(); return; }
-    try { await api(`/api/games/${game.id}/leave`, { method: 'POST' }); } catch (e) { /* leave anyway: the loss is recorded on the next load */ }
+    // v335: the Exit paths never opened a stat window, so no
+    // post-game achievement check ever ran for them — evaluate from
+    // the leave response (the leaver's view reads finished) and
+    // banner over home before leaving.
+    try { const done = await api(`/api/games/${game.id}/leave`, { method: 'POST' }); try { achEvaluateAndBanner(done); } catch {} } catch (e) { /* leave anyway: the loss is recorded on the next load */ }
     goHome();
     return;
   }
@@ -12037,7 +12170,11 @@ $('forfeitBtn').onclick = armButton($('forfeitBtn'), () => forfeitLabel(), async
     try {
       const out = await api(`/api/games/${game.id}/time-expired`, { method: 'POST' });
       game = out; gameAppliedSeq = gameFetchSeq; gameFetchAt = Date.now(); pending = [];
-      statShownGameId = game.id; goHome();
+      statShownGameId = game.id;
+      // v335: no stat window on this Exit path — evaluate the
+      // just-finished game here and banner over home.
+      try { achEvaluateAndBanner(game); } catch {}
+      goHome();
     } catch (e) {
       byoyomiEnding = false;
       $('status').textContent = (isNetworkError(e) || isOffline()) ? 'Exit needs a connection — reconnect to exit.' : 'Exit is not available right now — the game continues.';
@@ -12071,7 +12208,10 @@ $('forfeitBtn').onclick = armButton($('forfeitBtn'), () => forfeitLabel(), async
     // is no stat window — leave straight to the main menu. Marking the
     // stats as shown for this game stops renderGame from popping the
     // window on the finished game.
+    // v335: evaluate the just-finished game here (no stat window
+    // runs the check on this path) and banner over home.
     statShownGameId = game.id;
+    try { achEvaluateAndBanner(game); } catch {}
     goHome();
   } else {
     renderGame();
@@ -13614,7 +13754,15 @@ async function renderProfileUI(prefetched) {
     api('/api/users/rank?username=' + encodeURIComponent(u.username)).then(d => { setRank(u.username, d.rank); if (profileData && profileData.user && profileData.user.username === u.username) $('profileGlobalRank').textContent = d.rank; }).catch(() => {});
   }
   renderStatsList(); drawEloChart();
-  // v176: the Settings screen's Photo row was painted from whatever
+  // v335 (Jeff, Dec 21, 2026 — Pair-Fectionist): the stats-based
+  // achievement backfill runs whenever fresh profile stats land,
+  // not only at boot. The boot call (achLaunchBackfill) runs before
+  // /api/me lands — profileData is null then, so it checks nothing
+  // and never re-runs — and this render is where the data actually
+  // arrives (boot preload + tab open), with no check attached. That
+  // is why a 109/109 count sat unawarded. Records silently;
+  // banners come only from the post-game path (achEvaluateAndBanner).
+  try { achNoteEarned(achBackfillFromStats()); } catch {}
   // profile data was in hand when it opened. If Settings is open
   // now, repaint it with the data that just landed — a photo that
   // arrived after the screen rendered still shows, instead of the
@@ -13815,7 +13963,7 @@ function renderStatsList() {
     const pRow = fixedEl.querySelector('[data-perf-chart]');
     if (pRow) pRow.onclick = () => openPerfChartModal('puzzle');
     const qRow = fixedEl.querySelector('[data-puzzle-quest]');
-    if (qRow) qRow.onclick = () => { const qs = questState(); qs.selected = questUnlocked(qs, qs.world || 1); questWrite(qs); openQuestMap(); };
+    if (qRow) qRow.onclick = () => { const qs = questState(); const f = questFarthestNode(qs); qs.world = f.world; qs.selected = f.node; questProfileReturn = { at: Date.now() }; questWrite(qs); openQuestMap(); };
     const aRow = fixedEl.querySelector('[data-achievements]');
     if (aRow) aRow.onclick = () => openAchievementsModal();
   }
@@ -13932,7 +14080,12 @@ function achBackfillFromStats() {
   if ((st.uniqueTwoLetter || 0) >= 109) add('pair-fectionist');
   if ((st.uniqueThreeLetter || 0) >= 548) add('halfway-hero');
   if ((st.uniqueThreeLetter || 0) >= 1095) add('trifecta');
-  const uniq = st.uniqueWordsList || [];
+  // v335: Say My Name / Vowel Movement stay Fishstick-free — read
+  // the non-Fishstick list, never uniqueWordsList (which counts
+  // Fishstick words now). The server backfill scan proves the same
+  // two feats per-game for synced history; this list covers the
+  // local unsynced games.
+  const uniq = st.uniqueWordsListNoFish || [];
   if (uniq.includes('DUELLO')) add('say-my-name');
   for (const w of uniq) {
     const v = new Set();
@@ -13983,9 +14136,10 @@ function achBackfillFromPuzzles() {
 // finished stats patch lands (the provisional window has no
 // eloBefore / stats yet, so the patch re-evaluation is what
 // catches Giant Slayer / Optimus Prime / the score feats). The
-// result/end-state feats count every game type; the word feats
-// follow the stats populations (non-Fishstick, except Perfect 10
-// and Centurion which count Fishstick like longest/best word).
+// result/end-state feats count every game type. The score feats
+// (Break 200/300/400) and Centurion / Perfect 10 count Fishstick
+// (v335, Jeff Dec 21, 2026); Say My Name, Vowel Movement, Alpha
+// and Optimus Prime stay Fishstick-free.
 function achEvaluateGame(g) {
   if (!g || g.status !== 'finished') return [];
   const out = [];
@@ -13996,10 +14150,12 @@ function achEvaluateGame(g) {
   const moves = (g.moves && g.moves.human) || [];
   const log = Array.isArray(g.moveLog) ? g.moveLog : [];
   const endedByPlay = !(g.reason === 'By forfeit' || g.reason === 'By abandonment.' || (typeof g.reason === 'string' && g.reason.endsWith('left the game.')));
+  // v335: Break 200/300/400 count Fishstick now (highest game
+  // score does) — out of the !isFish gate.
+  if (myScore >= 200) add('break200');
+  if (myScore >= 300) add('break300');
+  if (myScore >= 400) add('break400');
   if (!isFish) {
-    if (myScore >= 200) add('break200');
-    if (myScore >= 300) add('break300');
-    if (myScore >= 400) add('break400');
     let hasDuello = false, hasVowel4 = false;
     for (const m of moves) for (const w of (m.words || [])) {
       if (w.word === 'DUELLO') hasDuello = true;
@@ -14072,9 +14228,41 @@ function achNoteEarned(ids) {
 // from the live score) banners immediately and the patch delta
 // (e.g. Giant Slayer once eloBefore lands) appends to the same
 // carousel instead of opening a second layer.
+// v335 (Jeff, Dec 21, 2026 — Pair-Fectionist): the set-completion
+// feats (Pair-Fectionist, Halfway Hero, Trifecta) are CUMULATIVE —
+// achEvaluateGame only sees the one game, so it can never see a
+// set complete. That is the bug Jeff hit: MM was his last unplayed
+// 2-letter word (profile 109/109) but no banner and no award, in a
+// game that ended by shot-clock expiry. Evaluate the sets here
+// from the merged cumulative sets UNION this game's words: at
+// provisional time the merged stats are pre-game (an online game
+// syncs after the window opens; an offline game persists async),
+// so the union is what sees the final move complete the set.
+// Fishstick games count toward the sets (v335 rule), so there is
+// no !isFish gate. No status gate either — the callers only invoke
+// it for a game that is ending or ended, and the words played so
+// far are final for this player then. Returns ids not yet earned.
+function achEvaluateGameSets(g) {
+  if (!g) return [];
+  const st = mergedStatsForScope('aggregate');
+  if (!st) return [];
+  const out = [];
+  const add = (id) => { if (!achEarned.has(id)) out.push(id); };
+  const two = new Set(st.twoLetterWords || []);
+  const three = new Set(st.threeLetterWords || []);
+  const moves = (g.moves && g.moves.human) || [];
+  for (const m of moves) for (const w of (m.words || [])) {
+    if (w.word && w.word.length === 2) two.add(w.word);
+    else if (w.word && w.word.length === 3) three.add(w.word);
+  }
+  if (two.size >= 109) add('pair-fectionist');
+  if (three.size >= 548) add('halfway-hero');
+  if (three.size >= 1095) add('trifecta');
+  return out;
+}
 function achEvaluateAndBanner(g) {
   if (!g || !g.id) return;
-  const fresh = achNoteEarned(achEvaluateGame(g));
+  const fresh = achNoteEarned([...achEvaluateGame(g), ...achEvaluateGameSets(g)]);
   const showable = fresh.filter((id) => !achBannered.has(g.id + ':' + id));
   if (!showable.length) return;
   for (const id of showable) achBannered.add(g.id + ':' + id);
@@ -14467,8 +14655,16 @@ function openStatGameBoard(gameId) {
 }
 // v306: keepLock (word tap → review) hides the modal but keeps its
 // scroll-lock holder — the modal is still open behind the review.
-function closeTenLetterModal(keepLock) { $('tenLetterModal').classList.add('hidden'); if (!keepLock) unlockBodyScroll('tenLetterModal'); }
-$('tenLetterCloseBtn').onclick = closeTenLetterModal;
+function closeTenLetterModal(keepLock) { $('tenLetterModal').classList.add('hidden'); if (keepLock !== true) unlockBodyScroll('tenLetterModal'); }
+// v335 (Jeff, Dec 21, 2026 — item 3): the X used to be assigned
+// as `$('tenLetterCloseBtn').onclick = closeTenLetterModal` — the
+// click Event landed in the keepLock parameter (truthy), so the
+// tenLetterModal scroll lock was never released and the profile
+// tab stayed frozen after the achievements window closed. The
+// arrow wrapper passes no event, and the `!== true` guard means a
+// stray truthy argument can never strand the lock again (no caller
+// ever passes true legitimately).
+$('tenLetterCloseBtn').onclick = () => closeTenLetterModal();
 $('tenLetterModal').addEventListener('click', e => { if (e.target === $('tenLetterModal')) closeTenLetterModal(); });
 // v195: the last visible CSS size of the chart canvas — the
 // belt-and-braces guard so a hidden draw can never feed the

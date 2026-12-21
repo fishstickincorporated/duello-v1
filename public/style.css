@@ -3125,12 +3125,16 @@ body.duo .puzzle-timer-pill{transform:none}
    18px radius, 270x210, with a 48px gold check circle straddling
    the top edge. The dots hide when there is only one card (the
    wrap sets display:none inline). */
-.ach-row{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid #333}
+/* v335 (Jeff, Dec 21, 2026): the list rows center their checkbox
+   against the full title+description block (align-items:center,
+   no badge top margin) — the badge used to ride high on
+   multi-line rows. */
+.ach-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #333}
 .ach-row:last-child{border-bottom:0}
 .ach-text{flex:1;min-width:0}
 .ach-name{font-size:15px;font-weight:800}
 .ach-desc{color:#b3b2b1;font-size:13px;line-height:1.35;margin-top:2px}
-.ach-badge{flex:0 0 auto;width:22px;height:22px;border-radius:50%;margin-top:2px;display:flex;align-items:center;justify-content:center}
+.ach-badge{flex:0 0 auto;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center}
 .ach-row:not(.ach-locked) .ach-badge{background:#ffd166}
 .ach-row.ach-locked .ach-badge{border:2px solid #555;background:transparent}
 .ach-row.ach-locked .ach-name{color:#8a8f9c}

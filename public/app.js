@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 340;
+const APP_VERSION = 341;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -15505,15 +15505,12 @@ function openProfileTab() {
     renderProfileUI();
   } else {
     drawEloChart();
-    // v338 (Jeff, Dec 21, 2026 — item 1): pre-v336 profileData has
-    // words but no first-played map, so the Unique Words sorts do
-    // nothing. Warm fresh stats in the background so the map is
-    // there when the list opens (the screen itself also heals on
-    // open; this just gets there first). Fire-and-forget.
-    try {
-      const a = profileData.profileStats && profileData.profileStats.aggregate;
-      if (a && (a.uniqueWordsList || []).length > 0 && !(a.uniqueWordsFirstPlayed && Object.keys(a.uniqueWordsFirstPlayed).length > 0)) refreshProfileStats().catch(() => {});
-    } catch {}
+    // v338/v341 (Jeff, Dec 21/22, 2026): a stale profileData map
+    // makes the Unique Words sorts do nothing. Warm fresh stats in
+    // the background so the map is there when the list opens (the
+    // screen itself also heals on open; this just gets there first).
+    // Fire-and-forget.
+    try { if (uniqueWordsMapStale()) refreshProfileStats().catch(() => {}); } catch {}
   }
 }
 $('tabProfile').onclick = openProfileTab;
@@ -16698,6 +16695,7 @@ function dictListRow(word) {
   // No tap action — the definition is already visible.
   const row = document.createElement('div');
   row.className = 'dict-row';
+  row.dataset.word = word; // v341: the background def-fill reads the raw word back (masked Category A words resolve correctly)
   const w = document.createElement('span');
   w.className = 'dict-word';
   w.textContent = displayWord(word); // v241: masked for Category A
@@ -17142,26 +17140,96 @@ async function runUniqueWordsSearch() {
   el.appendChild(frag);
   uniqueWordsMeasure();
 }
-async function openUniqueWords() {
-  // Definitions come from the bundled chunks (offline-first).
-  await preloadDefinitions();
-  let st = mergedStatsForScope();
-  // v338 (Jeff, Dec 21, 2026 — item 1): a phone holding pre-v336
-  // profileData has words but no uniqueWordsFirstPlayed map, so
-  // Newest/Oldest sort identically to A-Z (the sort code is fine —
-  // the dates are missing). The merged map can look non-empty when
-  // a local outbox record dates its own words, so the check reads
-  // the SERVER scope's map: a non-empty server list with no server
-  // map means the payload predates the v336 deploy. Fetch fresh
-  // stats once (in-flight guarded, so concurrent calls share one
-  // fetch) and re-read; if the fetch fails (offline) keep the stale
-  // list — never crash, never blank it.
+// v341 (Jeff, Dec 22, 2026 — Unique Words instant open + dead sorts):
+// the server first-played map is STALE when the current scope has
+// words but the map is missing, empty, or covers well under half
+// the list. The v338 check caught only missing/empty — a PARTIAL
+// map (non-empty, most words undated) slipped through, and Newest
+// and Oldest then both collapse to near-A-Z order, which is exactly
+// "the sorts aren't doing anything" (repro R5b: 1 of 4 dated, 0
+// fetches, Newest == Oldest == A-Z). A genuinely-dateless minority
+// stays above the threshold, so a fresh full map never refetches.
+function uniqueWordsMapStale() {
   const ps = profileData && profileData.profileStats;
   const srv = ps && (ps[statsScope] || ps.aggregate);
-  if (st && (st.uniqueWordsList || []).length > 0 && srv && (srv.uniqueWordsList || []).length > 0 && !(srv.uniqueWordsFirstPlayed && Object.keys(srv.uniqueWordsFirstPlayed).length > 0)) {
-    try { await refreshProfileStats(); } catch {}
-    st = mergedStatsForScope();
-  }
+  if (!srv) return false;
+  const list = srv.uniqueWordsList || [];
+  if (!list.length) return false;
+  const dated = srv.uniqueWordsFirstPlayed ? Object.keys(srv.uniqueWordsFirstPlayed).length : 0;
+  return dated < list.length * 0.5;
+}
+let uniqueWordsHealInFlight = null;
+function uniqueWordsHealInBackground() {
+  // The v338 heal awaited /api/me BEFORE the screen showed — a
+  // stale phone waited ~3s (the endpoint recomputes all scopes
+  // fresh on every call; the v334 ETag saves bandwidth, not server
+  // time). The heal now runs BEHIND the open: fetch once
+  // (in-flight guarded, so a warm already running is shared, never
+  // doubled) and re-sort in place when a fuller map lands.
+  if (!uniqueWordsMapStale()) return;
+  if (uniqueWordsHealInFlight) return;
+  let p = null;
+  try { p = refreshProfileStats(); } catch { return; }
+  if (!p) return;
+  uniqueWordsHealInFlight = p;
+  p.then(() => { uniqueWordsHealInFlight = null; uniqueWordsResortAfterHeal(); }).catch(() => { uniqueWordsHealInFlight = null; });
+}
+function uniqueWordsResortAfterHeal() {
+  // Re-sort the CURRENT sort in place when the heal lands. Skip if
+  // the screen closed, if the user is searching (the search runs
+  // over the A-Z list, untouched by the sort), or if the order
+  // would not change. The rows container's scrollTop is preserved
+  // across the re-render (batches render until the content covers
+  // it) — no blank, no jump to the top.
+  if ($('uniqueWordsScreen').classList.contains('hidden')) return;
+  if (uniqueWordsQuery) return;
+  const st = mergedStatsForScope();
+  const next = sortUniqueWords(uniqueWordsAlpha, st && st.uniqueWordsFirstPlayed, uniqueWordsSort);
+  if (JSON.stringify(next) === JSON.stringify(uniqueWordsList)) return;
+  // The list scrolls with the WINDOW (not the rows container), so
+  // preserve window.scrollY as well as the container's scrollTop:
+  // clearing the rows collapses the document and the browser
+  // clamps window.scrollY down — restore it after re-rendering,
+  // with enough batches rendered to cover it.
+  const el = $('uniqueWordsRows');
+  const top = window.scrollY || 0;
+  const elTop = el.scrollTop;
+  uniqueWordsList = next;
+  uniqueWordsShown = 0;
+  el.innerHTML = '';
+  uniqueWordsRenderList();
+  while (document.body.scrollHeight < top + window.innerHeight && uniqueWordsShown < uniqueWordsList.length) uniqueWordsRenderList();
+  el.scrollTop = elTop;
+  window.scrollTo(0, top);
+}
+function uniqueWordsFillDefsOnLoad() {
+  // Definitions arrive after the list renders: fill each visible
+  // row's definition span in place (no rebuild, no scroll reset),
+  // then re-measure row heights. Rows carry their raw word in
+  // dataset.word (dictListRow), so masked Category A words still
+  // resolve to their naughty-word message.
+  preloadDefinitions().then(() => {
+    if ($('uniqueWordsScreen').classList.contains('hidden')) return;
+    const rows = $('uniqueWordsRows').children;
+    for (let i = 0; i < rows.length; i++) {
+      const dEl = rows[i].querySelector('.dict-def');
+      if (dEl && !dEl.textContent) dEl.textContent = dictDefText(rows[i].dataset.word || '');
+    }
+    uniqueWordsMeasure();
+  }).catch(() => {});
+}
+async function openUniqueWords() {
+  // v341 (Jeff, Dec 22, 2026 — items 1+2): the open is INSTANT —
+  // nothing here awaits the network. v338 awaited
+  // preloadDefinitions() (9.3MB of definition chunks; every new
+  // version re-downloads them all behind the ?v= cache-buster) and
+  // the map heal's /api/me fetch BEFORE show(), so a stale phone
+  // waited ~3s staring at the profile tab (repro: 3011ms on a slow
+  // /api/me, 5107ms with definitions still loading). The list now
+  // renders at once from whatever stats are on hand; definitions
+  // fill in when the preload lands and the map heal re-sorts in
+  // place when it lands — both fire-and-forget below.
+  const st = mergedStatsForScope();
   // v336: sort pills — Newest by default on every open. The
   // alphabetical list is kept separately: the search runs over it
   // (prefix binary search needs A-Z order) and the A-Z sort is it.
@@ -17186,6 +17254,10 @@ async function openUniqueWords() {
   uniqueWordsRenderList();
   const pill = $('uniqueWordsBackBtn');
   if (pill) $('uniqueWordsScreen').style.setProperty('--dict-pill-h', pill.offsetHeight + 'px');
+  // Background, never blocking the open: definitions fill in and
+  // the map heal re-sorts in place when it lands.
+  try { uniqueWordsFillDefsOnLoad(); } catch {}
+  try { uniqueWordsHealInBackground(); } catch {}
 }
 $('uniqueWordsSearch').addEventListener('input', () => {
   clearTimeout(uniqueWordsTimer);

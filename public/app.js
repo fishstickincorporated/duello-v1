@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 339;
+const APP_VERSION = 340;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -1347,11 +1347,13 @@ function renderQuestMap(knightAtLevel) {
         hapticLight();
         // v330: the knight hops down the extension off the bottom
         // edge AS the clouds come in.
-        // v339 (Jeff, Dec 21, 2026): travel lands on World 1
-        // node 1 — the world's entrance — not its frontier
-        // node (the boss in every reachable state: Caesar
-        // beaten is the gate to World 2).
-        questCloudToWorld(1, 1, null, { exitHop: 'down' });
+        // v340 (Jeff, Dec 22, 2026): v339 over-scoped — only the
+        // UP chevron was meant to land on node 1. The down chevron
+        // goes back to the v328 design: it lands on the World 1
+        // BOSS node (node 10, Caesar), not node 1. The W1 up
+        // chevron still lands on W2 node 1 (Jeff's v339 request,
+        // unchanged).
+        questCloudToWorld(1, 10, null, { exitHop: 'down' });
       });
       dg.appendChild(dh);
       g.appendChild(dg);
@@ -1665,12 +1667,12 @@ function questKnightNode() {
 // Up entrance (onto World 2 node 1 from below): vertical, up the
 // path extension from (328,960) — 260px below the node, fully
 // off-screen — to (328,700).
-// Down entrance (onto World 1 node 1 from above, v339): down the forest
+// Down entrance (onto World 1's boss node from above, v340): down the forest
 // path curve past Caesar, which curves up-right to the top edge —
 // NOT a straight vertical drop.
 function questHopEnterUp(done, target) {
   // v339 (Jeff, Dec 21, 2026): the entrance ends on the
-  // landing node (target) — chevron travel lands on node 1,
+  // landing node (target) — up-chevron travel lands on node 1,
   // the destination world's entrance, so the knight walks in
   // from below node 1 and stops there. The off-screen tail is
   // unchanged, so the first visible pixel still lands at
@@ -1689,9 +1691,10 @@ function questHopEnterUp(done, target) {
 function questHopEnterDown(done, target) {
   // v339 (Jeff, Dec 21, 2026): the entrance ends on the
   // landing node (target) — the down chevron lands on World 1
-  // node 1, the world's entrance. Walks in down the forest
-  // path curve past Caesar, then on down the path to the
-  // target. Same 1.5s-total rule as the up entrance.
+  // node 10 (the boss, v340), so the walk-in stops on Caesar.
+  // Walks in down the forest path curve past Caesar, then on
+  // down the path to the target. Same 1.5s-total rule as the up
+  // entrance.
   // target defaults to 10 (the boss).
   const wps = [[372,-165],[369,-50],[361,50],[320,165]];
   const t = (target == null ? 10 : target);
@@ -1801,8 +1804,9 @@ function questCloudToWorld(world, landingNode, done, opts) {
   setTimeout(() => {
     // v339 (Jeff, Dec 21, 2026): the entrance hop ends
     // on the landing node (questCloudToWorld's landingNode —
-    // node 1 on chevron travel, node 1 on the post-boss
-    // ending's first arrival), not always the boss.
+    // node 1 on up-chevron travel, the boss (node 10) on
+    // down-chevron travel, node 1 on the post-boss ending's
+    // first arrival), not always the boss.
     if (world === 2) questHopEnterUp(() => { questWorldTravel = false; if (done) done(); }, landingNode);
     else questHopEnterDown(() => { questWorldTravel = false; if (done) done(); }, landingNode);
   }, enterAt);
@@ -14159,52 +14163,75 @@ function mergedStatsForScope(scope) {
 }
 // v337 (Jeff, Dec 21, 2026 — item 3): press feedback for a profile
 // stat row that HAS an action. Pointer events + a class (not
-// :active — it is unreliable in the WKWebView). v338 (Jeff, Dec 21,
-// 2026 — item 3): NO blue flash on a scroll tap — pointerdown no
-// longer paints at once. The paint waits ~100ms and only lands if
-// the pointer is still down and has not moved; a move past ~10px
-// from the start point is a scroll — the pending paint is cancelled,
-// any blue is cleared, and the flash is suppressed on pointerup.
-// A genuine tap still flashes ~120ms (painted on pointerup if the
-// 100ms paint had not landed yet) and a genuine hold still stays
-// blue until release; pointercancel / pointerleave clear at once
-// (a press dragged off the row must not stay blue — same idiom as
-// enablePress). Call only where an onclick is assigned — never on a
-// plain-text row (see renderStatsList: the record rows bind only
-// inside their gameId guard). A tap that navigates away re-renders
-// the list and drops the node, so a stuck class cannot survive the
-// action. Idempotent: renderStatsList rebuilds the rows (and their
-// listeners) on every render.
+// :active — it is unreliable in the WKWebView). v340 (Jeff, Dec 22,
+// 2026 — item 2): the v338 ~100ms paint delay is GONE. A real
+// tap's press is shorter than 100ms and its click navigates at
+// pointerup, so the blue only appeared at pointerup — exactly when
+// the next view covered the row — and the 120ms flash was never
+// seen (only a hold showed it). The paint is IMMEDIATE again:
+// blue the instant the finger lands, visible DURING the press,
+// before the click navigates. Scrolls are still ignored: a
+// pointermove past ~10px removes the blue at once and suppresses
+// the pointerup flash, and a scroll event on any containing list
+// clears every pressed row at once (a capture-phase window
+// listener — scroll does not bubble — so the blue dies the moment
+// scrolling starts even if pointermove is delayed).
+// pointercancel / pointerleave clear at once (a press dragged off
+// the row must not stay blue — same idiom as enablePress). Call
+// only where an onclick is assigned — never on a plain-text row
+// (see renderStatsList: the record rows bind only inside their
+// gameId guard). A tap that navigates away re-renders the list and
+// drops the node, so a stuck class cannot survive the action.
+// Idempotent: renderStatsList rebuilds the rows (and their
+// listeners) on every render. The pressed-row set lives on the
+// function itself so the one scroll handler can clear rows bound
+// by any call site — stat rows and modal word rows alike.
 function bindStatPress(row) {
   if (!row || row.__statPressBound) return;
   row.__statPressBound = true;
-  let clearT = null, paintT = null, startX = 0, startY = 0, down = false, suppressed = false;
-  const clearNow = () => { if (clearT) { clearTimeout(clearT); clearT = null; } if (paintT) { clearTimeout(paintT); paintT = null; } down = false; suppressed = false; row.classList.remove('stat-press'); };
+  if (!bindStatPress.__rows) bindStatPress.__rows = new Set();
+  const rows = bindStatPress.__rows;
+  if (!bindStatPress.__scrollBound && typeof window !== 'undefined' && window.addEventListener) {
+    bindStatPress.__scrollBound = true;
+    // Capture phase: scroll events do not bubble, but capture
+    // reaches every scrolling descendant (#statsList, the modal
+    // #tenLetterList, the window itself).
+    window.addEventListener('scroll', () => {
+      [...rows].forEach((r) => {
+        if (r.isConnected === false) { rows.delete(r); return; }
+        if (r.__statPressClear) r.__statPressClear();
+      });
+    }, { capture: true, passive: true });
+  }
+  let clearT = null, startX = 0, startY = 0, down = false, suppressed = false;
+  const clearNow = () => { if (clearT) { clearTimeout(clearT); clearT = null; } down = false; suppressed = false; row.classList.remove('stat-press'); rows.delete(row); };
+  row.__statPressClear = clearNow;
   row.addEventListener('pointerdown', (e) => {
     if (clearT) { clearTimeout(clearT); clearT = null; }
-    if (paintT) { clearTimeout(paintT); paintT = null; }
     down = true; suppressed = false;
     startX = e.clientX; startY = e.clientY;
-    paintT = setTimeout(() => { paintT = null; if (down && !suppressed) row.classList.add('stat-press'); }, 100);
+    // v340: paint at once — the blue must be visible DURING the
+    // press, before the tap's click navigates away.
+    row.classList.add('stat-press');
+    rows.add(row);
   });
   row.addEventListener('pointermove', (e) => {
     if (!down) return;
     if (Math.abs(e.clientX - startX) > 10 || Math.abs(e.clientY - startY) > 10) {
       suppressed = true;
-      if (paintT) { clearTimeout(paintT); paintT = null; }
       row.classList.remove('stat-press');
+      rows.delete(row);
     }
   });
   row.addEventListener('pointerup', () => {
     if (!down) return;
     down = false;
-    if (paintT) { clearTimeout(paintT); paintT = null; }
-    if (suppressed) { suppressed = false; row.classList.remove('stat-press'); return; }
-    // Genuine tap: if the 100ms paint never landed (a tap shorter
-    // than 100ms), paint now so the tap still flashes.
-    if (!row.classList.contains('stat-press')) row.classList.add('stat-press');
+    if (suppressed) { suppressed = false; row.classList.remove('stat-press'); rows.delete(row); return; }
+    // Genuine tap: the blue is already painted from pointerdown —
+    // keep it ~120ms so the flash is seen before the click's
+    // navigation covers the row.
     if (clearT) clearTimeout(clearT);
-    clearT = setTimeout(() => { row.classList.remove('stat-press'); clearT = null; }, 120);
+    clearT = setTimeout(() => { row.classList.remove('stat-press'); rows.delete(row); clearT = null; }, 120);
   });
   row.addEventListener('pointercancel', clearNow);
   row.addEventListener('pointerleave', clearNow);

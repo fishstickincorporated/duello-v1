@@ -846,6 +846,13 @@ same 52px column, right-aligned, on every row including your own
    against the right edge; margin-left is the minimum gap from
    a long word. */
 .ten-letter-word .word-score{color:#03eaff;margin-left:8px}
+/* v338 (Jeff, Dec 21, 2026 — item 2): blue press feedback on the
+   tappable word rows in this modal (bindStatPress in
+   openWordListModal). The word is a bare text node in the div, so
+   the colour lands on the div itself; the score span is already
+   #03eaff. Only .ten-letter-word-clickable rows ever get the class
+   — a plain-text row never flashes. */
+#tenLetterList .ten-letter-word-clickable.stat-press{color:#03eaff}
 /* v298: the word-list modal's subheading (Lifetime Bingos count);
    hidden when no subheading is passed. */
 #tenLetterSub:empty{display:none}
@@ -952,8 +959,15 @@ same 52px column, right-aligned, on every row including your own
    right padding so the rail never covers row text. v298 (Jeff,
    Dec 14, 2026): a letter with no words starting with it in the
    current list/filter renders GREY (.az-empty) again — tapping
-   one still jumps to the next letter that has words. */
-.az-rail{position:fixed;top:50%;transform:translateY(-50%);right:4px;right:max(4px,calc(50vw - 195px + 4px));display:flex;flex-direction:column;align-items:center;z-index:45;font-size:11px;font-weight:700;line-height:1.45;touch-action:none}
+   one still jumps to the next letter that has words. v338 (Jeff,
+   Dec 21, 2026 — item 4): the rail sits 4px further right — its
+   right edge flush with the 390px column's right edge (right:0 /
+   max(0, 50vw - 195px)) instead of 4px inside it — so the letters
+   clear the filter grey box's right edge with a small gap while
+   staying a small gap left of the grey scrollbar, never touching
+   it. One shared rule: every fast-scroll list (Dictionary, 2/3-
+   letter played/unplayed, Unique Words) moves together. */
+.az-rail{position:fixed;top:50%;transform:translateY(-50%);right:0;right:max(0px,calc(50vw - 195px));display:flex;flex-direction:column;align-items:center;z-index:45;font-size:11px;font-weight:700;line-height:1.45;touch-action:none}
 .az-letter{color:#03eaff;padding:0 4px;cursor:pointer}
 .az-letter.az-empty{color:#5a6068}
 #dictListRows,#playedWordsRows,#uniqueWordsRows{padding-right:20px}

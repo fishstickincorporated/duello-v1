@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 337;
+const APP_VERSION = 338;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -14177,24 +14177,53 @@ function mergedStatsForScope(scope) {
 }
 // v337 (Jeff, Dec 21, 2026 — item 3): press feedback for a profile
 // stat row that HAS an action. Pointer events + a class (not
-// :active — it is unreliable in the WKWebView): pointerdown turns
-// the row's text blue at once, pointerup clears it after a short
-// 120ms hold so even a quick tap flashes visibly, pointercancel /
-// pointerleave clear it at once (a press dragged off the row must
-// not stay blue — same idiom as enablePress). Call only where an
-// onclick is assigned — never on a plain-text row (see
-// renderStatsList: the record rows bind only inside their gameId
-// guard). A tap that navigates away re-renders the list and drops
-// the node, so a stuck class cannot survive the action. Idempotent:
-// renderStatsList rebuilds the rows (and their listeners) on every
-// render.
+// :active — it is unreliable in the WKWebView). v338 (Jeff, Dec 21,
+// 2026 — item 3): NO blue flash on a scroll tap — pointerdown no
+// longer paints at once. The paint waits ~100ms and only lands if
+// the pointer is still down and has not moved; a move past ~10px
+// from the start point is a scroll — the pending paint is cancelled,
+// any blue is cleared, and the flash is suppressed on pointerup.
+// A genuine tap still flashes ~120ms (painted on pointerup if the
+// 100ms paint had not landed yet) and a genuine hold still stays
+// blue until release; pointercancel / pointerleave clear at once
+// (a press dragged off the row must not stay blue — same idiom as
+// enablePress). Call only where an onclick is assigned — never on a
+// plain-text row (see renderStatsList: the record rows bind only
+// inside their gameId guard). A tap that navigates away re-renders
+// the list and drops the node, so a stuck class cannot survive the
+// action. Idempotent: renderStatsList rebuilds the rows (and their
+// listeners) on every render.
 function bindStatPress(row) {
   if (!row || row.__statPressBound) return;
   row.__statPressBound = true;
-  let clearT = null;
-  const clearNow = () => { if (clearT) { clearTimeout(clearT); clearT = null; } row.classList.remove('stat-press'); };
-  row.addEventListener('pointerdown', () => { if (clearT) { clearTimeout(clearT); clearT = null; } row.classList.add('stat-press'); });
-  row.addEventListener('pointerup', () => { if (clearT) clearTimeout(clearT); clearT = setTimeout(() => { row.classList.remove('stat-press'); clearT = null; }, 120); });
+  let clearT = null, paintT = null, startX = 0, startY = 0, down = false, suppressed = false;
+  const clearNow = () => { if (clearT) { clearTimeout(clearT); clearT = null; } if (paintT) { clearTimeout(paintT); paintT = null; } down = false; suppressed = false; row.classList.remove('stat-press'); };
+  row.addEventListener('pointerdown', (e) => {
+    if (clearT) { clearTimeout(clearT); clearT = null; }
+    if (paintT) { clearTimeout(paintT); paintT = null; }
+    down = true; suppressed = false;
+    startX = e.clientX; startY = e.clientY;
+    paintT = setTimeout(() => { paintT = null; if (down && !suppressed) row.classList.add('stat-press'); }, 100);
+  });
+  row.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    if (Math.abs(e.clientX - startX) > 10 || Math.abs(e.clientY - startY) > 10) {
+      suppressed = true;
+      if (paintT) { clearTimeout(paintT); paintT = null; }
+      row.classList.remove('stat-press');
+    }
+  });
+  row.addEventListener('pointerup', () => {
+    if (!down) return;
+    down = false;
+    if (paintT) { clearTimeout(paintT); paintT = null; }
+    if (suppressed) { suppressed = false; row.classList.remove('stat-press'); return; }
+    // Genuine tap: if the 100ms paint never landed (a tap shorter
+    // than 100ms), paint now so the tap still flashes.
+    if (!row.classList.contains('stat-press')) row.classList.add('stat-press');
+    if (clearT) clearTimeout(clearT);
+    clearT = setTimeout(() => { row.classList.remove('stat-press'); clearT = null; }, 120);
+  });
   row.addEventListener('pointercancel', clearNow);
   row.addEventListener('pointerleave', clearNow);
 }
@@ -14840,6 +14869,11 @@ function openWordListModal(title, words, opts) {
     }).join('')
     : '<div class="ten-letter-word">' + (opts.emptyText || 'No 10-letter words yet.') + '</div>';
   $('tenLetterList').querySelectorAll('.ten-letter-word-clickable').forEach((el) => {
+    // v338 (Jeff, Dec 21, 2026 — item 2): the same blue press
+    // feedback as the profile-stat rows (bindStatPress — hold stays
+    // blue, tap flashes, scroll-move suppressed). Only clickable
+    // rows bind; plain-text rows (no game) never flash.
+    bindStatPress(el);
     el.onclick = () => {
       // v299: the review returns here — record the modal (title /
       // words / opts) and the list's scroll position before
@@ -15460,7 +15494,18 @@ function openProfileTab() {
     const cached = loadCachedProfileData();
     if (cached) { renderProfileUI(cached).catch(() => {}); refreshProfileStats().catch(() => {}); return; }
     renderProfileUI();
-  } else drawEloChart();
+  } else {
+    drawEloChart();
+    // v338 (Jeff, Dec 21, 2026 — item 1): pre-v336 profileData has
+    // words but no first-played map, so the Unique Words sorts do
+    // nothing. Warm fresh stats in the background so the map is
+    // there when the list opens (the screen itself also heals on
+    // open; this just gets there first). Fire-and-forget.
+    try {
+      const a = profileData.profileStats && profileData.profileStats.aggregate;
+      if (a && (a.uniqueWordsList || []).length > 0 && !(a.uniqueWordsFirstPlayed && Object.keys(a.uniqueWordsFirstPlayed).length > 0)) refreshProfileStats().catch(() => {});
+    } catch {}
+  }
 }
 $('tabProfile').onclick = openProfileTab;
 // Tapping your own pfp on the home screen opens the profile tab
@@ -17091,7 +17136,23 @@ async function runUniqueWordsSearch() {
 async function openUniqueWords() {
   // Definitions come from the bundled chunks (offline-first).
   await preloadDefinitions();
-  const st = mergedStatsForScope();
+  let st = mergedStatsForScope();
+  // v338 (Jeff, Dec 21, 2026 — item 1): a phone holding pre-v336
+  // profileData has words but no uniqueWordsFirstPlayed map, so
+  // Newest/Oldest sort identically to A-Z (the sort code is fine —
+  // the dates are missing). The merged map can look non-empty when
+  // a local outbox record dates its own words, so the check reads
+  // the SERVER scope's map: a non-empty server list with no server
+  // map means the payload predates the v336 deploy. Fetch fresh
+  // stats once (in-flight guarded, so concurrent calls share one
+  // fetch) and re-read; if the fetch fails (offline) keep the stale
+  // list — never crash, never blank it.
+  const ps = profileData && profileData.profileStats;
+  const srv = ps && (ps[statsScope] || ps.aggregate);
+  if (st && (st.uniqueWordsList || []).length > 0 && srv && (srv.uniqueWordsList || []).length > 0 && !(srv.uniqueWordsFirstPlayed && Object.keys(srv.uniqueWordsFirstPlayed).length > 0)) {
+    try { await refreshProfileStats(); } catch {}
+    st = mergedStatsForScope();
+  }
   // v336: sort pills — Newest by default on every open. The
   // alphabetical list is kept separately: the search runs over it
   // (prefix binary search needs A-Z order) and the A-Z sort is it.

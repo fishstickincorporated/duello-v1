@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 342;
+const APP_VERSION = 343;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -6349,6 +6349,8 @@ function isOffline() {
 }
 let searchTimer = null, searchingActive = false;
 let searchMode = 'random', challengePersona = null, liveChallengeId = null;
+// v343: a failed Play Online start turns the Cancel button into Retry.
+let searchRetryMode = null;
 // v182: the three blue dots pulse while waiting for an answer; once
 // a challenge is declined (or ends any other way) they stop and sit
 // dimmed instead of looping forever next to the "declined" line.
@@ -6362,7 +6364,7 @@ function cancelSearch() {
   // removes the player from the queue, so a cancelled search never
   // pairs them after they walked away.
   if (searchingActive) api('/api/matchmaking/cancel', { method: 'POST' }).catch(() => {});
-  searchingActive = false; challengePersona = null; searchMode = 'random';
+  searchingActive = false; challengePersona = null; searchMode = 'random'; searchRetryMode = null;
   // v193: a pending join retry dies with the search — the game id
   // must never fire later from a stale button.
   joinRetryGameId = null;
@@ -6407,7 +6409,14 @@ function startSearching() {
     if (!searchingActive) return;
     if (isOffline()) { waitForConnection(); return; }
     try {
-      const r = await api('/api/matchmaking/search', { method: 'POST' });
+      // v343: bound each poll — a hung search POST must not stall
+      // the 5s deadline forever (api() has no timeout of its own).
+      // A late reply is ignored; the next poll still finds a
+      // pending match through the server-side queue.
+      const r = await Promise.race([
+        api('/api/matchmaking/search', { method: 'POST' }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('search-timeout')), 4000)),
+      ]);
       if (!searchingActive) return;
       if (r && r.matched && r.gameId) {
         searchingActive = false; searchTimer = null;
@@ -6419,7 +6428,19 @@ function startSearching() {
     if (Date.now() - searchStartedAt >= SEARCH_MS) {
       searchingActive = false; searchTimer = null;
       api('/api/matchmaking/cancel', { method: 'POST' }).catch(() => {});
-      startGame('persona');
+      // v343 (Jeff, Dec 22, 2026 — endless search): startGame can
+      // fail (server timeout, no personas, no network) — the old
+      // code fired it and returned, so a failure left the searching
+      // screen up forever with no error. Show the failure plainly
+      // with a Retry instead.
+      let ok = false;
+      try { ok = await startGame('persona'); } catch { ok = false; }
+      if (!ok) {
+        $('searchingText').textContent = `Couldn't start the game. Check your connection and tap Retry.`;
+        stopSearchingDots();
+        searchRetryMode = 'random';
+        $('searchCancelBtn').textContent = 'Retry';
+      }
       return;
     }
     searchTimer = setTimeout(pollMatchmaking, POLL_MS);
@@ -6492,11 +6513,20 @@ async function startChallenge(r) {
     searchTimer = setTimeout(pollChallenge, 1000);
     return;
   }
-  searchTimer = setTimeout(() => {
+  searchTimer = setTimeout(async () => {
     if (!searchingActive) return;
     searchingActive = false; searchTimer = null;
     if (Math.random() < 0.5) {
-      startGame('persona', r.id);
+      // v343: same silent-failure shape as the random search — if
+      // the game can't start, say so instead of sitting on the
+      // "Waiting for…" line forever.
+      let ok = false;
+      try { ok = await startGame('persona', r.id); } catch { ok = false; }
+      if (!ok) {
+        $('searchingText').textContent = `Couldn't start the game. Check your connection and try again.`;
+        stopSearchingDots();
+        $('searchCancelBtn').textContent = 'Back to Friends';
+      }
     } else {
       $('searchingText').textContent = `${first} declined the challenge.`;
       stopSearchingDots();
@@ -6844,6 +6874,9 @@ function enterGameScreen() {
   startCountdown(Date.now() + 5000);
 }
 $('searchCancelBtn').onclick = () => {
+  // v343: a failed Play Online start turns this button into Retry —
+  // tap it to search again instead of leaving for Home.
+  if (searchRetryMode === 'random') { searchRetryMode = null; $('searchCancelBtn').textContent = 'Cancel'; startSearching(); return; }
   // v193: a failed join turns this button into Retry (see
   // joinChallengeGame) — tap it to try the same game again
   // instead of leaving for Friends.
@@ -6871,24 +6904,36 @@ async function startGame(bot, personaId) {
   // they died silently offline. Local games sync the finished result
   // to the server for Elo/stats. Personas and real-player games still
   // need the server (no local version).
-  if (bot === 'competitive' || bot === 'fishstick') { await startOfflineGame(bot); return; }
+  if (bot === 'competitive' || bot === 'fishstick') { await startOfflineGame(bot); return true; }
   // v113: when the device reports no network, don't attempt a server
   // game at all. The POST is guaranteed to fail, and on iOS the
   // failure can take seconds to surface — that hang, not the
   // dictionary, is the delay Jeff still saw on build 29. Go straight
   // to the local game.
   if (isOffline()) {
-    return;
+    return false;
   }
   // The device thinks it is online, but the connection may still be
-  // dead (Wi-Fi with no internet): bound the whole server attempt —
-  // sync + POST — to 1.5s, then fall back to the local game for bot
-  // play instead of hanging the tap. A late server reply is ignored.
+  // dead (Wi-Fi with no internet): bound the server attempt to 1.5s,
+  // then fall back to the local game for bot play instead of hanging
+  // the tap. A late server reply is ignored. The pre-game sync is
+  // NOT inside that budget (v343, below) — it used to be, and a
+  // pending outbox drain starts with a slow /api/me round-trip, so
+  // the race always lost and the search never ended.
   const online = (async () => {
     // Online games are created from the server Elo: sync any finished
     // offline games first, so the new game is priced from the current
-    // Elo, not a stale one (v111).
-    await syncBeforeOnlinePlay();
+    // Elo, not a stale one (v111). v343 (Jeff, Dec 22, 2026 — Play
+    // Online endless search): that sync used to run inside the 1.5s
+    // budget below, and a pending drain starts with a slow /api/me
+    // round-trip (~3s on production) — so the race always lost and
+    // startGame returned silently with the searching screen still
+    // up. Bound the sync to 500ms and start the game regardless;
+    // the drain keeps running in the background on its own schedule
+    // (60s tick / visibility / online), so the finished games still
+    // sync promptly — the game is just priced from the last-known
+    // Elo instead of a post-drain one.
+    try { await Promise.race([syncBeforeOnlinePlay(), new Promise(r => setTimeout(r, 500))]); } catch {}
     return await api('/api/games', { method: 'POST', body: JSON.stringify(personaId ? { bot, personaId } : { bot }) });
   })();
   try {
@@ -6897,13 +6942,16 @@ async function startGame(bot, personaId) {
     // No guest fallback anymore: sign-in is required. A rejected session
     // sends the user to the auth screen; anything else is a transient
     // failure and another tap retries.
-    if (e && e.message === 'Not signed in.') { token = ''; storeDel('duello_token'); me = null; setAuthMode('signin'); show('authScreen'); return; }
+    if (e && e.message === 'Not signed in.') { token = ''; storeDel('duello_token'); me = null; setAuthMode('signin'); show('authScreen'); return false; }
     // Personas and real-player games have no local version, so they
     // keep the old behaviour (tap again to retry). Bot games never
     // reach here — they always start locally (see startGame above).
-    return;
+    // v343: false so the caller can say so on screen instead of
+    // leaving the searching screen up forever.
+    return false;
   }
   enterGameScreen();
+  return true;
 }
 async function endCountdown() {
   clearByoyomi(); byoyomiEnding = false; byoyomiLastSide = null; // v157: a new game starts with no countdown (v259: the ending guard and last side reset too).
@@ -13059,13 +13107,17 @@ async function onPlayAgain() {
     // 2 times out of 3 (Jeff, Dec 3, 2026). A decline lands back on
     // the stat window to try again or go Back.
     const pid = game.persona && game.persona.id;
-    rematchTimer = setTimeout(() => {
+    rematchTimer = setTimeout(async () => {
       rematchTimer = null;
       if (!rematchWaiting) return;
       if (Math.random() < 2 / 3 && pid) {
         rematchWaiting = false;
         closeStatWindow();
-        startGame('persona', pid);
+        // v343: a failed start used to strand the player on the bare
+        // game screen — land back on the stat window with a status.
+        let ok = false;
+        try { ok = await startGame('persona', pid); } catch { ok = false; }
+        if (!ok) returnToStatWindow(`Couldn't start the rematch. Check your connection and try again.`);
       } else {
         rematchWaiting = false;
         returnToStatWindow(`${oppName} declined the rematch.`);

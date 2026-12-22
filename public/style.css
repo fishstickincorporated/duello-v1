@@ -760,6 +760,14 @@ same 52px column, right-aligned, on every row including your own
    value stays normal text colour — Jeff asked that the rows not
    read as blue links. Only the pointer cursor marks them tappable. */
 .stats-list .stat-line-clickable{cursor:pointer}
+/* v337 (Jeff, Dec 21, 2026 — item 3): press feedback on tappable
+   profile-stat rows — the row's TEXT (name and value) turns the app
+   blue (#03eaff) while pressed. Class-driven via pointer events
+   (see bindStatPress), not :active, so it is reliable in the
+   WKWebView. Only rows with an action ever get the class — a
+   plain-text row never flashes blue, or the flash would promise a
+   tap that does nothing. */
+.stats-list .stat-line.stat-press span,.stats-list .stat-line.stat-press b{color:#03eaff}
 /* Game History filter tabs (v128, item 4): the same three buttons as
    the stats screen, same size and same active highlight. The tabs +
    log sit on the same grey card as the lifetime stats (v130). */

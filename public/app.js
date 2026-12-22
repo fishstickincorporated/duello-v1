@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 336;
+const APP_VERSION = 337;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -855,6 +855,21 @@ function questUnlocked(s, world) {
   for (let n = 1; n <= 10; n++) if (!done.includes(n)) return n;
   return 10; // everything beaten — the boss stays replayable
 }
+// v337 (Jeff, Dec 21, 2026 — item 2): the frontier node OF ONE
+// WORLD — the first unsolved node in that world (questUnlocked).
+// A world with nothing solved fronts on node 1; a fully solved
+// world fronts on its boss (node 10, replayable) — the same "last
+// node" the all-solved clamp uses in questSelectFrontier. Chevron
+// travel lands here, not always node 1 / the boss, so returning
+// to a half-solved world lands on the player's progress instead
+// of behind it. (It agrees with the cross-world frontier wherever
+// that world is the frontier world: if the destination world is
+// half-solved, its first unsolved node IS the cross-world
+// frontier; if it is fully solved, the cross-world frontier has
+// already climbed past it and the clamp lands on this boss.)
+function questWorldFrontier(s, world) {
+  return questUnlocked(s, world);
+}
 // v335 (Jeff, Dec 21, 2026 — item 2): the farthest unlocked node
 // across ALL worlds — the first unsolved node in the furthest
 // world reached. A world is reached once the previous world's
@@ -879,6 +894,17 @@ function questFarthestNode(s) {
     world = next;
   }
   return { world, node: questUnlocked(s, world) };
+}
+// v337 (Jeff, Dec 21, 2026 — item 2): select the frontier node —
+// the first unsolved node across all worlds (questFarthestNode).
+// A past-World-2 frontier clamps to the World 2 boss node (v336:
+// never set qs.world = 3 — questState normalizes world to 1|2,
+// so an unclamped write would land the player back on World 1).
+function questSelectFrontier() {
+  const qs = questState();
+  const f = questFarthestNode(qs);
+  if (f.world > 2) { qs.world = 2; qs.selected = 10; } else { qs.world = f.world; qs.selected = f.node; }
+  questWrite(qs);
 }
 // v335 (Jeff, Dec 21, 2026 — item 1): the 30s return-to-profile
 // record — set when the Quest map is opened from the profile tab's
@@ -1336,7 +1362,11 @@ function renderQuestMap(knightAtLevel) {
         hapticLight();
         // v330: the knight hops down the extension off the bottom
         // edge AS the clouds come in.
-        questCloudToWorld(1, 10, null, { exitHop: 'down' });
+        // v337 (Jeff, Dec 21, 2026 — item 2): travel lands on
+        // World 1's frontier node — the boss in every reachable
+        // state (Caesar beaten is the gate to World 2), the first
+        // unsolved node otherwise — not always the boss.
+        questCloudToWorld(1, questWorldFrontier(questState(), 1), null, { exitHop: 'down' });
       });
       dg.appendChild(dh);
       g.appendChild(dg);
@@ -1503,7 +1533,11 @@ function renderQuestMap(knightAtLevel) {
           hapticLight();
           // v330: the knight hops up the path off the top edge AS
           // the clouds come in.
-          questCloudToWorld(2, 1, null, { exitHop: 'up' });
+          // v337 (Jeff, Dec 21, 2026 — item 2): travel lands on
+          // World 2's frontier node — the first unsolved node
+          // there (node 1 when untouched, the boss when fully
+          // solved) — not always node 1.
+          questCloudToWorld(2, questWorldFrontier(questState(), 2), null, { exitHop: 'up' });
         });
         cg.appendChild(ch);
         g.appendChild(cg);
@@ -1650,11 +1684,40 @@ function questKnightNode() {
 // Down entrance (onto the World 1 boss from above): down the forest
 // path curve past Caesar, which curves up-right to the top edge —
 // NOT a straight vertical drop.
-function questHopEnterUp(done) {
-  questHopWaypoints([[328,960],[328,865],[328,800],[328,700]], 500, () => { renderQuestMap(); if (done) done(); });
+function questHopEnterUp(done, target) {
+  // v337 (Jeff, Dec 21, 2026 — item 2): the entrance ends on the
+  // landing node (target), not always node 1 — chevron travel
+  // lands on the destination world's frontier node, so the knight
+  // walks in from below node 1 and on up the path to it. The
+  // off-screen tail is unchanged, so the first visible pixel still
+  // lands at ~2000ms; the whole entrance is still 1.5s total
+  // (1500 / hops), 3 hops per node traversed, like every hop.
+  // target defaults to 1 (the post-boss ending's first arrival).
+  const wps = [[328,960],[328,865],[328,800],[328,700]];
+  const t = (target == null ? 1 : target);
+  if (t > 1) {
+    for (const p of questHopPathWaypoints(1, t)) {
+      if (!wps.length || wps[wps.length - 1][0] !== p[0] || wps[wps.length - 1][1] !== p[1]) wps.push(p);
+    }
+  }
+  questHopWaypoints(wps, 1500 / Math.max(1, wps.length - 1), () => { renderQuestMap(); if (done) done(); });
 }
-function questHopEnterDown(done) {
-  questHopWaypoints([[372,-165],[369,-50],[361,50],[320,165]], 500, () => { renderQuestMap(); if (done) done(); });
+function questHopEnterDown(done, target) {
+  // v337 (Jeff, Dec 21, 2026 — item 2): the entrance ends on the
+  // landing node (target), not always the boss — the down chevron
+  // lands on World 1's frontier node (the boss in every reachable
+  // state: Caesar beaten is the gate to World 2). Walks in down
+  // the forest path curve past Caesar, then on down the path to
+  // the target. Same 1.5s-total rule as the up entrance.
+  // target defaults to 10 (the boss).
+  const wps = [[372,-165],[369,-50],[361,50],[320,165]];
+  const t = (target == null ? 10 : target);
+  if (t < 10) {
+    for (const p of questHopPathWaypoints(10, t)) {
+      if (!wps.length || wps[wps.length - 1][0] !== p[0] || wps[wps.length - 1][1] !== p[1]) wps.push(p);
+    }
+  }
+  questHopWaypoints(wps, 1500 / Math.max(1, wps.length - 1), () => { renderQuestMap(); if (done) done(); });
 }
 // v332 (Jeff, Dec 20, 2026): exits run AS the clouds come in
 // (chevron taps) FROM WHERE THE KNIGHT STANDS — v330 teleported him
@@ -1753,9 +1816,26 @@ function questCloudToWorld(world, landingNode, done, opts) {
   // down leg ~870ms in.
   const enterAt = world === 2 ? 1850 : 1150;
   setTimeout(() => {
-    if (world === 2) questHopEnterUp(() => { questWorldTravel = false; if (done) done(); });
-    else questHopEnterDown(() => { questWorldTravel = false; if (done) done(); });
+    // v337 (Jeff, Dec 21, 2026 — item 2): the entrance hop ends
+    // on the landing node (questCloudToWorld's landingNode —
+    // the destination world's frontier node on chevron travel,
+    // node 1 on the post-boss ending's first arrival), not
+    // always node 1 / the boss.
+    if (world === 2) questHopEnterUp(() => { questWorldTravel = false; if (done) done(); }, landingNode);
+    else questHopEnterDown(() => { questWorldTravel = false; if (done) done(); }, landingNode);
   }, enterAt);
+}
+// v337 (Jeff, Dec 21, 2026 — item 2): an OUTSIDE entry into
+// Puzzle Quest — the home button and the profile stat — lands on
+// the frontier node (first unsolved, across worlds). In-quest
+// returns (puzzle exit, cloud-travel landings, hop landings) do NOT
+// come through here: they call openQuestMap directly and keep
+// their own landing, so map navigation and world travel are
+// unchanged. Skipped when a hop or a boss ending is pending: those
+// own the landing and the frontier selection would fight them.
+function questEnterMap() {
+  if (!questPendingHop && !questState().endingPending) questSelectFrontier();
+  openQuestMap();
 }
 function openQuestMap() {
   questClearFrogTimer();
@@ -6178,7 +6258,7 @@ $('dailyPuzzleBtn').onclick = () => {
 // v199 (ADD-ON 6): the 8 big buttons depress while held —
 // the 5 home buttons, the 2 bot buttons, Invite Friends.
 // (enablePress is defined near hapticLight, above.)
-$('questBtn').onclick = () => { hapticLight(); openQuestMap(); };
+$('questBtn').onclick = () => { hapticLight(); questEnterMap(); };
 // v325: the map's back arrow returns home; Play opens the puzzle
 // the knight stands on. v327: a node tap hops him there first
 // (questRunHop, always 1.5s) — the post-win hop on map return is
@@ -9848,6 +9928,26 @@ function localElo() {
 // corrects itself on sync.
 let localProfileStats = null; // {aggregate, vsBots, vsHumans} | null
 
+// v337 (Jeff, Dec 21, 2026 — item 1): a locally-held record word
+// opens its game review from the phone's own copy of the game.
+// The local game id is 'local:<offlineId>' — never a server id,
+// never null while the record is in the outbox. localFindMoveIndex
+// is the client-side equivalent of the server's findMoveIndex
+// (1-based replay step in the chronological moveLog, human side
+// only — local games are bots-only, so mySide is always 'human').
+// A record whose game has no moveLog (or no matching move) keeps
+// a null gameId and stays plain text — never a dead tap.
+function isLocalGameId(id) { return typeof id === 'string' && id.indexOf('local:') === 0; }
+function localGameRef(rec) { return (rec && rec.offlineId) ? 'local:' + rec.offlineId : null; }
+function localFindMoveIndex(g, pred) {
+  const log = g && Array.isArray(g.moveLog) ? g.moveLog : null;
+  if (!log) return null;
+  for (let i = 0; i < log.length; i++) {
+    const e = log[i];
+    if (e && e.side === 'human' && pred(e)) return i + 1;
+  }
+  return null;
+}
 function localScopeStats(records) {
   function empty() {
     return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueWordsFirstPlayed: {}, uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, bingosList: [], tenLetterWords: [], tenLetterWordCount: 0, record: '0W-0L', wordScoreSum: 0 };
@@ -9912,15 +10012,22 @@ function localScopeStats(records) {
       // Fishstick now — out of the !isFish gate (games played and
       // W-L above stay Fishstick-free).
       // v212 item 15: the best game here is a local (unsynced)
-      // bot game — not loadable, so its game id stays null and
-      // the row stays plain text until the game syncs and the
-      // server stats carry the real id. Same as the record words
-      // above.
+      // bot game. v337 (Jeff, Dec 21, 2026 — item 1): it IS
+      // loadable now — from the phone's own outbox record, via
+      // the 'local:<offlineId>' ref — so the row opens its review
+      // at the final board instead of staying plain text.
       const myScore = (g.scores && g.scores[mySide]) || 0;
-      if (myScore > st.highestGameScore) { st.highestGameScore = myScore; st.highestGameScoreGameId = null; }
+      if (myScore > st.highestGameScore) { st.highestGameScore = myScore; st.highestGameScoreGameId = localGameRef(rec); }
       const moves = (g.moves && g.moves[mySide]) || [];
       for (const m of moves) {
         const ms = m.score || 0;
+        // v337: the local record's review target — the moveLog step
+        // for this play, resolved once per move (server
+        // findMoveIndex parity). Null when the play has no word or
+        // the game has no moveLog — then the entries below stay
+        // plain text, as the server does for an unresolvable move.
+        const localIdx = m.mainWord ? localFindMoveIndex(g, (e) => e.mainWord === m.mainWord && (e.score || 0) === ms) : null;
+        const localRef = localGameRef(rec);
         if (!isFish) {
           // v227: only the averages window (see windowSet above).
           // Bingos and wordsOver50/100 stay all-time.
@@ -9940,42 +10047,65 @@ function localScopeStats(records) {
         // when the MAIN word is DUELLO.
         // v298 (Jeff, Dec 14, 2026): the Bingos LIST,
         // local side — one entry per bingo earned, same
-        // population as the count (Fishstick included since v335). A
-        // locally-finished game is not loadable, so gameId /
-        // moveIndex stay null and its rows render as plain text
-        // until the game syncs (ten-letter precedent). `n`
-        // distinguishes a DUELLO double-bingo pair for the merge.
+        // population as the count (Fishstick included since v335). v337
+        // (Jeff, Dec 21, 2026 — item 1): the entry carries the
+        // 'local:<offlineId>' ref + moveLog step when the move
+        // resolves, so its row opens the review from the phone's
+        // own copy; an unresolvable move stays plain text (ten-letter
+        // precedent). `n` distinguishes a DUELLO double-bingo pair
+        // for the merge.
         const bingoN = m.mainWord === 'DUELLO' ? (m.bingo ? 2 : 1) : (m.bingo ? 1 : 0);
         if (bingoN > 0) {
           st.bingos += bingoN;
-          if (m.mainWord) for (let b = 0; b < bingoN; b++) bingoList.push({ word: m.mainWord, score: ms, gameId: null, moveIndex: null, n: b });
+          if (m.mainWord) for (let b = 0; b < bingoN; b++) bingoList.push({ word: m.mainWord, score: ms, gameId: localIdx ? localRef : null, moveIndex: localIdx, n: b });
         }
         // v295: the 50+/100+ word lists, local side — one entry
         // per qualifying play, same population as the counts
-        // (Fishstick included since v335). A locally-finished game is not
-        // loadable, so gameId/moveIndex stay null and its rows
-        // render as plain text until the game syncs (ten-letter
-        // precedent).
+        // (Fishstick included since v335). v337 (Jeff, Dec 21,
+        // 2026 — item 1): the entry carries the 'local:<offlineId>'
+        // ref + moveLog step when the move resolves, so its row
+        // opens the review from the phone's own copy; an
+        // unresolvable move stays plain text.
         if (ms >= 50) {
           st.wordsOver50++;
-          if (m.mainWord) over50.push({ word: m.mainWord, score: ms, gameId: null, moveIndex: null });
-          if (ms >= 100) { st.wordsOver100++; if (m.mainWord) over100.push({ word: m.mainWord, score: ms, gameId: null, moveIndex: null }); }
+          if (m.mainWord) over50.push({ word: m.mainWord, score: ms, gameId: localIdx ? localRef : null, moveIndex: localIdx });
+          if (ms >= 100) { st.wordsOver100++; if (m.mainWord) over100.push({ word: m.mainWord, score: ms, gameId: localIdx ? localRef : null, moveIndex: localIdx }); }
         }
         // Longest + best word: every game counts, Fishstick included
         // (v205). Ten-letter words too (v206). v335: bingos, 50+/100+,
         // 2/3-letter words, unique words and highest game score count
         // Fishstick too now — a locally-finished Fishstick game merges
-        // all of them (gameId null, not loadable, so the record rows
-        // render as plain text, never a dead tap).
-        if (ms > st.highestWordScore) { st.highestWordScore = ms; st.highestWord = m.mainWord || ''; st.highestWordGameId = null; st.highestWordMoveIndex = null; }
+        // all of them. v337 (Jeff, Dec 21, 2026 — item 1): the record
+        // words carry the 'local:<offlineId>' ref + moveLog step when
+        // the move resolves, so their rows open the review from the
+        // phone's own copy; an unresolvable move stays plain text.
+        // The tie-repair below mirrors the server's v336 one: on a
+        // tie, if the incumbent has no game and this game resolves
+        // the move, take this game.
+        if (ms > st.highestWordScore) { st.highestWordScore = ms; st.highestWord = m.mainWord || ''; st.highestWordGameId = localIdx ? localRef : null; st.highestWordMoveIndex = localIdx; }
+        else if (ms === st.highestWordScore && ms > 0 && m.mainWord === st.highestWord && !st.highestWordGameId) {
+          if (localIdx) { st.highestWordGameId = localRef; st.highestWordMoveIndex = localIdx; }
+        }
         for (const w of (m.words || [])) {
-          if (w.word && w.word.length > st.longestWordLen) { st.longestWord = w.word; st.longestWordLen = w.word.length; st.longestWordGameId = null; st.longestWordMoveIndex = null; }
+          if (w.word && w.word.length > st.longestWordLen) { st.longestWord = w.word; st.longestWordLen = w.word.length; const lidx = localFindMoveIndex(g, (e) => (e.words || []).some((x) => x.word === w.word)); st.longestWordGameId = lidx ? localRef : null; st.longestWordMoveIndex = lidx; }
+          else if (w.word && w.word.length === st.longestWordLen && st.longestWordLen > 0 && w.word === st.longestWord && !st.longestWordGameId) {
+            const lidx = localFindMoveIndex(g, (e) => (e.words || []).some((x) => x.word === w.word));
+            if (lidx) { st.longestWordGameId = localRef; st.longestWordMoveIndex = lidx; }
+          }
           // Ten-letter words count for Fishstick too (v206). v303
           // (Jeff, Dec 15, 2026): carry the play's score (ms) so the
-          // list renders it even for a local-only game; gameId /
-          // moveIndex stay null (a locally-finished game is not
-          // loadable) until the game syncs and the server entry wins.
-          if (w.word && w.word.length === 10 && !tenLetter.has(w.word)) tenLetter.set(w.word, { word: w.word, score: ms, gameId: null, moveIndex: null });
+          // list renders it even for a local-only game. v337 (Jeff,
+          // Dec 21, 2026 — item 1): the entry carries the
+          // 'local:<offlineId>' ref even when the exact move can't
+          // be located (the tap then opens the game at the first
+          // move, v169) — and prefers an occurrence that resolves
+          // a move, server precedent.
+          if (w.word && w.word.length === 10) {
+            const tidx = localFindMoveIndex(g, (e) => (e.words || []).some((x) => x.word === w.word));
+            const cand = { word: w.word, score: ms, gameId: localRef, moveIndex: tidx };
+            const prev = tenLetter.get(w.word);
+            if (!prev || (!prev.moveIndex && cand.moveIndex)) tenLetter.set(w.word, cand);
+          }
           uniq.add(w.word);
           // v336: first-played date for the sort — the record's
           // finishedAt. A record with no finishedAt leaves the
@@ -10083,9 +10213,10 @@ function mergeProfileStats(server, local) {
   st.draws = (server.draws || 0) + (local.draws || 0);
   st.highestGameScore = Math.max(server.highestGameScore || 0, local.highestGameScore || 0);
   // v212 item 15: the game id follows the winning score. A local
-  // win means the best game is unsynced and not loadable, so the
-  // id is null and the row stays plain text; a server win keeps the
-  // server's id (already copied by the spread above).
+  // win means the best game is an unsynced local game — v337
+  // (item 1): its id is the 'local:<offlineId>' ref, and the row
+  // opens its review from the phone's own outbox record; a server
+  // win keeps the server's id (already copied by the spread above).
   if ((local.highestGameScore || 0) > (server.highestGameScore || 0)) st.highestGameScoreGameId = local.highestGameScoreGameId;
   st.totalMoves = (server.totalMoves || 0) + (local.totalMoves || 0);
   st.optimalMoves = (server.optimalMoves || 0) + (local.optimalMoves || 0);
@@ -11617,10 +11748,41 @@ function scheduleDrain() {
   drainScheduled = true;
   setTimeout(() => { drainScheduled = false; drainOutbox(); }, 0);
 }
+// v337 (Jeff, Dec 21, 2026 — item 4): a deterministically-failing
+// record used to abort the whole drain (the catch below did
+// `return`), so every record behind it in finishedAt order never
+// synced — the RAIDED game sat behind such a block while the
+// 60s retry re-attempted the same head record and aborted again.
+// A failure is TRANSIENT (stop the drain, retry later) when the
+// network is down, the session is dead (401), or the gateway
+// blipped (502/503/504). Anything else — any other 4xx/5xx, or a
+// client-side throw building the payload — is PER-RECORD: stamp
+// it, skip it for a day, and keep draining the rest. The record
+// stays 'finished' (it still counts in local stats and history,
+// and retries once a day — the v210 transient-422 cadence), and
+// only a 422 ever marks it 'rejected'.
+const SYNC_FAIL_RETRY_MS = 24 * 60 * 60 * 1000;
+function syncFailIsTransient(e) {
+  if (!e) return true;
+  const msg = String((e && e.message) || '');
+  if (/couldn't reach duello|failed to fetch|network|load failed/i.test(msg)) return true;
+  const s = e && e.status;
+  if (s === 401 || s === 502 || s === 503 || s === 504) return true;
+  return false;
+}
+function isSyncFailSkipped(rec) {
+  const t = rec && rec.syncLastFailAt ? new Date(rec.syncLastFailAt).getTime() : 0;
+  return t > 0 && (Date.now() - t) < SYNC_FAIL_RETRY_MS;
+}
 async function drainOutbox() {
   if (drainRunning) return;
   drainRunning = true;
   let syncedCount = 0; // v210: a profile refresh runs after the drain only if something actually synced
+  // v337: a game that finished WHILE this drain was running was
+  // never in the snapshot below — the finally re-checks the outbox
+  // and schedules a follow-up drain for it, so it still syncs
+  // promptly instead of waiting for the 60s tick.
+  let arrivedDuringDrain = false;
   try {
     // navigator.onLine alone lies; the /api/me below is the real check.
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -11629,7 +11791,13 @@ async function drainOutbox() {
     try { recs = await offlineStoreGetAll(); } catch { return; }
     // Sequential, finishedAt order — never parallel.
     const finished = recs.filter((r) => r.status === 'finished').sort((a, b) => new Date(a.finishedAt || 0) - new Date(b.finishedAt || 0));
+    const attempted = new Set();
     for (const rec of finished) {
+      // v337: a record that failed deterministically under a day ago
+      // is skipped this drain (once-a-day retry) — it never burns a
+      // POST every 60s, and never blocks the records behind it.
+      if (isSyncFailSkipped(rec)) continue;
+      attempted.add(rec.offlineId);
       let res;
       try {
         res = await api('/api/games/sync', { method: 'POST', body: JSON.stringify(buildSyncPayload(rec)) });
@@ -11660,7 +11828,18 @@ async function drainOutbox() {
         // Anything else (network down, dead session): stop the drain
         // and keep the rest queued. A dead session must not bounce
         // the user to sign-in from a background sync.
-        return;
+        if (syncFailIsTransient(e)) return;
+        // v337 (item 4): a deterministic failure — any other status
+        // (400/403/404/500) or a client-side throw building the
+        // payload — stamps this record and KEEPS DRAINING the rest.
+        // The old `return` here aborted the whole queue at the
+        // first such record, so everything behind it never synced.
+        try {
+          rec.syncFailCount = (rec.syncFailCount || 0) + 1;
+          rec.syncLastFailAt = new Date().toISOString();
+          await offlineStorePut(rec);
+        } catch {}
+        continue;
       }
       // 200 (including an idempotent duplicate): clear the outbox entry.
       try { await offlineStoreDel(rec.offlineId); } catch {}
@@ -11702,8 +11881,19 @@ async function drainOutbox() {
     // the pre-sync server stats until the next tab visit. Guarded:
     // a failed refresh never breaks the drain.
     if (syncedCount > 0) { try { await refreshProfileStats(); } catch {} }
+    // v337 (item 4): a game that finished while this drain was
+    // running was never in the snapshot above — re-read the outbox
+    // and flag a follow-up drain for it, so it still syncs
+    // promptly instead of waiting for the 60s tick. Records this
+    // drain attempted (or skipped for the day) do not re-trigger:
+    // only a genuinely new arrival does, so this cannot loop.
+    try {
+      const after = await offlineStoreGetAll();
+      arrivedDuringDrain = (after || []).some((r) => r && r.status === 'finished' && !attempted.has(r.offlineId) && !isSyncFailSkipped(r));
+    } catch {}
   } finally {
     drainRunning = false;
+    if (arrivedDuringDrain) { try { scheduleDrain(); } catch {} }
   }
 }
 // Before an online or friend game starts, the server must have every
@@ -13985,6 +14175,29 @@ function mergedStatsForScope(scope) {
   // (no fetch here at all).
   return mergeProfileStats(server, localProfileStats ? localProfileStats[s] : null);
 }
+// v337 (Jeff, Dec 21, 2026 — item 3): press feedback for a profile
+// stat row that HAS an action. Pointer events + a class (not
+// :active — it is unreliable in the WKWebView): pointerdown turns
+// the row's text blue at once, pointerup clears it after a short
+// 120ms hold so even a quick tap flashes visibly, pointercancel /
+// pointerleave clear it at once (a press dragged off the row must
+// not stay blue — same idiom as enablePress). Call only where an
+// onclick is assigned — never on a plain-text row (see
+// renderStatsList: the record rows bind only inside their gameId
+// guard). A tap that navigates away re-renders the list and drops
+// the node, so a stuck class cannot survive the action. Idempotent:
+// renderStatsList rebuilds the rows (and their listeners) on every
+// render.
+function bindStatPress(row) {
+  if (!row || row.__statPressBound) return;
+  row.__statPressBound = true;
+  let clearT = null;
+  const clearNow = () => { if (clearT) { clearTimeout(clearT); clearT = null; } row.classList.remove('stat-press'); };
+  row.addEventListener('pointerdown', () => { if (clearT) { clearTimeout(clearT); clearT = null; } row.classList.add('stat-press'); });
+  row.addEventListener('pointerup', () => { if (clearT) clearTimeout(clearT); clearT = setTimeout(() => { row.classList.remove('stat-press'); clearT = null; }, 120); });
+  row.addEventListener('pointercancel', clearNow);
+  row.addEventListener('pointerleave', clearNow);
+}
 function renderStatsList() {
   if (!profileData || !profileData.profileStats) return;
   const st = mergedStatsForScope();
@@ -14039,38 +14252,38 @@ function renderStatsList() {
   const statsLocked = !(me && me.pro);
   $('statsList').innerHTML = lines.map(([k, v]) => `<div class="stat-line"${k === '10-letter words' ? ' data-ten-letter="1"' : ''}${k === '2-letter words' ? ' data-two-letter="1"' : ''}${k === '3-letter words' ? ' data-three-letter="1"' : ''}${k === '50+ point words' ? ' data-fifty-plus="1"' : ''}${k === '100+ point words' ? ' data-hundred-plus="1"' : ''}${k === 'Bingos' ? ' data-bingos="1"' : ''}${k === 'Unique words' ? ' data-unique-words="1"' : ''}${k === 'Average game score' ? ' data-perf-chart="game"' : ''}${k === 'Average word score' ? ' data-perf-chart="word"' : ''}${k === 'Optimal word %' ? ' data-perf-chart="opt"' : ''}${k === 'Average Daily Puzzle' ? ' data-perf-chart="puzzle"' : ''}${k === 'Highest game score' ? ' data-highest-game="1"' : ''}${k === 'Highest word score' ? ' data-highest-word="1"' : ''}${k === 'Longest word' ? ' data-longest-word="1"' : ''}><span>${k}</span><b>${(statsLocked && gatedPerfKeys.includes(k)) ? lockSVG(22) : numify(v)}</b></div>`).join('');
   const tenRow = $('statsList').querySelector('[data-ten-letter]');
-  if (tenRow) tenRow.onclick = () => openTenLetterModal(st.tenLetterWords || []);
+  if (tenRow) { tenRow.onclick = () => openTenLetterModal(st.tenLetterWords || []); bindStatPress(tenRow); }
   // v295 (Jeff, Dec 14, 2026): the 50+ and 100+ rows open their
   // word lists in the same modal as the 10-letter row — same shape,
   // same row style, same tap-to-review. They look like every other
   // stat line, not links.
   const fiftyRow = $('statsList').querySelector('[data-fifty-plus]');
-  if (fiftyRow) fiftyRow.onclick = () => openWordListModal('50+ point words', st.wordsOver50List || [], { showScores: true, emptyText: 'No 50+ point words yet.' });
+  if (fiftyRow) { fiftyRow.onclick = () => openWordListModal('50+ point words', st.wordsOver50List || [], { showScores: true, emptyText: 'No 50+ point words yet.' }); bindStatPress(fiftyRow); }
   const hundredRow = $('statsList').querySelector('[data-hundred-plus]');
-  if (hundredRow) hundredRow.onclick = () => openWordListModal('100+ point words', st.wordsOver100List || [], { showScores: true, emptyText: 'No 100+ point words yet.' });
+  if (hundredRow) { hundredRow.onclick = () => openWordListModal('100+ point words', st.wordsOver100List || [], { showScores: true, emptyText: 'No 100+ point words yet.' }); bindStatPress(hundredRow); }
   // v298 (Jeff, Dec 14, 2026): the Bingos row opens its
   // list in the same modal as the 50+/100+ rows — same shape, same
   // row style, same tap-to-review, blue "+##" scores, and the
   // count as a subheading under the title.
   const bingoRow = $('statsList').querySelector('[data-bingos]');
-  if (bingoRow) bingoRow.onclick = () => openWordListModal('Bingos', st.bingosList || [], { showScores: true, subheading: (st.bingosList || []).length + ' bingos', emptyText: 'No bingos yet.' });
+  if (bingoRow) { bingoRow.onclick = () => openWordListModal('Bingos', st.bingosList || [], { showScores: true, subheading: (st.bingosList || []).length + ' bingos', emptyText: 'No bingos yet.' }); bindStatPress(bingoRow); }
   // v291: the 2/3-letter rows open the played-words list for that
   // length, in the current scope. They look like every other stat
   // line, not links — same as the 10-letter row.
   const twoRow = $('statsList').querySelector('[data-two-letter]');
-  if (twoRow) twoRow.onclick = () => openPlayedWords(2);
+  if (twoRow) { twoRow.onclick = () => openPlayedWords(2); bindStatPress(twoRow); }
   const threeRow = $('statsList').querySelector('[data-three-letter]');
-  if (threeRow) threeRow.onclick = () => openPlayedWords(3);
+  if (threeRow) { threeRow.onclick = () => openPlayedWords(3); bindStatPress(threeRow); }
   // v291: the Unique words row opens the Unique Words list, same
   // shape as the rows above.
   const uniqRow = $('statsList').querySelector('[data-unique-words]');
-  if (uniqRow) uniqRow.onclick = () => openUniqueWords();
+  if (uniqRow) { uniqRow.onclick = () => openUniqueWords(); bindStatPress(uniqRow); }
   // v304 (Jeff, Dec 15, 2026): the four average rows open ONE chart
   // each in the word-list overlay modal — the separate Performance
   // Charts page is gone. Tapping Optimal Word % opens just that
   // chart. They look like every other stat line, not links — same
   // as the 10-letter row.
-  document.querySelectorAll('#statsList [data-perf-chart]').forEach((row) => { row.onclick = () => openPerfChartModal(row.dataset.perfChart); });
+  document.querySelectorAll('#statsList [data-perf-chart]').forEach((row) => { row.onclick = () => openPerfChartModal(row.dataset.perfChart); bindStatPress(row); });
   // v334 (Jeff, Dec 21, 2026 — Achievements + Puzzle Quest row):
   // Average Daily Puzzle + Puzzle Quest + Achievements live in
   // their OWN block below the main board — a second .stats-board
@@ -14086,11 +14299,15 @@ function renderStatsList() {
     const stAgg = mergedStatsForScope('aggregate') || st;
     fixedEl.innerHTML = `<div class="stat-line" data-perf-chart="puzzle"><span>Average Daily Puzzle</span><b>${(statsLocked && gatedPerfKeys.includes('Average Daily Puzzle')) ? lockSVG(22) : numify(fmt1(stAgg.avgPuzzleScore) + '%')}</b></div><div class="stat-line stat-line-clickable" data-puzzle-quest="1"><span>Puzzle Quest</span><b>${questCurrentLevelLabel()}</b></div><div class="stat-line stat-line-clickable" data-achievements="1"><span>Achievements</span><b>${achEarned.size}</b></div>`;
     const pRow = fixedEl.querySelector('[data-perf-chart]');
-    if (pRow) pRow.onclick = () => openPerfChartModal('puzzle');
+    if (pRow) { pRow.onclick = () => openPerfChartModal('puzzle'); bindStatPress(pRow); }
     const qRow = fixedEl.querySelector('[data-puzzle-quest]');
-    if (qRow) qRow.onclick = () => { const qs = questState(); const f = questFarthestNode(qs); /* v336 (Jeff, Dec 21, 2026): farthest can sit past the last existing world ("3.1" once the Yeti is beaten) — World 3 has no map, so clamp the tap to the highest existing world with the boss node selected: the knight stands at the boss node and the permanent World 2 chevron is visible at the top. Never set qs.world = 3 (questState normalizes world to 1|2, so an unclamped write would land the player back on World 1). */ if (f.world > 2) { qs.world = 2; qs.selected = 10; } else { qs.world = f.world; qs.selected = f.node; } questProfileReturn = { at: Date.now() }; questWrite(qs); openQuestMap(); };
+    // v337 (Jeff, Dec 21, 2026 — item 2): the frontier selection
+    // lives in questEnterMap, so every outside entry (home button,
+    // this row) lands on the furthest unsolved node. This tap only
+    // starts the 30s return-to-profile clock (v335).
+    if (qRow) { qRow.onclick = () => { questProfileReturn = { at: Date.now() }; questEnterMap(); }; bindStatPress(qRow); }
     const aRow = fixedEl.querySelector('[data-achievements]');
-    if (aRow) aRow.onclick = () => openAchievementsModal();
+    if (aRow) { aRow.onclick = () => openAchievementsModal(); bindStatPress(aRow); }
   }
   // Click a record word to open its board (v128, item 6): the stats
   // know which game and move each record word came from, so the row
@@ -14101,25 +14318,29 @@ function renderStatsList() {
   // v212 item 15: tap the Highest Game Score row to open that
   // game in review — the same replay UI Game History opens, at the
   // final board. The stats know which game the number came from
-  // (highestGameScoreGameId, server-side; null when the best game
-  // is an unsynced local game or a pre-v212 game with no stored
-  // id), so a row with no stored game stays plain text — never a
-  // dead tap. Only this row is tappable; the other stat rows are
-  // unchanged.
+  // (highestGameScoreGameId, server-side, or a 'local:<offlineId>'
+  // ref when the best game is an unsynced local game — v337 opens
+  // that from the phone's own outbox record; null only for a
+  // pre-v212 game with no stored id), so a row with no stored game
+  // stays plain text — never a dead tap. Only this row is tappable;
+  // the other stat rows are unchanged.
   const hgRow = $('statsList').querySelector('[data-highest-game]');
   if (hgRow && st.highestGameScoreGameId) {
     hgRow.classList.add('stat-line-clickable');
     hgRow.onclick = () => openStatGameBoard(st.highestGameScoreGameId);
+    bindStatPress(hgRow);
   }
   const hiRow = $('statsList').querySelector('[data-highest-word]');
   if (hiRow && st.highestWordGameId) {
     hiRow.classList.add('stat-line-clickable');
     hiRow.onclick = () => openStatWordBoard(st.highestWordGameId, st.highestWordMoveIndex, st.highestWord);
+    bindStatPress(hiRow);
   }
   const loRow = $('statsList').querySelector('[data-longest-word]');
   if (loRow && st.longestWordGameId) {
     loRow.classList.add('stat-line-clickable');
     loRow.onclick = () => openStatWordBoard(st.longestWordGameId, st.longestWordMoveIndex, st.longestWord);
+    bindStatPress(loRow);
   }
   // v175: warm the cache for both record games now, while the user
   // is still reading the stats — the tap then opens the review with
@@ -14635,7 +14856,12 @@ function openWordListModal(title, words, opts) {
       // review can't scroll anyway, and the exit path re-locks when
       // the modal reopens.
       closeTenLetterModal();
-      openStatWordBoard(Number(el.dataset.game), el.dataset.move ? Number(el.dataset.move) : null, el.dataset.word || el.textContent, returnModal);
+      // v337 (Jeff, Dec 21, 2026 — item 1): the game id rides raw,
+      // not through Number() — a local record's id is the string
+      // 'local:<offlineId>' and Number() would destroy it (NaN).
+      // A server id arrives as a numeric string and still works:
+      // openReviewForGame fetches /api/games/<id> with it as-is.
+      openStatWordBoard(el.dataset.game, el.dataset.move ? Number(el.dataset.move) : null, el.dataset.word || el.textContent, returnModal);
     };
   });
   // v175: warm the cache for these games too (first 10), same as the
@@ -14690,7 +14916,52 @@ const statWordGameCache = {};
 // map enters the review in the same tick — no await in the path
 // at all. The promise cache above stays for in-flight dedup.
 const statWordGameResolved = {};
+// v337 (Jeff, Dec 21, 2026 — item 1): resolve a 'local:<offlineId>'
+// game id to its outbox record. The in-memory pending list is the
+// fast path (the stats merge reads the same records); the store
+// lookup covers a record the in-memory list has not picked up yet.
+// Only 'finished' records are ever referenced — rejected ones never
+// merge into stats, so they never carry a review target.
+function localGameRecord(gameId) {
+  const off = String(gameId).slice('local:'.length);
+  for (const r of (pendingOutboxRecs || [])) if (r && r.offlineId === off) return r;
+  return null;
+}
+async function loadLocalGameRecord(gameId) {
+  const hit = localGameRecord(gameId);
+  if (hit) return hit;
+  try {
+    const off = String(gameId).slice('local:'.length);
+    const all = await offlineStoreGetAll();
+    for (const r of (all || [])) if (r && r.offlineId === off) return r;
+  } catch {}
+  return null;
+}
+// The review game object for a local record: a deep copy (the review
+// must never mutate the outbox record), premiums re-attached like
+// openPastGameLocalDetail, and the per-move rack log so the replay
+// deck works (v215). Null when the record holds no game — the
+// caller then takes the failure path, never a dead review.
+function prepareLocalReviewGame(rec) {
+  const g = rec && rec.game;
+  if (!g) return null;
+  const copy = JSON.parse(JSON.stringify(g));
+  if (copy.board && copy.premiums) { try { copy.board.__premiums = copy.premiums; } catch {} }
+  copy._reviewPlays = (rec.plays || []).slice();
+  return copy;
+}
+function enterReviewForLocalGame(rec, moveIndex, origin) {
+  const g = prepareLocalReviewGame(rec);
+  if (!g) return;
+  enterReviewForGame(g, moveIndex, origin);
+  // enterReviewForGame deep-copies again (JSON drops __premiums) —
+  // re-attach on the live game object, as openPastGameLocalDetail does.
+  if (game && game.board && game.premiums) { try { game.board.__premiums = game.premiums; } catch {} }
+}
 function prefetchStatWordGame(gameId) {
+  // v337: a local game never fetches — its record is already on the
+  // phone. (A server id keeps the old prefetch below.)
+  if (isLocalGameId(gameId)) return;
   if (!gameId || statWordGameCache[gameId] || isOffline()) return;
   const ids = Object.keys(statWordGameCache);
   // v299: cap raised 30 → 150 — a word-list modal now warms ALL
@@ -14749,10 +15020,32 @@ function openReviewForGame(gameId, moveIndex, origin, returnModal, onFail) {
   // cold load still in flight from a review the user already left
   // can never paint its game over the new review.
   const seq = ++reviewEntrySeq;
-  const warm = statWordGameResolved[gameId];
-  if (warm) { enterReviewForGame(warm, moveIndex, origin); return; }
   const fill = (g) => { if (!g || seq !== reviewEntrySeq || !reviewMode) return; applyReviewGame(g, moveIndex); };
   const fail = () => { if (seq !== reviewEntrySeq || !reviewMode) return; reviewMode = false; reviewReturnModal = null; clearReplay(); unlockBodyScroll('tenLetterModal'); if (onFail) onFail(); else openPastGames(); };
+  // v337 (Jeff, Dec 21, 2026 — item 1): a 'local:<offlineId>' game
+  // lives in the phone's outbox, not on the server — open it from
+  // the record itself, never via /api/games/:id. A record that is
+  // gone (synced and deleted between the stats render and the tap,
+  // or otherwise unrecoverable) takes the failure path — the row
+  // that led here only exists while the record does, so this is the
+  // stale-tap guard, not a path a live row can hit.
+  if (isLocalGameId(gameId)) {
+    const rec = localGameRecord(gameId);
+    if (rec) { enterReviewForLocalGame(rec, moveIndex, origin); return; }
+    // Not in memory: cold entry, then the store lookup behind it.
+    enterReviewForGame(null, moveIndex, origin);
+    loadLocalGameRecord(gameId).then((r) => {
+      if (!r) { fail(); return; }
+      const g = prepareLocalReviewGame(r);
+      if (!g) { fail(); return; }
+      if (seq !== reviewEntrySeq || !reviewMode) return;
+      applyReviewGame(g, moveIndex);
+      if (game && game.board && game.premiums) { try { game.board.__premiums = game.premiums; } catch {} }
+    }).catch(() => fail());
+    return;
+  }
+  const warm = statWordGameResolved[gameId];
+  if (warm) { enterReviewForGame(warm, moveIndex, origin); return; }
   const loadBehind = () => { api(`/api/games/${gameId}`).then((g) => { if (g) { statWordGameResolved[gameId] = g; statWordGameCache[gameId] = Promise.resolve(g); } fill(g); }).catch(fail); };
   const prefetched = statWordGameCache[gameId];
   if (prefetched) {

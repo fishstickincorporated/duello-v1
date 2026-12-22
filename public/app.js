@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 338;
+const APP_VERSION = 339;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -855,21 +855,6 @@ function questUnlocked(s, world) {
   for (let n = 1; n <= 10; n++) if (!done.includes(n)) return n;
   return 10; // everything beaten — the boss stays replayable
 }
-// v337 (Jeff, Dec 21, 2026 — item 2): the frontier node OF ONE
-// WORLD — the first unsolved node in that world (questUnlocked).
-// A world with nothing solved fronts on node 1; a fully solved
-// world fronts on its boss (node 10, replayable) — the same "last
-// node" the all-solved clamp uses in questSelectFrontier. Chevron
-// travel lands here, not always node 1 / the boss, so returning
-// to a half-solved world lands on the player's progress instead
-// of behind it. (It agrees with the cross-world frontier wherever
-// that world is the frontier world: if the destination world is
-// half-solved, its first unsolved node IS the cross-world
-// frontier; if it is fully solved, the cross-world frontier has
-// already climbed past it and the clamp lands on this boss.)
-function questWorldFrontier(s, world) {
-  return questUnlocked(s, world);
-}
 // v335 (Jeff, Dec 21, 2026 — item 2): the farthest unlocked node
 // across ALL worlds — the first unsolved node in the furthest
 // world reached. A world is reached once the previous world's
@@ -1362,11 +1347,11 @@ function renderQuestMap(knightAtLevel) {
         hapticLight();
         // v330: the knight hops down the extension off the bottom
         // edge AS the clouds come in.
-        // v337 (Jeff, Dec 21, 2026 — item 2): travel lands on
-        // World 1's frontier node — the boss in every reachable
-        // state (Caesar beaten is the gate to World 2), the first
-        // unsolved node otherwise — not always the boss.
-        questCloudToWorld(1, questWorldFrontier(questState(), 1), null, { exitHop: 'down' });
+        // v339 (Jeff, Dec 21, 2026): travel lands on World 1
+        // node 1 — the world's entrance — not its frontier
+        // node (the boss in every reachable state: Caesar
+        // beaten is the gate to World 2).
+        questCloudToWorld(1, 1, null, { exitHop: 'down' });
       });
       dg.appendChild(dh);
       g.appendChild(dg);
@@ -1533,11 +1518,10 @@ function renderQuestMap(knightAtLevel) {
           hapticLight();
           // v330: the knight hops up the path off the top edge AS
           // the clouds come in.
-          // v337 (Jeff, Dec 21, 2026 — item 2): travel lands on
-          // World 2's frontier node — the first unsolved node
-          // there (node 1 when untouched, the boss when fully
-          // solved) — not always node 1.
-          questCloudToWorld(2, questWorldFrontier(questState(), 2), null, { exitHop: 'up' });
+          // v339 (Jeff, Dec 21, 2026): travel lands on World 2
+          // node 1 — the world's entrance — not its frontier
+          // node (the boss when fully solved).
+          questCloudToWorld(2, 1, null, { exitHop: 'up' });
         });
         cg.appendChild(ch);
         g.appendChild(cg);
@@ -1681,16 +1665,16 @@ function questKnightNode() {
 // Up entrance (onto World 2 node 1 from below): vertical, up the
 // path extension from (328,960) — 260px below the node, fully
 // off-screen — to (328,700).
-// Down entrance (onto the World 1 boss from above): down the forest
+// Down entrance (onto World 1 node 1 from above, v339): down the forest
 // path curve past Caesar, which curves up-right to the top edge —
 // NOT a straight vertical drop.
 function questHopEnterUp(done, target) {
-  // v337 (Jeff, Dec 21, 2026 — item 2): the entrance ends on the
-  // landing node (target), not always node 1 — chevron travel
-  // lands on the destination world's frontier node, so the knight
-  // walks in from below node 1 and on up the path to it. The
-  // off-screen tail is unchanged, so the first visible pixel still
-  // lands at ~2000ms; the whole entrance is still 1.5s total
+  // v339 (Jeff, Dec 21, 2026): the entrance ends on the
+  // landing node (target) — chevron travel lands on node 1,
+  // the destination world's entrance, so the knight walks in
+  // from below node 1 and stops there. The off-screen tail is
+  // unchanged, so the first visible pixel still lands at
+  // ~2000ms; the whole entrance is still 1.5s total
   // (1500 / hops), 3 hops per node traversed, like every hop.
   // target defaults to 1 (the post-boss ending's first arrival).
   const wps = [[328,960],[328,865],[328,800],[328,700]];
@@ -1703,12 +1687,11 @@ function questHopEnterUp(done, target) {
   questHopWaypoints(wps, 1500 / Math.max(1, wps.length - 1), () => { renderQuestMap(); if (done) done(); });
 }
 function questHopEnterDown(done, target) {
-  // v337 (Jeff, Dec 21, 2026 — item 2): the entrance ends on the
-  // landing node (target), not always the boss — the down chevron
-  // lands on World 1's frontier node (the boss in every reachable
-  // state: Caesar beaten is the gate to World 2). Walks in down
-  // the forest path curve past Caesar, then on down the path to
-  // the target. Same 1.5s-total rule as the up entrance.
+  // v339 (Jeff, Dec 21, 2026): the entrance ends on the
+  // landing node (target) — the down chevron lands on World 1
+  // node 1, the world's entrance. Walks in down the forest
+  // path curve past Caesar, then on down the path to the
+  // target. Same 1.5s-total rule as the up entrance.
   // target defaults to 10 (the boss).
   const wps = [[372,-165],[369,-50],[361,50],[320,165]];
   const t = (target == null ? 10 : target);
@@ -1816,11 +1799,10 @@ function questCloudToWorld(world, landingNode, done, opts) {
   // down leg ~870ms in.
   const enterAt = world === 2 ? 1850 : 1150;
   setTimeout(() => {
-    // v337 (Jeff, Dec 21, 2026 — item 2): the entrance hop ends
+    // v339 (Jeff, Dec 21, 2026): the entrance hop ends
     // on the landing node (questCloudToWorld's landingNode —
-    // the destination world's frontier node on chevron travel,
-    // node 1 on the post-boss ending's first arrival), not
-    // always node 1 / the boss.
+    // node 1 on chevron travel, node 1 on the post-boss
+    // ending's first arrival), not always the boss.
     if (world === 2) questHopEnterUp(() => { questWorldTravel = false; if (done) done(); }, landingNode);
     else questHopEnterDown(() => { questWorldTravel = false; if (done) done(); }, landingNode);
   }, enterAt);

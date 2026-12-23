@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 343;
+const APP_VERSION = 344;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -6383,11 +6383,13 @@ function startSearching() {
   cancelSearch();
   searchingActive = true;
   show('searchingScreen');
-  // Play Online (v123, item 4; v171: 5s): 5 seconds of real-person search.
+  // Play Online (v123, item 4; v171: 5s; v344, Jeff Dec 22, 2026:
+  // 2s — with ~9 real users a real match is rare, so a long wait
+  // mostly burns time before the persona fallback anyway).
   // The queue is polled once a second; a match joins the human game
-  // at once. No match in 5s -> a persona is assigned (one of the 500
+  // at once. No match in 2s -> a persona is assigned (one of the 500
   // fake "human" players), and the game counts as human stats.
-  const SEARCH_MS = 5000, POLL_MS = 1000;
+  const SEARCH_MS = 2000, POLL_MS = 1000;
   let searchStartedAt = 0;
   // Offline (v107): a persona opponent cannot be found without a
   // connection, so the screen says so plainly instead of pretending
@@ -6410,7 +6412,7 @@ function startSearching() {
     if (isOffline()) { waitForConnection(); return; }
     try {
       // v343: bound each poll — a hung search POST must not stall
-      // the 5s deadline forever (api() has no timeout of its own).
+      // the 2s deadline forever (api() has no timeout of its own).
       // A late reply is ignored; the next poll still finds a
       // pending match through the server-side queue.
       const r = await Promise.race([
@@ -6954,6 +6956,22 @@ async function startGame(bot, personaId) {
   return true;
 }
 async function endCountdown() {
+  // v344 (Dec 22, 2026): the countdown belongs to the game that
+  // started it (countdownGameId, stamped in startCountdown). Leaving
+  // that game — Home, a review, another game — never cancels the
+  // timer, so it can fire after `game` has changed; without this
+  // guard it reset the CURRENT game's clocks to 4:00 and POSTed
+  // /start for it. That is exactly what killed the v344 shot-clock
+  // review tap in the full probe: a stale persona-game countdown
+  // fired mid-review, the finished game's clocks reset, the timeout
+  // step vanished (total 4 -> 3), and Optimal disabled. A stale
+  // countdown is a no-op: hide the overlay and bail before touching
+  // any game.
+  if (!game || !countdownGameId || game.id !== countdownGameId) {
+    countdownActive = false;
+    try { $('countdownOverlay').classList.add('hidden'); $('gameScreen').classList.remove('counting'); } catch {}
+    return;
+  }
   clearByoyomi(); byoyomiEnding = false; byoyomiLastSide = null; // v157: a new game starts with no countdown (v259: the ending guard and last side reset too).
   if (countdownEndTimer) { clearTimeout(countdownEndTimer); countdownEndTimer = null; }
   // v286 (Jeff, Dec 11, 2026): the reveal is INSTANT at countdown
@@ -7037,6 +7055,7 @@ function startCountdown(targetMs) {
   if (syncFallbackTimer) { clearTimeout(syncFallbackTimer); syncFallbackTimer = null; }
   if (syncPollTimer) { clearTimeout(syncPollTimer); syncPollTimer = null; }
   waitingForSync = false;
+  countdownGameId = game && game.id; // v344: the countdown belongs to this game (see endCountdown).
   countdownActive = true; countdownTargetMs = targetMs; countdownPaused = false; countdownPausedRemainingMs = 0;
   $('gameScreen').classList.add('counting');
   // Re-render so the rack is blank slots (and controls disabled) during
@@ -7229,7 +7248,17 @@ function replayClocksAt(n) {
   const log = (game && game.moveLog) || [];
   // v334: the timeout step shows YOUR clock at 0:00 and the
   // opponent's clock as it stood when your clock expired.
-  if (reviewIsTimeoutStep(n)) return { human: 0, bot: reviewTimeoutBotClock() };
+  // v344: on the shot-clock step it is the other way round — the
+  // opponent's main clock is the one at 0 and yours is whatever it
+  // had left at game end. The final clocks ARE the timeout-moment
+  // clocks here (the game ends the instant your 9s expires, so
+  // nothing drains after it) — no capture is needed, unlike the
+  // v334 step where the opponent's clock kept running through the
+  // sequence that followed your timeout.
+  if (reviewIsTimeoutStep(n)) {
+    if (reviewTimeoutIsShotClock()) return { human: (game.clocks && typeof game.clocks.human === 'number') ? game.clocks.human : 0, bot: 0 };
+    return { human: 0, bot: reviewTimeoutBotClock() };
+  }
   const total = log.length;
   if (n === 0) return { human: 240000, bot: 240000 };
   if (n >= total) {
@@ -7762,14 +7791,26 @@ function reviewBoardHint() {
   // on the opponent's steps the button is disabled and a tap does
   // nothing (your rack does not apply there). The revealed branch
   // above runs first, so Hide always works.
-  const hm = (game.moveLog || [])[n - 1];
-  if (!hm || hm.side !== 'human') return;
-  // v217: the optimal was already played at this step — the button
-  // is disabled (see renderReplay) and a tap does nothing; there
-  // is nothing to reveal (the optimal tiles are already on the
-  // board). The revealed branch above runs first, so Hide always
-  // works.
-  if (replayMoveIsOptimal(n)) return;
+  // v344 (Jeff, Dec 22, 2026 — shot-clock timeout step): a timeout
+  // step has no moveLog entry of its own (n = log.length + 1), so
+  // the hm check below returned before revealing anything — the
+  // Optimal button looked live (renderReplay enables it, and the
+  // bubble shows the score) but the tap did nothing. A timeout step
+  // is always YOUR step (it exists only when you ran out of time —
+  // main clock or shot clock), so the move-ownership check is
+  // skipped there; the reveal runs off reviewOptimalMove, which
+  // already handles the timeout step. (v334 gap — P10 never tapped
+  // the button, only checked it was enabled with a move behind it.)
+  if (!reviewIsTimeoutStep(n)) {
+    const hm = (game.moveLog || [])[n - 1];
+    if (!hm || hm.side !== 'human') return;
+    // v217: the optimal was already played at this step — the button
+    // is disabled (see renderReplay) and a tap does nothing; there
+    // is nothing to reveal (the optimal tiles are already on the
+    // board). The revealed branch above runs first, so Hide always
+    // works.
+    if (replayMoveIsOptimal(n)) return;
+  }
   // v317 (Jeff, Dec 17, 2026): Reveal Optimal Words is a Pro
   // feature. A Free user tapping Optimal here gets just the Pro
   // banner over the review instead of the reveal — going Pro there
@@ -7819,8 +7860,16 @@ function reviewBoardHint() {
 // clock expired, an EMPTY move line, and a functional Optimal
 // button (the move you missed). NOT when the game ended because
 // no possible moves remained (then the last played move is the
-// true end), and NOT when only the opponent timed out (your clock
-// above 0 at the end), and NOT on a forfeit/abandonment/leave.
+// true end), and NOT on a forfeit/abandonment/leave.
+// v344 (Jeff, Dec 22, 2026 — shot-clock timeout step): the same
+// step when YOUR 9s shot clock expired — the opponent's main clock
+// hit 0, you held the countdown, it ran out. Then your clock shows
+// what it had left, the opponent's shows 0:00, and your shot-clock
+// badge shows 0. (The v334 "NOT when only the opponent timed out"
+// line is superseded for this case: a shot-clock expiry IS your
+// time running out. A game that ended another way with the
+// opponent's clock at 0 — forfeit, no-moves, Final score — still
+// gets no step; the reason check is what separates them.)
 // The step is the last step (log.length + 1); the review opens at
 // the last played move as before, and you step right once to it.
 // A game with no moves at all has no step (there is no last played
@@ -7833,8 +7882,24 @@ function reviewHasTimeoutStep() {
   if (last && last.passed && last.noMoves) return false;
   if (game.reason === 'By forfeit' || game.reason === 'By abandonment.' || (typeof game.reason === 'string' && game.reason.endsWith('left the game.'))) return false;
   const fc = game.clocks || {};
-  if (!(typeof fc.human === 'number' && fc.human <= 0)) return false;
-  return true;
+  if (typeof fc.human === 'number' && fc.human <= 0) return true;
+  // v344 (Jeff, Dec 22, 2026 — shot-clock timeout step): your 9s
+  // expired. The opponent's main clock hit 0 (so you held the
+  // countdown) and your 9s ran out — the game reason is 'Shot clock
+  // expired' and the opponent's clock is the one at 0 while yours
+  // is still above 0. The reason check matters: 'Final score' /
+  // 'No possible moves' with the same clock pattern are not a
+  // timeout, and neither is a forfeit (excluded above).
+  if (game.reason === 'Shot clock expired' && typeof fc.bot === 'number' && fc.bot <= 0 && typeof fc.human === 'number' && fc.human > 0) return true;
+  return false;
+}
+// v344: true when the timeout step is the shot-clock kind (your 9s
+// expired) rather than the v334 main-clock kind (your 4:00 hit 0).
+// Only meaningful on a timeout step — reviewHasTimeoutStep is the
+// gate, so its guards already hold here.
+function reviewTimeoutIsShotClock() {
+  const fc = (game && game.clocks) || {};
+  return !!game && game.reason === 'Shot clock expired' && typeof fc.bot === 'number' && fc.bot <= 0 && typeof fc.human === 'number' && fc.human > 0;
 }
 function reviewTotalSteps() {
   const log = (game && game.moveLog) || [];
@@ -8761,7 +8826,12 @@ function renderReviewByoyomi(n) {
   // ended mid-countdown, so no move step's byoyomi marker applies.
   // The entry lookup above would surface the last move's marker
   // instead, so the timeout step is handled here.
-  if (reviewIsTimeoutStep(n)) { side = 'bot'; secs = 9; }
+  // v344: on the shot-clock step YOUR countdown expired, so the
+  // badge shows 0 on your side — the number Jeff asked for.
+  if (reviewIsTimeoutStep(n)) {
+    if (reviewTimeoutIsShotClock()) { side = 'human'; secs = 0; }
+    else { side = 'bot'; secs = 9; }
+  }
   else if (entry && typeof entry.byoyomi === 'number' && entry.byoyomi >= 1 && entry.byoyomi <= 9) {
     side = entry.side; secs = entry.byoyomi;
   } else if (rc.human <= 0 && rc.bot > 0 && entry && !entry.passed && entry.side === 'bot') {
@@ -8835,7 +8905,7 @@ async function endByoyomiGame() {
     renderGame();
   }
 }
-let countdownInterval = null, countdownEndTimer = null, countdownActive = false;
+let countdownInterval = null, countdownEndTimer = null, countdownActive = false, countdownGameId = null;
 // Countdown pause (v107): the absolute target, and the remaining time
 // saved when the app hides mid-countdown so it resumes on return.
 let countdownTargetMs = 0, countdownPaused = false, countdownPausedRemainingMs = 0;
@@ -11466,7 +11536,7 @@ function cancelCountdown() {
   if (countdownEndTimer) { clearTimeout(countdownEndTimer); countdownEndTimer = null; }
   if (syncFallbackTimer) { clearTimeout(syncFallbackTimer); syncFallbackTimer = null; }
   waitingForSync = false;
-  countdownActive = false; countdownPaused = false; countdownPausedRemainingMs = 0;
+  countdownActive = false; countdownPaused = false; countdownPausedRemainingMs = 0; countdownGameId = null;
   try { $('gameScreen').classList.remove('counting'); $('countdownOverlay').classList.add('hidden'); } catch {}
 }
 // True when an offline game was actually played: a move was made (human

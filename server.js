@@ -1444,7 +1444,7 @@ async function profileStatsFor(userId) {
   // The three averages below window over the most recent 30 games
   // in that order (v292, Jeff Dec 14, 2026: was 100); every other
   // stat stays all-time.
-  const rows = (await q("SELECT id, state, bot_type, updated_at FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='finished' ORDER BY updated_at DESC", [userId])).rows;
+  const rows = (await q("SELECT id, state, bot_type, client_game_id, created_at, updated_at FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='finished' ORDER BY updated_at DESC", [userId])).rows;
   function empty() { return { gamesPlayed: 0, wins: 0, losses: 0, draws: 0, avgGameScore: 0, highestGameScore: 0, highestGameScoreGameId: null, avgWordScore: 0, highestWordScore: 0, highestWord: '', highestWordGameId: null, highestWordMoveIndex: null, longestWord: '', longestWordLen: 0, longestWordGameId: null, longestWordMoveIndex: null, optimalMoves: 0, totalMoves: 0, optimalPct: 0, avgPuzzleScore: 0, uniqueWords: 0, uniqueWordsList: [], uniqueWordsListNoFish: [], uniqueWordsFirstPlayed: {}, uniqueTwoLetter: 0, uniqueThreeLetter: 0, twoLetterWords: [], threeLetterWords: [], wordsOver50: 0, wordsOver100: 0, wordsOver50List: [], wordsOver100List: [], bingos: 0, bingosList: [], tenLetterWords: [], tenLetterWordCount: 0, dictTwoLetter: [], dictThreeLetter: [] }; }
   // Record-word provenance (v128, item 6): which game and which move
   // a record word came from, so tapping it can open that board at
@@ -1497,7 +1497,17 @@ async function profileStatsFor(userId) {
       g.id = r.id;
       // v292: finish time (ms) for the Performance Charts series —
       // updated_at is the most-recently-finished order above.
-      g.finishedAtMs = r.updated_at ? new Date(r.updated_at).getTime() : 0;
+      // v344 (Jeff, Dec 22, 2026 — first-played only): for a
+      // synced offline game the row's updated_at is the SYNC time,
+      // not the finish — the sync INSERT writes the client's true
+      // finish (b.finishedAt) into created_at and leaves
+      // updated_at at its now() default, so a game that sat
+      // unsynced for days dated every word at the sync. A synced
+      // row (client_game_id set) finishes at created_at; an online
+      // row finishes at its last save (updated_at). Fall back to
+      // updated_at whenever created_at is missing or unparseable.
+      const syncFinMs = r.client_game_id && r.created_at ? new Date(r.created_at).getTime() : 0;
+      g.finishedAtMs = (syncFinMs > 0 ? syncFinMs : (r.updated_at ? new Date(r.updated_at).getTime() : 0));
       gs.push(g);
     }
     // v227: the 30-window for the averages (v292: was 100). gs is
@@ -1652,7 +1662,8 @@ async function profileStatsFor(userId) {
           }
           uniq.add(w.word);
           // v336: first-played date for the sort — the game's
-          // finished time (finishedAtMs, from updated_at). A game
+          // finished time (finishedAtMs: created_at for synced
+          // rows, updated_at otherwise — v344). A game
           // with no usable date leaves the word dateless (unknown)
           // rather than stamping 0.
           const fpT = g.finishedAtMs || 0;

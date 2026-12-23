@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 344;
+const APP_VERSION = 345;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -241,6 +241,17 @@ const API_NO_RETRY = ['/api/signup', '/api/auth/request-code', '/api/auth/reques
 // to the cached one, so the cached body IS the current body —
 // even across account switches. Bodies are deep-copied on store
 // and on return so no caller can mutate the cached copy.
+// v345 (Jeff, Dec 23, 2026 — stale profile): the fetch ALSO
+// carries cache: 'no-store' below. The ETag dance is the app's
+// own cache and still works (unchanged polls still 304 at ~0
+// bytes) — but the WKWebView HTTP cache must never serve a stored
+// /api/me (or /api/leaderboard) without revalidating: Jeff's phone
+// sat on a ~Dec 20 profile snapshot for three days (Unique Words
+// 1,835 vs the server's 1,919, header average 81.4% vs 82.2%,
+// leaderboard gem missing) while every refresh path believed it
+// had fresh data. no-store takes the browser cache out of the
+// loop for live data entirely; static assets never go through
+// api(), so shell/dictionary caching is untouched.
 const apiEtagCache = {};
 async function api(path, opts = {}) {
   const base = String(path).split('?')[0];
@@ -250,7 +261,7 @@ async function api(path, opts = {}) {
   for (let attempt = 0; ; attempt++) {
     let r, j;
     try {
-      r = await fetch(API_BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}), ...(isGet && apiEtagCache[path] ? { 'If-None-Match': apiEtagCache[path].etag } : {}) } });
+      r = await fetch(API_BASE + path, { ...opts, cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}), ...(isGet && apiEtagCache[path] ? { 'If-None-Match': apiEtagCache[path].etag } : {}) } });
       // 304: the server says the body is unchanged — reuse the
       // cached copy (deep copy, so callers cannot mutate it).
       if (r.status === 304 && isGet && apiEtagCache[path]) { scheduleDrain(); return JSON.parse(JSON.stringify(apiEtagCache[path].body)); }
@@ -384,13 +395,25 @@ function puzzleSavePlay(dateKey, placements, score) {
   // ids record silently — there are no post-game banners for
   // puzzles (banners are for games only, over the stat window).
   try { achNoteEarned(achBackfillFromPuzzles()); } catch {}
-  if (isNewBest && token && !isOffline()) api('/api/daily-puzzle/solve', { method: 'POST', body: JSON.stringify({ date: dateKey, placements: moves[dateKey] || undefined, solvedAt: times[dateKey], bestScore: score }) }).catch(() => {});
   // v308: a new best changes the Average Daily Puzzle — refresh the
   // profile stats in the background so the tab shows it. The first
   // solve of the day is always a new best, so this also covers a
   // fresh completion; a worse word changes nothing, so it refreshes
   // nothing. Fire-and-forget, shared in-flight.
-  if (isNewBest) { try { refreshProfileStats(); } catch {} }
+  // v345 (Jeff, Dec 23, 2026 — header still 81.4% after a 100%
+  // solve): the solve POST and the refresh BOTH fired fire-and-
+  // forget, so the GET could land before the POST and the header
+  // showed the pre-solve average until the next warm — his phone
+  // sat three solves stale. The refresh now runs AFTER the POST
+  // settles, so the GET necessarily sees the new solve and the
+  // header ticks as soon as the puzzle is finished. A failed POST
+  // still refreshes (harmless — the solve syncs on the next drain
+  // and that refresh picks it up).
+  if (isNewBest && token && !isOffline()) {
+    api('/api/daily-puzzle/solve', { method: 'POST', body: JSON.stringify({ date: dateKey, placements: moves[dateKey] || undefined, solvedAt: times[dateKey], bestScore: score }) })
+      .then(() => { try { refreshProfileStats(); } catch {} })
+      .catch(() => { try { refreshProfileStats(); } catch {} });
+  } else if (isNewBest) { try { refreshProfileStats(); } catch {} }
   return isNewBest;
 }
 // v191: a day's best percentage — best score / that day's optimal,
@@ -14238,8 +14261,16 @@ async function refreshProfileStats() {
     // A warm that started before the last pro toggle resolves with
     // the pre-toggle pro value — it must not overwrite me.pro.
     const startedAt = Date.now();
+    // v345 (Jeff, Dec 23, 2026 — stale profile): a hung /api/me
+    // used to wedge this warm forever — api() has no timeout, and
+    // every later refresh joins the stuck in-flight promise, so
+    // profileData froze for the session. Abort after 20s so the
+    // guard clears (the finally below) and the next refresh retries
+    // instead of joining a dead promise.
+    const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const warmTimer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch {} }, 20000) : null;
     let d = null;
-    try { d = await api('/api/me'); } catch { return; }
+    try { d = await api('/api/me', ctrl ? { signal: ctrl.signal } : {}); } catch { return; } finally { if (warmTimer) clearTimeout(warmTimer); }
     if (!d || !d.user) return;
     profileData = d; me = d.user;
     if (lastProToggleAt > 0 && startedAt < lastProToggleAt) me.pro = lastProTogglePro;
@@ -15627,12 +15658,16 @@ function openProfileTab() {
     renderProfileUI();
   } else {
     drawEloChart();
-    // v338/v341 (Jeff, Dec 21/22, 2026): a stale profileData map
-    // makes the Unique Words sorts do nothing. Warm fresh stats in
-    // the background so the map is there when the list opens (the
-    // screen itself also heals on open; this just gets there first).
-    // Fire-and-forget.
-    try { if (uniqueWordsMapStale()) refreshProfileStats().catch(() => {}); } catch {}
+    // v345 (Jeff, Dec 23, 2026 — stale profile): the warm used to
+    // run ONLY when uniqueWordsMapStale() fired — a fully-dated-
+    // but-wrong map never warmed, so the profile tab (Average
+    // Daily Puzzle header included) sat on a days-old snapshot.
+    // Warm fresh stats in the background on EVERY tab open so the
+    // map — and the header — are current when the list opens (the
+    // screen itself also heals on open; this just gets there
+    // first). Fire-and-forget; the v334 ETag makes an unchanged
+    // fetch ~0 bytes.
+    try { refreshProfileStats().catch(() => {}); } catch {}
   }
 }
 $('tabProfile').onclick = openProfileTab;
@@ -17271,6 +17306,13 @@ async function runUniqueWordsSearch() {
 // "the sorts aren't doing anything" (repro R5b: 1 of 4 dated, 0
 // fetches, Newest == Oldest == A-Z). A genuinely-dateless minority
 // stays above the threshold, so a fresh full map never refetches.
+// v345 (Jeff, Dec 23, 2026): this check no longer GATES anything —
+// a fully-dated-but-WRONG cached map passes it and never refetched,
+// which is exactly Jeff's build-286 state (server map proved right
+// Dec 23). The Unique Words heal and the profile-tab warm now run
+// on every open; the function stays as the documented definition
+// of "stale" (and the probe still asserts it for the partial-map
+// state).
 function uniqueWordsMapStale() {
   const ps = profileData && profileData.profileStats;
   const srv = ps && (ps[statsScope] || ps.aggregate);
@@ -17282,13 +17324,20 @@ function uniqueWordsMapStale() {
 }
 let uniqueWordsHealInFlight = null;
 function uniqueWordsHealInBackground() {
-  // The v338 heal awaited /api/me BEFORE the screen showed — a
-  // stale phone waited ~3s (the endpoint recomputes all scopes
-  // fresh on every call; the v334 ETag saves bandwidth, not server
-  // time). The heal now runs BEHIND the open: fetch once
+  // v345 (Jeff, Dec 23, 2026 — sorts still dead on build 286):
+  // the heal used to run ONLY when uniqueWordsMapStale() fired
+  // (dated < 50% of the list) — a fully-dated-but-WRONG cached map
+  // never triggered it, so Jeff's phone kept sorting its stale
+  // local map forever (the server map was proved right Dec 23:
+  // DI Dec 4, Newest top BORN/EMOS/MID/MM/RES/VAS). The heal now
+  // runs on EVERY open, behind the instant render: fetch once
   // (in-flight guarded, so a warm already running is shared, never
-  // doubled) and re-sort in place when a fuller map lands.
-  if (!uniqueWordsMapStale()) return;
+  // doubled) and re-sort in place when the fresh map lands. The
+  // v334 ETag makes an unchanged fetch ~0 bytes, so the
+  // always-refresh costs nothing when nothing changed. The old
+  // v338 note still applies: the v338 heal awaited /api/me BEFORE
+  // the screen showed — a stale phone waited ~3s. The heal still
+  // runs BEHIND the open, never blocking it.
   if (uniqueWordsHealInFlight) return;
   let p = null;
   try { p = refreshProfileStats(); } catch { return; }
@@ -17843,6 +17892,14 @@ async function setPro(on, opts) {
     // that started before it can never overwrite me.pro (see the
     // guards in renderProfileUI and refreshProfileStats).
     lastProToggleAt = Date.now(); lastProTogglePro = on;
+    // v345 (Jeff, Dec 23, 2026 — leaderboard gem missing): the
+    // Global rows are held in memory until the personas roster
+    // version moves — a pro toggle never moves it, so the gem sat
+    // missing until a cold start. Drop the rows (and mark the
+    // Friends screen stale, or its early return keeps the old rows
+    // on screen) so the next Friends visit refetches them with the
+    // new flag.
+    try { globalRows = null; globalRowsEpoch++; friendsStale = true; } catch {}
     if (deferRefresh) { if (profileData && profileData.user) profileData.user.pro = on; }
     else profileData = null;
     renderProScreen(); renderEditList(); renderHomeHeader();

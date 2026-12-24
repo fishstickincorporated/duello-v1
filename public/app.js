@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 346;
+const APP_VERSION = 347;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -260,8 +260,23 @@ async function api(path, opts = {}) {
   const delays = [300, 900];
   for (let attempt = 0; ; attempt++) {
     let r, j;
+    // v347 (Jeff, Dec 23, 2026 — stale profile/sorts/gem for days):
+    // api() had NO timeout of its own — a hung request (no response,
+    // no error, e.g. mid-deploy) never settled, so a caller awaiting
+    // it stalled forever. The boot preload's direct api('/api/me')
+    // was the worst of these: one hung fetch stalled the whole
+    // preload, profileData stayed null, and the retry below it never
+    // ran — every later open re-adopted the stale disk cache
+    // instead. Default every call to a 30s abort unless the caller
+    // passes its own signal (refreshProfileStats passes its own
+    // 20s/60s controller). An abort rejects with AbortError, which
+    // is not a TypeError network error, so it is NOT retried here —
+    // the caller sees the failure and its own retry logic applies.
+    const ownSignal = opts.signal;
+    const defaultCtrl = (!ownSignal && typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const defaultTimer = defaultCtrl ? setTimeout(() => { try { defaultCtrl.abort(); } catch {} }, 30000) : null;
     try {
-      r = await fetch(API_BASE + path, { ...opts, cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}), ...(isGet && apiEtagCache[path] ? { 'If-None-Match': apiEtagCache[path].etag } : {}) } });
+      r = await fetch(API_BASE + path, { ...opts, cache: 'no-store', ...(ownSignal ? { signal: ownSignal } : (defaultCtrl ? { signal: defaultCtrl.signal } : {})), headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}), ...(isGet && apiEtagCache[path] ? { 'If-None-Match': apiEtagCache[path].etag } : {}) } });
       // 304: the server says the body is unchanged — reuse the
       // cached copy (deep copy, so callers cannot mutate it).
       if (r.status === 304 && isGet && apiEtagCache[path]) { scheduleDrain(); return JSON.parse(JSON.stringify(apiEtagCache[path].body)); }
@@ -272,7 +287,7 @@ async function api(path, opts = {}) {
       if (network && retryable && attempt < delays.length) { await new Promise(res => setTimeout(res, delays[attempt])); continue; }
       if (network) throw new Error("Couldn't reach Duello. Check your connection and try again.");
       throw e;
-    }
+    } finally { if (defaultTimer) clearTimeout(defaultTimer); }
     if (r.ok) {
       // A successful call means we are online: if finished offline games are
       // waiting, drain them in the background (see scheduleDrain/drainOutbox).
@@ -409,11 +424,27 @@ function puzzleSavePlay(dateKey, placements, score) {
   // header ticks as soon as the puzzle is finished. A failed POST
   // still refreshes (harmless — the solve syncs on the next drain
   // and that refresh picks it up).
+  // v347 (Jeff, Dec 23, 2026 — puzzle average still 81.4% after
+  // three solves): the post-solve refresh used the shared warm's
+  // 20s abort with no retry and no success signal — a
+  // slow-but-working /api/me (profileStatsFor recomputes all 3
+  // scopes fresh per call) could be killed at 20s and the header
+  // stayed stale until an unrelated trigger, and on build 286 a
+  // hung fetch wedged the warm for the session with no other
+  // trigger at all. The solve is the moment the user watches the
+  // number, so it gets the heal's 60s window and one retry 8s
+  // later when the warm reports failure.
+  function refreshAfterPuzzleSolve() {
+    try {
+      const p = refreshProfileStats(60000);
+      if (p && p.then) p.then((ok) => { if (!ok) setTimeout(() => { try { refreshProfileStats(60000); } catch {} }, 8000); }).catch(() => {});
+    } catch {}
+  }
   if (isNewBest && token && !isOffline()) {
     api('/api/daily-puzzle/solve', { method: 'POST', body: JSON.stringify({ date: dateKey, placements: moves[dateKey] || undefined, solvedAt: times[dateKey], bestScore: score }) })
-      .then(() => { try { refreshProfileStats(); } catch {} })
-      .catch(() => { try { refreshProfileStats(); } catch {} });
-  } else if (isNewBest) { try { refreshProfileStats(); } catch {} }
+      .then(() => { try { refreshAfterPuzzleSolve(); } catch {} })
+      .catch(() => { try { refreshAfterPuzzleSolve(); } catch {} });
+  } else if (isNewBest) { try { refreshAfterPuzzleSolve(); } catch {} }
   return isNewBest;
 }
 // v191: a day's best percentage — best score / that day's optimal,
@@ -2334,6 +2365,7 @@ function puzzleStreak() {
 let gameStreakServerSynced = false;
 let gameFinishedDatesFetchedAt = 0; // ms timestamp of the last finished-dates sync (0 = never)
 let lastHomeProfileWarmAt = 0; // v346: ms timestamp of the last home-show profile warm (0 = never) — the home Elo / Pro badge warm in renderHomeHeader runs at most once a minute
+let lastFriendsPrewarmAt = 0; // v347: same throttle for the Friends/Global pre-warm below
 let gameFinishedDateKeys = null; // Set of local YYYY-MM-DD keys, null until the first sync lands
 async function gameSyncFinishedDates() {
   if (!token) return false;
@@ -2401,6 +2433,15 @@ function renderHomeHeader() {
   // after it lands picks the fresh Elo up. The throttle stops the
   // re-render looping back into another warm.
   if (Date.now() - lastHomeProfileWarmAt > 60000) { lastHomeProfileWarmAt = Date.now(); try { const p = refreshProfileStats(); if (p && p.then) p.then(() => { try { renderHomeHeader(); } catch {} }).catch(() => {}); } catch {} }
+  // v347 (Jeff, Dec 23, 2026 — "EVERYTHING should preload and be
+  // available instantly when accessed"): pre-warm the Friends and
+  // Global lists on home show, at most once a minute, when either
+  // is absent — so a first tab tap finds the data already in
+  // hand. Absent-only: stale-but-present data is the visit's
+  // background refresh's job, not this pre-warm's. Fire-and-forget;
+  // the shared in-flight slots (loadServerFriends /
+  // ensureGlobalRows) dedupe against the boot kick and each other.
+  if (token && Date.now() - lastFriendsPrewarmAt > 60000 && (!globalRows || !serverFriends)) { lastFriendsPrewarmAt = Date.now(); try { loadServerFriends(); } catch {} try { ensureGlobalRows(); } catch {} }
   // v223: same once-per-session pattern for the game streak — the
   // header flame is the GAME streak now, not the puzzle streak.
   // Follow-up: re-fetch at most once a minute on home show, so a
@@ -4675,11 +4716,13 @@ function preloadHomeTabs() {
   // renders from the cache once it lands. Fire-and-forget here;
   // run() awaits it below before warming the rank cache.
   try { loadServerFriends(); } catch {}
-  // The friends fetch already pulls the Global rows in first, and
-  // the in-flight fetch is shared (see ensureGlobalRows), so a
-  // parallel ensureGlobalRows below joins the same fetch instead
-  // of fetching /api/leaderboard twice — the old "sequential on
-  // purpose" ordering is no longer needed.
+  // v347: the friends fetch no longer pulls the Global rows in
+  // first (fetchServerFriends only fetches them for the one-time
+  // migration), so the Global leaderboard gets its own parallel
+  // kick here — the in-flight fetch is shared (see
+  // ensureGlobalRows), so a later tab tap joins this fetch instead
+  // of starting a second one.
+  try { ensureGlobalRows(); } catch {}
   const run = async () => {
     // Warm the offline dictionary first (v112): it needs no network,
     // so it must not wait behind the /api/me call below — in airplane
@@ -4694,7 +4737,7 @@ function preloadHomeTabs() {
     // was never preloaded that session. Fall through instead:
     // renderProfileUI retries the fetch and falls back to the cached
     // profile, and the photo warm below uses me when the fetch failed.
-    try { d = await api('/api/me'); } catch {}
+    try { d = await api('/api/me'); if (d) lastProfileWarmSuccessAt = Date.now(); } catch {}
     try { await renderProfileUI(d); } catch {}
     // v308: if the profile still is not loaded (the boot fetch failed
     // and there was no cache), retry ONCE after 30s — the
@@ -4702,9 +4745,15 @@ function preloadHomeTabs() {
     // this session, so without a retry the first Profile tap would
     // pay a cold fetch. One retry only, no loop; the tab tap and
     // the post-game refresh cover anything later.
-    if (!profileData && !profileWarmRetryScheduled) {
+    // v347 (Jeff, Dec 23, 2026 — stale profile for days): the old
+    // condition only retried when profileData was null — with a
+    // stale disk cache profileData was non-null, so a failed boot
+    // fetch never retried and the disk snapshot ruled the session.
+    // Retry whenever the boot fetch failed (d null), and re-warm
+    // when no successful warm has landed in the last minute.
+    if (!d && !profileWarmRetryScheduled) {
       profileWarmRetryScheduled = true;
-      setTimeout(() => { if (!profileData) refreshProfileStats().catch(() => {}); }, 30000);
+      setTimeout(() => { if (Date.now() - lastProfileWarmSuccessAt > 60000) refreshProfileStats().catch(() => {}); }, 30000);
     }
     // Warm the user's photo so it paints instantly when the Profile
     // tab is tapped: an <img> inside a hidden screen is only decoded
@@ -4881,7 +4930,13 @@ function startFriendsFetch() {
   return p;
 }
 async function fetchServerFriends() {
-  await ensureGlobalRows();
+  // v347: this used to await ensureGlobalRows() FIRST, so the
+  // Friends scope could not paint until the Global leaderboard
+  // fetched — a serial waterfall (loadMe → Global → friends).
+  // The Global rows are only needed for the one-time pre-v53
+  // request migration below, so fetch them only then; the Global
+  // scope gets its own fire-and-forget kick in preloadHomeTabs.
+  if (!friendMigrationDone) await ensureGlobalRows();
   // One-time migration: requests made before v53 lived only in
   // this device's localStorage. Real-player ones move to the
   // server (so the other person finally sees them); a request to
@@ -4942,8 +4997,10 @@ async function maybeRefreshFriendsList(fromPoll) {
   // at most once a minute and re-render in place; the visit path
   // in renderFriendsUI does the same for a tab tap.
   if (lbScope === 'global' && !$('friendsScreen').classList.contains('hidden') && (!globalRows || Date.now() - globalRowsFetchedAt > 60000)) {
-    globalRows = null; globalRowsVersion = null; globalRowsEpoch++; friendsStale = true;
-    renderFriendsUI().catch(() => {});
+    // v347: the old code nulled the rows first, which blanked the
+    // list the next render touched. Refresh in the background
+    // instead — the old rows stay up until the fresh ones land.
+    refreshFriendsDataInBackground();
     return;
   }
   if (!onFriends) return;
@@ -5035,6 +5092,10 @@ async function ensureGlobalRows() {
     // invalidation already started, or starts one.
     if (epoch !== globalRowsEpoch) return ensureGlobalRows();
     globalRows = rows; globalRowsVersion = version; globalRowsFromCache = fromCache;
+    // v347: stamp which account these rows were fetched for (see
+    // globalRowsAccountOk) — disk-restored rows leave the stamp
+    // alone (unknown account), so a cold start still paints them.
+    if (!fromCache) globalRowsLoadedFor = me && me.username;
     // v346: stamp only a NETWORK fetch — rows from the offline
     // cache stamp 0, so the next visit refetches them (see
     // renderFriendsUI's age check).
@@ -5323,7 +5384,18 @@ function closePersonModal() {
   $('personModal').classList.add('hidden');
   unlockBodyScroll('personModal'); // v306
   modalPerson = null;
-  renderFriendsUI();
+  // v347 (Jeff, Dec 23, 2026 — "Friends list also has to reload
+  // everytime I click off a players card"): dismissing a card
+  // never changed list data — the card's Add/Play button updates
+  // itself via renderPersonAddBtn — so the old renderFriendsUI()
+  // call here blanked the list and awaited two fetches on every
+  // dismiss. Now only the challenge-button gate runs (it is what
+  // the dismiss actually needs, for cards opened from a game
+  // review), and the list DOM is left exactly as it was — same
+  // rows, same scroll position. If the Friends screen is visible
+  // but was never painted this session, paint it now from cache.
+  gateFriendsChallengeUI();
+  if (!$('friendsScreen').classList.contains('hidden') && friendsRenderedScope !== lbScope) renderFriendsUI();
   if ($('friendSearch').value.trim()) runFriendSearch();
 }
 $('personCloseBtn').onclick = closePersonModal;
@@ -5403,81 +5475,153 @@ function shortName(r) {
   const ln = r.lastName || (r.name || '').split(' ').slice(1).join(' ');
   return ln ? `${f} ${ln[0]}` : f;
 }
+// ---------- v347 (Jeff, Dec 23, 2026 — "The friends tab has to
+// load every time I click on it", "Friends list also has to reload
+// everytime I click off a players card", "Same for global list.
+// EVERYTHING should preload and be available instantly when
+// accessed, and stay there") ----------
+// renderFriendsUI used to BLANK the list synchronously and then
+// await loadMe + loadServerFriends + ensureGlobalRows before
+// painting — and v346's 60s visit refetch made that blank-and-wait
+// near-constant, so every tab tap, every scope switch, and every
+// player-card dismiss visibly reloaded the list. The rule now:
+// paint from cache at once on access, refresh only in the
+// background, re-render in place when fresh data lands. The
+// helpers below are the split: gate (challenge-button gating
+// only), hydrate (disk cache into memory), and the background
+// refresh.
+function gateFriendsChallengeUI() {
+  // (v187/v218, moved verbatim out of renderFriendsUI so
+  // closePersonModal can call it alone: dismissing a player card
+  // never changed list data — the card's Add/Play button updates
+  // itself via renderPersonAddBtn — so the dismiss must not
+  // re-render the list at all. The gate is the only thing the
+  // dismiss actually needs: it keeps the Invite button + mask off
+  // the board when a card was dismissed from a game review or a
+  // live game.)
+  const ctOn = lbScope === 'friends' && !$('friendsScreen').classList.contains('hidden');
+  $('challengeTextBtn').classList.toggle('hidden', !ctOn);
+  $('ctMask').classList.toggle('hidden', !ctOn);
+  $('friendsScreen').classList.toggle('ct-visible', ctOn);
+}
+// v347: the Global-scope signature — usernames + Elo + Pro of the
+// rows on screen. friendsListSignature only covers the Friends
+// scope, so a Global Elo move never tripped a re-render; the
+// background refresh compares against this instead.
+let globalSignature = null;
+function globalRowsSignature() {
+  if (!globalRows) return '';
+  return globalRows.map(u => u.username + ':' + (u.elo ?? '') + ':' + (u.pro ? 1 : 0)).sort().join(',');
+}
+// v347: the account the in-memory Global rows were fetched for
+// (null = never fetched this session / restored from disk, whose
+// account is unknown). The paint gate refuses in-memory rows
+// fetched for a DIFFERENT account — after a sign-out/sign-in the
+// old account's rows must never flash up; the background refresh
+// replaces them.
+let globalRowsLoadedFor = null;
+function globalRowsAccountOk() { return !globalRowsLoadedFor || !me || globalRowsLoadedFor === me.username; }
+function friendsRowsAccountOk() { return !serverFriendsLoadedFor || !me || serverFriendsLoadedFor === me.username; }
+function hydrateFriendsCache() {
+  // Restore the last-known rows from disk into memory when memory
+  // is empty, so the first tap paints at once instead of waiting
+  // on the network. Rows restored this way stamp fetchedAt 0, so
+  // the visit still kicks a background refresh — the disk rows are
+  // what shows while it runs.
+  if (!globalRows) {
+    const cached = loadCachedGlobalRows();
+    if (cached && cached.users) { globalRows = cached.users; globalRowsVersion = (typeof cached.personasVersion === 'number') ? cached.personasVersion : null; globalRowsFromCache = true; globalRowsFetchedAt = 0; }
+  }
+  if (!serverFriends) {
+    const cached = loadCachedServerFriends();
+    if (cached) { serverFriends = cached; serverFriendsFromCache = true; serverFriendsFetchedAt = 0; }
+  }
+}
+let friendsRefreshInFlight = null;
+async function refreshFriendsDataInBackground() {
+  if (friendsRefreshInFlight) return friendsRefreshInFlight;
+  const scopeAtKick = lbScope;
+  const p = (async () => {
+    try {
+      await loadMe();
+      if (!token) return;
+      if (scopeAtKick === 'friends') {
+        await loadServerFriends(true);
+      } else {
+        // The v346 nulling used to happen BEFORE the paint, which
+        // blanked the list. It happens here now, after the old
+        // rows are already on screen, so the DOM never blanks —
+        // the fresh rows replace them in place when they land.
+        globalRows = null; globalRowsVersion = null; globalRowsEpoch++;
+        await ensureGlobalRows();
+      }
+      if (lbScope !== scopeAtKick) return; // user moved on; the new scope's visit decides by age
+      if ($('friendsScreen').classList.contains('hidden')) return;
+      const sig = scopeAtKick === 'friends' ? friendsListSignature() : globalRowsSignature();
+      const paintedSig = scopeAtKick === 'friends' ? friendsSignature : globalSignature;
+      if (friendsRenderedScope !== scopeAtKick || sig !== paintedSig) {
+        friendsStale = true; // force the paint path in renderFriendsUI
+        renderFriendsUI();
+      } else {
+        friendsStale = false; // data is fresh and the DOM already shows it
+      }
+    } catch { /* leave friendsStale true: the next visit retries */ }
+  })();
+  friendsRefreshInFlight = p;
+  p.then(() => { if (friendsRefreshInFlight === p) friendsRefreshInFlight = null; }, () => { if (friendsRefreshInFlight === p) friendsRefreshInFlight = null; });
+  return p;
+}
 async function renderFriendsUI() {
   // v176: the roster-version check runs on every Friends visit —
   // before the early return below, so a tab tap checks even when
   // the list is already rendered. Fire-and-forget: the tab never
   // waits on it, and a version change re-renders in place.
   try { checkPersonasVersion(); } catch {}
-  // v187: Challenge via Text lives only on the Friends leaderboard
-  // — before the early return, so a tab tap re-gates even when
-  // the list is already rendered. show() gates it the same way
-  // on every navigation (leaving Friends hides it at once).
-  // v218 (Jeff, Nov 30, 2026): show() gates on the SCREEN
-  // (id === 'friendsScreen'), but this function did not — it un-hid
-  // the fixed "Invite Friends" button + mask whenever lbScope was
-  // 'friends' (the default), on ANY screen. closePersonModal calls
-  // this on every card dismiss, so dismissing a player card from a
-  // game review or a live game floated the green button over the
-  // board and the mask covered the bottom button row. Gate on
-  // friendsScreen being the visible screen — the same rule show()
-  // uses. (All renderFriendsUI callers are covered at once, incl.
-  // the background refresh at line 8563.)
-  const ctOn = lbScope === 'friends' && !$('friendsScreen').classList.contains('hidden');
-  $('challengeTextBtn').classList.toggle('hidden', !ctOn);
-  $('ctMask').classList.toggle('hidden', !ctOn);
-  $('friendsScreen').classList.toggle('ct-visible', ctOn);
-  // v346 (Jeff, Dec 23, 2026 — all stats update without quitting):
-  // the rows below were held for the whole session — ensureGlobalRows
-  // only fetched while globalRows was null and checkPersonasVersion
-  // only invalidated on a roster change, so NOBODY's Elo moved on
-  // this screen (not even on a tab tap: the early return below kept
-  // the old DOM). Re-fetch on a visit when the rows are over a
-  // minute old (the v334 ETag makes an unchanged fetch ~0 bytes);
-  // rows restored from the offline cache stamp 0, so the first
-  // visit always refetches them. Friends rows get the same
-  // treatment — the forced fetch below is what makes the
-  // signature (now Elo-aware) actually compare fresh data.
-  if (lbScope === 'global' && globalRows && Date.now() - globalRowsFetchedAt > 60000) { globalRows = null; globalRowsVersion = null; globalRowsEpoch++; friendsStale = true; }
-  // v346: the rows can also be ABSENT with the screen not marked
-  // stale (goHome's refreshLeaderboards used to null them without
-  // the flag — fixed there too, but any null-without-stale path
-  // left the visit on the early return below, showing the old DOM
-  // forever). Absent rows for this scope always re-render.
-  if (lbScope === 'global' && !globalRows) friendsStale = true;
-  if (lbScope === 'friends' && !serverFriends) friendsStale = true;
-  let forceFriendsFetch = false;
-  if (lbScope === 'friends' && serverFriends && Date.now() - serverFriendsFetchedAt > 60000) { friendsStale = true; forceFriendsFetch = true; }
-  // Already loaded for this scope and nothing changed since: just
-  // keep the screen as it is. The tab tap already called show(),
-  // so there is no blanking, no refetch, and no rebuild.
-  if (!friendsStale && friendsRenderedScope === lbScope) return;
+  gateFriendsChallengeUI();
+  hydrateFriendsCache();
+  // v347 (Jeff, Dec 23, 2026 — "The friends tab has to load every
+  // time I click on it" / "Same for global list. EVERYTHING should
+  // preload and be available instantly when accessed, and stay
+  // there"): the v346 60s visit refetch made this function blank
+  // the list and await two fetches on nearly every visit. Now the
+  // visit paints synchronously from the rows already in memory
+  // (disk cache included) and only refreshes in the background:
+  // the 60s age no longer nulls anything before the paint — it
+  // only kicks the background refresh. Nothing here awaits.
+  const haveRows = lbScope === 'global' ? (!!globalRows && globalRowsAccountOk()) : (!!serverFriends && friendsRowsAccountOk());
+  const ageMs = lbScope === 'global' ? (globalRows ? Date.now() - globalRowsFetchedAt : Infinity) : (serverFriends ? Date.now() - serverFriendsFetchedAt : Infinity);
+  const needsDataRefresh = !haveRows || ageMs > 60000;
+  const needsPaint = friendsStale || friendsRenderedScope !== lbScope;
+  // Already painted, fresh data, nothing changed: keep the screen
+  // exactly as it is — no rebuild, no refetch, scroll untouched.
+  if (!needsPaint && !needsDataRefresh) return;
+  // Nothing to paint from (first-ever visit, or an invalidation
+  // dropped the rows): leave the screen as it is and let the
+  // background refresh paint when the data lands.
+  if (!haveRows) { refreshFriendsDataInBackground(); return; }
+  // Paint synchronously below (the old tail, now await-free), then
+  // kick the background refresh if the data is stale. The paint
+  // decides the flag (see the tail): fresh data clears it, stale
+  // data leaves it for the refresh to own.
+  const v347NeedsDataRefresh = needsDataRefresh;
   // Pencil keeps its layout box on Global (visibility, not display), so the
   // LEADERBOARD label and everything below it sit at the exact same
   // position on both tabs instead of shifting when the pencil appears.
   $('friendsPencil').style.visibility = lbScope !== 'friends' ? 'hidden' : 'visible';
-  // Blank the list synchronously, before any fetch: the old
-  // account's rows used to sit visible for the whole refresh
-  // after switching accounts, because the list was only cleared
-  // once the new data came back.
-  $('leaderboardList').innerHTML = '';
-  $('friendRequests').innerHTML = '';
-  $('noFriendsCard').classList.add('hidden');
-  await loadMe();
-  // (v346: loadServerFriends is forced when the Friends rows are
-  // over a minute old — see the age check above — so a tab tap
-  // compares against fresh data instead of the session cache.)
-  // A dead session was just sent to sign-in by loadMe; don't
-  // render this account's lists on a cleared token.
-  if (!token) return;
-  await loadServerFriends(forceFriendsFetch);
+  // v347: synchronous paint from the rows in memory — no blank,
+  // no await. The old account's rows can no longer sit here: the
+  // head above refuses in-memory rows fetched for a different
+  // account, and wipeAccountScreens blanks the DOM on sign-out.
+  // (The background refresh owns loadMe / the fetches now.)
+  const v347ScrollY = window.scrollY;
   // v190: the rendered data's signature — the live refresh
   // compares fresh fetches against this, so a tab tap that
   // re-renders the same data does not trip a second rebuild.
   friendsSignature = friendsListSignature();
+  if (lbScope === 'global') globalSignature = globalRowsSignature();
   let rows = [];
   if (lbScope === 'global') {
-    const users = await ensureGlobalRows();
+    const users = globalRows || [];
     rows = users.map(toLbRow).sort((a, b) => b.elo - a.elo);
     // The rank on a Global row IS the true Global rank (the
     // server's RANK() over everyone), so the profile window can
@@ -5589,7 +5733,14 @@ async function renderFriendsUI() {
   // (v114: the "Last known results" marker is gone — cached data
   // just shows, with no note. The hidden note element stays in the
   // DOM.)
-  friendsStale = false; friendsRenderedScope = lbScope;
+  friendsRenderedScope = lbScope;
+  // v347: the paint caught the DOM up to the rows in memory. When
+  // those rows are fresh the screen is done (clear the flag); when
+  // they are stale the background refresh below owns the flag
+  // until fresh data lands. Scroll is restored after the rebuild
+  // — a repaint must never move the user.
+  if (!v347NeedsDataRefresh) friendsStale = false;
+  try { window.scrollTo(0, v347ScrollY); } catch {}
   // A stalled remote photo never errors, so without this the
   // circle stays empty: swap any leaderboard photo that hasn't
   // loaded in 3s for the silhouette.
@@ -5606,6 +5757,9 @@ async function renderFriendsUI() {
       api('/api/users/rank?username=' + encodeURIComponent(r.username)).then(d => setRank(r.username, d.rank)).catch(() => {});
     }
   }
+  // v347: the data behind this paint was stale — refresh it in the
+  // background; the fresh rows re-render in place when they land.
+  if (v347NeedsDataRefresh) refreshFriendsDataInBackground();
 }
 // Incoming real-player challenges, rendered into the top of the
 // Friends page (above the friend requests). Accept creates the
@@ -11792,7 +11946,16 @@ if (typeof document !== 'undefined' && document.addEventListener) {
       // v180: also retry a push registration that never landed.
       // v190: and refresh the Friends list, so an accept that
       // happened while the app was backgrounded shows at once.
-      else { resumeOfflineClocks(); drainOutbox(); checkPersonasVersion(); retryPushRegistration(); try { maybeRefreshFriendsList(); } catch {} try { maybeOpenActiveHumanGame('foreground'); } catch {} }
+      else { resumeOfflineClocks(); drainOutbox(); checkPersonasVersion(); retryPushRegistration(); try { maybeRefreshFriendsList(); } catch {} try { maybeOpenActiveHumanGame('foreground'); } catch {}
+        // v347 (Jeff, Dec 23, 2026 — phone kept showing Pro while
+        // the server said Free, and Unique Words kept the Dec 20
+        // map): an iOS session stays resident for hours, and a warm
+        // that failed or wedged at boot never retried — the disk
+        // cache kept re-adopting the stale snapshot on every open.
+        // Re-warm on foreground return when the last successful
+        // warm is over a minute old; the ETag makes an unchanged
+        // fetch ~0 bytes, so a healthy return costs nothing.
+        try { if (Date.now() - lastProfileWarmSuccessAt > 60000) refreshProfileStats(); } catch {} }
     } catch {}
   });
 }
@@ -14362,7 +14525,8 @@ function rewarmProfile() {
 // (renderStatsList / mergedStatsForScope), so offline games are
 // still counted.
 let profileWarmInFlight = null;
-async function refreshProfileStats() {
+let lastProfileWarmSuccessAt = 0; // v347: ms timestamp of the last successful /api/me warm — drives the foreground re-warm (see the visibilitychange handler).
+async function refreshProfileStats(timeoutMs) {
   if (!token) return;
   if (profileWarmInFlight) return profileWarmInFlight;
   profileWarmInFlight = (async () => {
@@ -14376,12 +14540,21 @@ async function refreshProfileStats() {
     // profileData froze for the session. Abort after 20s so the
     // guard clears (the finally below) and the next refresh retries
     // instead of joining a dead promise.
+    // v347: the Unique Words heal passes a longer window (60s) —
+    // the heal's whole job is landing a fresh map, and a slow-but-
+    // working /api/me must not be killed at 20s and leave the
+    // screen wrong. The default 20s still applies everywhere else.
+    // v347 (item 4 — puzzle average still 81.4%): resolves true
+    // when fresh data landed, false on failure, so the
+    // puzzle-solve refresh can retry on false instead of failing
+    // silently and leaving the header stale.
+    const warmMs = (typeof timeoutMs === 'number' && timeoutMs > 0) ? timeoutMs : 20000;
     const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    const warmTimer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch {} }, 20000) : null;
+    const warmTimer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch {} }, warmMs) : null;
     let d = null;
-    try { d = await api('/api/me', ctrl ? { signal: ctrl.signal } : {}); } catch { return; } finally { if (warmTimer) clearTimeout(warmTimer); }
-    if (!d || !d.user) return;
-    profileData = d; me = d.user;
+    try { d = await api('/api/me', ctrl ? { signal: ctrl.signal } : {}); } catch { return false; } finally { if (warmTimer) clearTimeout(warmTimer); }
+    if (!d || !d.user) return false;
+    profileData = d; me = d.user; lastProfileWarmSuccessAt = Date.now();
     if (lastProToggleAt > 0 && startedAt < lastProToggleAt) me.pro = lastProTogglePro;
     persistMe(); cacheProfileData(d);
     try { renderStatsList(); } catch {}
@@ -14398,6 +14571,7 @@ async function refreshProfileStats() {
     try { if (achNoteEarned(achBackfillFromStats()).length) renderStatsList(); } catch {}
     try { achSyncFromServer(); } catch {}
     try { drawEloChart(); } catch {}
+    return true;
   })();
   profileWarmInFlight.finally(() => { profileWarmInFlight = null; });
   return profileWarmInFlight;
@@ -15663,12 +15837,17 @@ let perfChartModalDef = null;
 // re-render from the patched cache, not a rewarm — the profile
 // behind the modal is visible, so a blank-and-refetch would show.
 let perfChartProChanged = false;
-function openPerfChartModal(chartId) {
-  const def = PERF_CHARTS.find((c) => c.id === chartId); if (!def) return;
-  perfChartModalDef = def;
-  perfChartRanges = { game: '1m', word: '1m', opt: '1m', puzzle: '1m' };
+// v347 (Jeff, Dec 23, 2026 — "Ensure the charts update accurately
+// too"): the fill half of openPerfChartModal, split out so the
+// warm-on-open below can re-fill in place when fresh stats land —
+// the modal used to draw once from whatever profileData was in
+// memory and never warm, so on a days-old snapshot the puzzle
+// chart's last point read 81.4% while the server was 82.2%.
+// Returns the stats it filled from, so the caller can compare
+// after the warm. Does not touch the range toggles' active state
+// (the user's 1m/1y/All pick survives a re-fill).
+function fillPerfChartModal(def) {
   const st = mergedStatsForScope('aggregate');
-  $('perfChartModalTitle').textContent = def.title;
   // v313 (Jeff, Dec 16, 2026): basic users get the upgrade modal
   // instead of the chart — gold lock where the average would be,
   // toggles hidden, the REAL chart still drawn behind (dimmed), and
@@ -15691,10 +15870,41 @@ function openPerfChartModal(chartId) {
     if (cv) { cv.style.height = '200px'; cv.style.opacity = ''; cv.style.filter = ''; }
     if (paywall) paywall.style.display = 'none';
   }
+  return st;
+}
+function openPerfChartModal(chartId) {
+  const def = PERF_CHARTS.find((c) => c.id === chartId); if (!def) return;
+  perfChartModalDef = def;
+  perfChartRanges = { game: '1m', word: '1m', opt: '1m', puzzle: '1m' };
+  const st = fillPerfChartModal(def);
+  $('perfChartModalTitle').textContent = def.title;
   document.querySelectorAll('#perfChartModalToggles .chart-toggle').forEach((b) => b.classList.toggle('active', b.dataset.perfRange === '1m'));
   $('perfChartModal').classList.remove('hidden');
   lockBodyScroll('perfChartModal'); // v306: freeze the page behind the chart
   drawPerfChart(def);
+  // v347: warm in the background on open (60s window) and re-fill
+  // + re-draw in place when it lands, if this modal is still open
+  // on this chart and anything moved — the average, the series, or
+  // the lock state (a warm can flip a stale-true Pro to Free, or
+  // the reverse after a Go Pro tap). A failed warm keeps the cached
+  // chart — no blank, no flicker. The header number and the
+  // chart's last point then agree with the freshly warmed stats,
+  // because both are filled from the same object.
+  const openAvg = st && st[def.avgKey];
+  const openSeries = JSON.stringify((st && st.chartSeries && st.chartSeries[def.seriesKey]) || []);
+  const openLocked = !(me && me.pro);
+  try {
+    const p = refreshProfileStats(60000);
+    if (p && p.then) p.then(() => {
+      if ($('perfChartModal').classList.contains('hidden') || perfChartModalDef !== def) return;
+      const st2 = mergedStatsForScope('aggregate');
+      if (!st2) return;
+      const series2 = JSON.stringify((st2.chartSeries && st2.chartSeries[def.seriesKey]) || []);
+      if (st2[def.avgKey] === openAvg && series2 === openSeries && !(me && me.pro) === openLocked) return;
+      fillPerfChartModal(def);
+      drawPerfChart(def);
+    }).catch(() => {});
+  } catch {}
 }
 function closePerfChartModal() {
   $('perfChartModal').classList.add('hidden'); perfChartModalDef = null; unlockBodyScroll('perfChartModal');
@@ -15787,7 +15997,7 @@ function openProfileTab() {
   hapticLight(); show('profileScreen');
   if (!profileData) {
     const cached = loadCachedProfileData();
-    if (cached) { renderProfileUI(cached).catch(() => {}); refreshProfileStats().catch(() => {}); warmQuestForProfile(); return; }
+    if (cached) { renderProfileUI(cached).catch(() => {}); refreshProfileStats(60000).catch(() => {}); warmQuestForProfile(); return; }
     renderProfileUI();
   } else {
     drawEloChart();
@@ -15797,10 +16007,11 @@ function openProfileTab() {
     // Daily Puzzle header included) sat on a days-old snapshot.
     // Warm fresh stats in the background on EVERY tab open so the
     // map — and the header — are current when the list opens (the
-    // screen itself also heals on open; this just gets there
-    // first). Fire-and-forget; the v334 ETag makes an unchanged
-    // fetch ~0 bytes.
-    try { refreshProfileStats().catch(() => {}); } catch {}
+    // v347 (item 4 — puzzle average still 81.4%): the tab open is
+    // the user's explicit freshness check, so it gets the 60s
+    // window too — a slow-but-working /api/me must land here, not
+    // abort at 20s and leave the header on the cached value.
+    try { refreshProfileStats(60000).catch(() => {}); } catch {}
   }
   warmQuestForProfile();
 }
@@ -17457,6 +17668,24 @@ function uniqueWordsMapStale() {
   return dated < list.length * 0.5;
 }
 let uniqueWordsHealInFlight = null;
+let uniqueWordsHealRetryTimer = null, uniqueWordsHealRetryCount = 0;
+function uniqueWordsHealMapMissing() {
+  // True when the phone's profile payload carries a Unique Words
+  // list but NO first-played map at all — the pre-v336 payload
+  // signature. That is the state the Dec 23 screenshots show
+  // (1,835 words, the 8 local-only words tied at the top): the
+  // server map never landed, so the merge has only the local
+  // game's 8 words dated and everything else sorts dateless-last
+  // in A-Z order behind them. A present-but-partial map is NOT
+  // missing (genuinely dateless words exist) and never retries.
+  const ps = profileData && profileData.profileStats;
+  const srv = ps && (ps[statsScope] || ps.aggregate);
+  if (!srv) return false;
+  const list = srv.uniqueWordsList || [];
+  if (!list.length) return false;
+  const map = srv.uniqueWordsFirstPlayed;
+  return !map || Object.keys(map).length === 0;
+}
 function uniqueWordsHealInBackground() {
   // v345 (Jeff, Dec 23, 2026 — sorts still dead on build 286):
   // the heal used to run ONLY when uniqueWordsMapStale() fired
@@ -17472,12 +17701,43 @@ function uniqueWordsHealInBackground() {
   // v338 note still applies: the v338 heal awaited /api/me BEFORE
   // the screen showed — a stale phone waited ~3s. The heal still
   // runs BEHIND the open, never blocking it.
+  // v347 (Jeff, Dec 23, 2026 ~10:08 PM EST — DI STILL on top,
+  // screenshot identical to the morning): the v345 heal fired once
+  // and gave up — if its /api/me failed, aborted, or landed while
+  // the screen was already closed, the resort never ran and the
+  // screen stayed wrong until the next open, which retried once
+  // and could fail the same way. The heal now RETRIES with
+  // backoff while the screen stays open and the map is still
+  // missing (8s, 20s, 45s — three retries, then it stops until
+  // the next open), and the fetch gets a 60s window instead of
+  // the shared warm's 20s, so a slow-but-working /api/me lands
+  // instead of aborting. A present map never retries.
   if (uniqueWordsHealInFlight) return;
   let p = null;
-  try { p = refreshProfileStats(); } catch { return; }
+  try { p = refreshProfileStats(60000); } catch { return; }
   if (!p) return;
   uniqueWordsHealInFlight = p;
-  p.then(() => { uniqueWordsHealInFlight = null; uniqueWordsResortAfterHeal(); }).catch(() => { uniqueWordsHealInFlight = null; });
+  p.then(() => { uniqueWordsHealInFlight = null; uniqueWordsHealSettled(); }).catch(() => { uniqueWordsHealInFlight = null; uniqueWordsHealSettled(); });
+}
+function uniqueWordsHealSettled() {
+  // The heal's fetch settled (success or failure): re-sort in
+  // place if the screen is still open, then retry on a backoff
+  // while the map is still missing — the fetch may have failed,
+  // aborted, or landed with the same stale payload, and one shot
+  // is not enough to prove the screen right.
+  uniqueWordsResortAfterHeal();
+  if ($('uniqueWordsScreen').classList.contains('hidden')) return;
+  if (!uniqueWordsHealMapMissing()) { uniqueWordsHealRetryCount = 0; return; }
+  if (uniqueWordsHealRetryCount >= 3) return;
+  if (uniqueWordsHealRetryTimer) return;
+  const delays = [8000, 20000, 45000];
+  const wait = delays[uniqueWordsHealRetryCount++] || 45000;
+  uniqueWordsHealRetryTimer = setTimeout(() => {
+    uniqueWordsHealRetryTimer = null;
+    if ($('uniqueWordsScreen').classList.contains('hidden')) return;
+    if (!uniqueWordsHealMapMissing()) return;
+    uniqueWordsHealInBackground();
+  }, wait);
 }
 function uniqueWordsResortAfterHeal() {
   // Re-sort the CURRENT sort in place when the heal lands. Skip if
@@ -17562,6 +17822,10 @@ async function openUniqueWords() {
   // Background, never blocking the open: definitions fill in and
   // the map heal re-sorts in place when it lands.
   try { uniqueWordsFillDefsOnLoad(); } catch {}
+  // v347: a fresh open starts the heal retry budget over (a timer
+  // left from a closed screen must not eat the new open's retries).
+  uniqueWordsHealRetryCount = 0;
+  if (uniqueWordsHealRetryTimer) { clearTimeout(uniqueWordsHealRetryTimer); uniqueWordsHealRetryTimer = null; }
   try { uniqueWordsHealInBackground(); } catch {}
 }
 $('uniqueWordsSearch').addEventListener('input', () => {
@@ -18007,7 +18271,18 @@ function closeProOverlay() {
   proOverlayOpen = false;
 }
 async function setPro(on, opts) {
-  if (!me || !!me.pro === on) { renderProScreen(); return; }
+  if (!me) { renderProScreen(); return; }
+  // v347 (Jeff, Dec 23, 2026 — "I'm on pro" but no gem): the old
+  // guard returned early when the PHONE already believed the target
+  // state (`!!me.pro === on`) — but me.pro can be stale-true while
+  // the server says Free (the Dec 21 Downgrade tap set the server
+  // off while a stale refresh kept the phone on Pro). Tapping Go Pro
+  // then never POSTed, so the server could never be corrected from
+  // the phone and the gem could never appear — the button just sat
+  // on Active. The endpoint is idempotent (setting the flag to the
+  // value it already holds is a no-op server-side), so always POST
+  // on an explicit tap and let the POST result — server truth —
+  // decide what the phone shows.
   $('proError').textContent = '';
   // v317 (Jeff, Dec 17, 2026): the chart paywall's Go Pro passes
   // { deferProfileRefresh: true } — nulling profileData and

@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 345;
+const APP_VERSION = 346;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -663,6 +663,7 @@ function puzzleLockTimer() {
   renderPuzzleBoard();
 }
 let puzzleServerSynced = false;
+let puzzleLastSyncAt = 0; // v346: ms timestamp of the last successful puzzle sync (0 = never) — drives the 60s home-show re-sync in renderHomeHeader
 async function puzzleSyncFromServer() {
   if (!token || isOffline()) return false;
   // v156: solved is forever — there is no unsolve any more (Replay
@@ -716,6 +717,11 @@ async function puzzleSyncFromServer() {
   const mergedTimes = {};
   for (const d of merged) { if (serverTimes[d]) mergedTimes[d] = serverTimes[d]; else if (localTimes[d]) mergedTimes[d] = localTimes[d]; }
   puzzleWriteStore(merged, mergedMoves, mergedTimes, mergedBest);
+  // v346: a successful sync stamps the time, so the home-show
+  // re-sync (renderHomeHeader) runs at most once a minute — and a
+  // failed sync leaves the stamp untouched, so the next home show
+  // retries instead of waiting for a restart.
+  puzzleLastSyncAt = Date.now();
   // v257: the sync is per-account by construction — the accessors
   // above read the signed-in user's key, and /api/daily-puzzle is
   // token-scoped, so this account's local plays can only ever
@@ -1002,6 +1008,7 @@ async function loadQuestPuzzles() {
 // kept OUT of profile stats — nothing here touches
 // puzzleSavePlay / refreshProfileStats / avgPuzzleScore.
 let questServerSynced = false;
+let questLastSyncAt = 0; // v346: ms timestamp of the last successful quest sync (0 = never) — drives the 60s re-sync in renderHomeHeader / openProfileTab
 async function questSyncFromServer() {
   if (!token || isOffline()) return false;
   let srv = null;
@@ -1164,6 +1171,10 @@ async function questSyncFromServer() {
     try { await api('/api/quest/state', { method: 'POST', body: JSON.stringify({ bossQueue: merged.bossQueue, bossPos: merged.bossPos, bossBeaten: merged.bossBeaten, bossQueue2: merged.bossQueue2, bossPos2: merged.bossPos2, bossBeaten2: merged.bossBeaten2 }) }); } catch {}
   }
   questWrite(merged);
+  // v346: stamp the successful sync (see puzzleLastSyncAt above) —
+  // the home-show / profile-open re-sync runs at most once a
+  // minute, and a failed sync retries on the next open.
+  questLastSyncAt = Date.now();
   return true;
 }
 // ---------- v325: the forest map ----------
@@ -2322,6 +2333,7 @@ function puzzleStreak() {
 // the once-a-minute re-fetch on home show (renderHomeHeader).
 let gameStreakServerSynced = false;
 let gameFinishedDatesFetchedAt = 0; // ms timestamp of the last finished-dates sync (0 = never)
+let lastHomeProfileWarmAt = 0; // v346: ms timestamp of the last home-show profile warm (0 = never) — the home Elo / Pro badge warm in renderHomeHeader runs at most once a minute
 let gameFinishedDateKeys = null; // Set of local YYYY-MM-DD keys, null until the first sync lands
 async function gameSyncFinishedDates() {
   if (!token) return false;
@@ -2365,8 +2377,30 @@ function renderHomeHeader() {
   // just this device. The re-render after the sync picks the change
   // up; the flag stops it looping.
   if (!puzzleServerSynced) { puzzleServerSynced = true; puzzleSyncFromServer().then(ok => { if (ok) renderHomeHeader(); }).catch(() => {}); }
+  // v346 (Jeff, Dec 23, 2026 — all stats update without quitting):
+  // the puzzle sync above ran ONCE per session, so a solve on
+  // another device never reached this phone's streak / pill until
+  // a restart. Re-sync on home show, at most once a minute (the
+  // stamp only moves on success, so a failed sync retries next
+  // show instead of waiting out the minute).
+  else if (Date.now() - puzzleLastSyncAt > 60000) { puzzleSyncFromServer().then(ok => { if (ok) renderHomeHeader(); }).catch(() => {}); }
   // v325: same once-per-session pattern for the quest record.
   if (!questServerSynced) { questServerSynced = true; questSyncFromServer().catch(() => {}); }
+  // v346: same once-only gap as the puzzle sync — a quest solve on
+  // another device never moved the profile label or the map
+  // frontier until a restart. Re-sync on home show, at most once
+  // a minute; a landed sync re-renders the stats list so the
+  // Puzzle Quest label picks the new frontier up at once.
+  else if (Date.now() - questLastSyncAt > 60000) { questSyncFromServer().then(ok => { if (ok) { try { renderStatsList(); } catch {} } }).catch(() => {}); }
+  // v346: the header Elo / Pro badge rendered from `me` but nothing
+  // on the home path ever refreshed it — a game finished on
+  // another device, or a server-side win (opponent forfeit), sat
+  // stale until a game ended here or the profile tab warmed.
+  // Warm the profile on home show, at most once a minute (the
+  // v334 ETag makes an unchanged fetch ~0 bytes); the re-render
+  // after it lands picks the fresh Elo up. The throttle stops the
+  // re-render looping back into another warm.
+  if (Date.now() - lastHomeProfileWarmAt > 60000) { lastHomeProfileWarmAt = Date.now(); try { const p = refreshProfileStats(); if (p && p.then) p.then(() => { try { renderHomeHeader(); } catch {} }).catch(() => {}); } catch {} }
   // v223: same once-per-session pattern for the game streak — the
   // header flame is the GAME streak now, not the puzzle streak.
   // Follow-up: re-fetch at most once a minute on home show, so a
@@ -4739,6 +4773,7 @@ let lbScope = 'friends', deleteMode = false;
 // delete mode is left, or after the removal runs).
 let pendingRemove = null;
 let globalRows = null;
+let globalRowsFetchedAt = 0; // v346: ms timestamp of the last NETWORK leaderboard fetch (0 = never / last load was the offline cache) — drives the 60s visit re-fetch in renderFriendsUI
 // v176: the persona seed version the rows in globalRows belong to
 // (null = unknown — e.g. rows restored from a pre-v176 persisted
 // cache that recorded no version). The server re-seeds the persona
@@ -4764,8 +4799,13 @@ let friendsStale = true, friendsRenderedScope = null;
 let friendsSignature = null;
 function friendsListSignature() {
   if (!serverFriends) return '';
-  const names = (list) => (list || []).map(u => u.username).sort().join(',');
-  return names(serverFriends.friends) + '|' + names(serverFriends.incoming) + '|' + names(serverFriends.outgoing);
+  // v346: the signature used to be usernames only, so the 30s poll
+  // refetched a friend's new Elo and then compared equal — the
+  // re-render never fired and the Friends list sat stale for the
+  // session. Elo + Pro ride in the signature now, so an Elo move
+  // (theirs, or your own via localElo) re-renders the list.
+  const names = (list) => (list || []).map(u => u.username + ':' + (u.elo ?? '') + ':' + (u.pro ? 1 : 0)).sort().join(',');
+  return names(serverFriends.friends) + '|' + names(serverFriends.incoming) + '|' + names(serverFriends.outgoing) + '|' + localElo();
 }
 // Global Ranks already fetched for a profile, by username, so
 // opening the same profile again shows the rank at once instead
@@ -4789,6 +4829,7 @@ function setRank(username, rank) { if (!username || typeof rank !== 'number') re
 // username, so switching accounts never shows the old account's
 // friends or requests.
 let serverFriends = null, serverFriendsLoadedFor = null, friendMigrationDone = false;
+let serverFriendsFetchedAt = 0; // v346: ms timestamp of the last NETWORK friends fetch (0 = never / last load was the offline cache) — drives the 60s visit re-fetch in renderFriendsUI
 // v213 (item 1): the in-flight friends fetch, shared by every caller
 // (same pattern as personasVersionCheckInFlight below). The boot
 // preload starts it, and a Friends-tab tap while it is running joins
@@ -4828,6 +4869,10 @@ async function loadServerFriends(force) {
 function startFriendsFetch() {
   const p = fetchServerFriends();
   serverFriendsPromise = p;
+  // v346: same 20s slot-clear as ensureGlobalRows (see there) — a
+  // hung /api/friends must not wedge the shared fetch for the
+  // session; the late fetch still lands into serverFriends.
+  setTimeout(() => { if (serverFriendsPromise === p) serverFriendsPromise = null; }, 20000);
   // Clear only if this fetch is still the current one: a forced
   // reload chained behind it replaces the slot, and this finally
   // must not clear the newer fetch.
@@ -4854,7 +4899,7 @@ async function fetchServerFriends() {
     }
     try { localStorage.setItem('duello_friend_requests', JSON.stringify(keep)); } catch {}
   }
-  try { const d = await api('/api/friends'); serverFriends = d; serverFriendsLoadedFor = me && me.username; serverFriendsFromCache = false; cacheServerFriends(d); }
+  try { const d = await api('/api/friends'); serverFriends = d; serverFriendsLoadedFor = me && me.username; serverFriendsFromCache = false; serverFriendsFetchedAt = Date.now(); cacheServerFriends(d); }
   catch (err) {
     deadSession(err);
     // Offline (v107): fall back to the last-known friends instead of
@@ -4891,6 +4936,16 @@ async function maybeRefreshFriendsList(fromPoll) {
   const onFriends = lbScope === 'friends' && $('friendsScreen') && !$('friendsScreen').classList.contains('hidden');
   try { await loadServerFriends(true); } catch { return; }
   renderFriendsBadge();
+  // v346: Global rows age the same way while this screen sits open
+  // — a friend's Elo moves and the tab never re-renders it (the
+  // signature check below only covers the Friends scope). Refetch
+  // at most once a minute and re-render in place; the visit path
+  // in renderFriendsUI does the same for a tab tap.
+  if (lbScope === 'global' && !$('friendsScreen').classList.contains('hidden') && (!globalRows || Date.now() - globalRowsFetchedAt > 60000)) {
+    globalRows = null; globalRowsVersion = null; globalRowsEpoch++; friendsStale = true;
+    renderFriendsUI().catch(() => {});
+    return;
+  }
   if (!onFriends) return;
   if (friendsListSignature() === friendsSignature) { friendsStale = false; return; }
   friendsStale = true;
@@ -4980,6 +5035,10 @@ async function ensureGlobalRows() {
     // invalidation already started, or starts one.
     if (epoch !== globalRowsEpoch) return ensureGlobalRows();
     globalRows = rows; globalRowsVersion = version; globalRowsFromCache = fromCache;
+    // v346: stamp only a NETWORK fetch — rows from the offline
+    // cache stamp 0, so the next visit refetches them (see
+    // renderFriendsUI's age check).
+    globalRowsFetchedAt = fromCache ? 0 : Date.now();
     // Cache every row's Global Rank (v114): the leaderboard is the
     // one place the server hands out true ranks for everyone at
     // once, so this covers me and every friend on it, for offline.
@@ -4989,6 +5048,12 @@ async function ensureGlobalRows() {
   globalRowsPromise = p; globalRowsPromiseEpoch = epoch;
   p.then(() => { if (globalRowsPromise === p) globalRowsPromise = null; },
          () => { if (globalRowsPromise === p) globalRowsPromise = null; });
+  // v346: a hung /api/leaderboard used to wedge this shared promise
+  // for the session (the v345 profile-warm failure, same shape) —
+  // every later caller joined the dead fetch and the rows froze.
+  // Clear the slot after 20s so the next caller retries; the late
+  // fetch still lands into globalRows via the epoch check above.
+  setTimeout(() => { if (globalRowsPromise === p) globalRowsPromise = null; }, 20000);
   return p;
 }
 // v176: the roster-version check. ensureGlobalRows only fetches
@@ -5039,7 +5104,13 @@ async function checkPersonasVersion() {
     return false;
   })();
   personasVersionCheckInFlight = p;
-  try { return await p; } finally { personasVersionCheckInFlight = null; }
+  // v346: same 20s slot-clear as ensureGlobalRows (see there) — a
+  // hung /api/personas-version must not wedge the check for the
+  // session. The finally below only clears the slot while it still
+  // holds this fetch, so it can never clear a newer fetch started
+  // after the timeout fired.
+  setTimeout(() => { if (personasVersionCheckInFlight === p) personasVersionCheckInFlight = null; }, 20000);
+  try { return await p; } finally { if (personasVersionCheckInFlight === p) personasVersionCheckInFlight = null; }
 }
 
 // ---------- Offline caches: leaderboards + profile (v107) ----------
@@ -5231,10 +5302,16 @@ async function openPersonModal(person) {
   if (mapRank == null && !isOffline()) {
     api('/api/users/rank?username=' + encodeURIComponent(person.username)).then(d => { setRank(person.username, d.rank); if (modalPerson && modalPerson.username === person.username) $('personRank').textContent = d.rank; }).catch(() => {});
   }
-  // v217 item 12: a card opened from the game log carries no Elo in
-  // the history row — fetch it once (users + personas), same pattern
-  // as the rank fetch above; '—' until it lands.
-  if (person.elo === '—' && !isOffline()) {
+  // v346 (Jeff, Dec 23, 2026 — all stats update without quitting):
+  // the card used to paint the Elo straight from the row that
+  // opened it — and Global rows are session-cached, so the card
+  // showed an Elo from hours ago. Refresh it on every open, same
+  // pattern as the rank fetch above (the v217 fetch below only ran
+  // when the row carried no Elo at all — '—' — which is exactly
+  // the case that was already fresh enough). Your own card reads
+  // the live local Elo instead — no fetch needed.
+  if (person.isYou) { try { $('personElo').textContent = localElo(); } catch {} }
+  else if (!isOffline()) {
     api('/api/users/search?q=' + encodeURIComponent(person.username)).then(d => { const u = (d.users || []).find(x => String(x.username || '').toLowerCase() === String(person.username).toLowerCase()); if (u && u.elo != null && modalPerson && modalPerson.username === person.username) $('personElo').textContent = u.elo; }).catch(() => {});
   }
   $('personAddBtn').style.display = person.isYou ? 'none' : '';
@@ -5350,6 +5427,27 @@ async function renderFriendsUI() {
   $('challengeTextBtn').classList.toggle('hidden', !ctOn);
   $('ctMask').classList.toggle('hidden', !ctOn);
   $('friendsScreen').classList.toggle('ct-visible', ctOn);
+  // v346 (Jeff, Dec 23, 2026 — all stats update without quitting):
+  // the rows below were held for the whole session — ensureGlobalRows
+  // only fetched while globalRows was null and checkPersonasVersion
+  // only invalidated on a roster change, so NOBODY's Elo moved on
+  // this screen (not even on a tab tap: the early return below kept
+  // the old DOM). Re-fetch on a visit when the rows are over a
+  // minute old (the v334 ETag makes an unchanged fetch ~0 bytes);
+  // rows restored from the offline cache stamp 0, so the first
+  // visit always refetches them. Friends rows get the same
+  // treatment — the forced fetch below is what makes the
+  // signature (now Elo-aware) actually compare fresh data.
+  if (lbScope === 'global' && globalRows && Date.now() - globalRowsFetchedAt > 60000) { globalRows = null; globalRowsVersion = null; globalRowsEpoch++; friendsStale = true; }
+  // v346: the rows can also be ABSENT with the screen not marked
+  // stale (goHome's refreshLeaderboards used to null them without
+  // the flag — fixed there too, but any null-without-stale path
+  // left the visit on the early return below, showing the old DOM
+  // forever). Absent rows for this scope always re-render.
+  if (lbScope === 'global' && !globalRows) friendsStale = true;
+  if (lbScope === 'friends' && !serverFriends) friendsStale = true;
+  let forceFriendsFetch = false;
+  if (lbScope === 'friends' && serverFriends && Date.now() - serverFriendsFetchedAt > 60000) { friendsStale = true; forceFriendsFetch = true; }
   // Already loaded for this scope and nothing changed since: just
   // keep the screen as it is. The tab tap already called show(),
   // so there is no blanking, no refetch, and no rebuild.
@@ -5366,10 +5464,13 @@ async function renderFriendsUI() {
   $('friendRequests').innerHTML = '';
   $('noFriendsCard').classList.add('hidden');
   await loadMe();
+  // (v346: loadServerFriends is forced when the Friends rows are
+  // over a minute old — see the age check above — so a tab tap
+  // compares against fresh data instead of the session cache.)
   // A dead session was just sent to sign-in by loadMe; don't
   // render this account's lists on a cleared token.
   if (!token) return;
-  await loadServerFriends();
+  await loadServerFriends(forceFriendsFetch);
   // v190: the rendered data's signature — the live refresh
   // compares fresh fetches against this, so a tab tap that
   // re-renders the same data does not trip a second rebuild.
@@ -13304,7 +13405,13 @@ async function refreshLeaderboards() {
   // profile would never re-warm. Caught by the v149 harness (W1b).
   let d = null;
   try { d = await api('/api/me'); me = d.user; persistMe(); } catch (err) { deadSession(err); return; }
-  globalRows = null; globalRowsVersion = null; globalRowsEpoch++;
+  // v346: dropping the rows without marking the Friends screen
+  // stale left the next visit on the early return in
+  // renderFriendsUI — the old DOM (pre-game Elos) stayed up until
+  // a roster change or a restart. The flag only makes the next
+  // visit re-render (the poll still owns the fetch cadence); the
+  // re-render refetches the nulled rows.
+  globalRows = null; globalRowsVersion = null; globalRowsEpoch++; friendsStale = true;
   // v149: re-warm the profile with the fresh payload. The invalidation
   // above used to leave the next Profile tap blanking the screen and
   // waiting on a fresh /api/me fetch — the tab looked like it never
@@ -14197,7 +14304,9 @@ async function renderProfileUI(prefetched) {
   // arrives (boot preload + tab open), with no check attached. That
   // is why a 109/109 count sat unawarded. Records silently;
   // banners come only from the post-game path (achEvaluateAndBanner).
-  try { achNoteEarned(achBackfillFromStats()); } catch {}
+  // v346: repaint when the backfill awards anything (see
+  // refreshProfileStats) — the count above was painted before it.
+  try { if (achNoteEarned(achBackfillFromStats()).length) renderStatsList(); } catch {}
   // profile data was in hand when it opened. If Settings is open
   // now, repaint it with the data that just landed — a photo that
   // arrived after the screen rendered still shows, instead of the
@@ -14281,7 +14390,12 @@ async function refreshProfileStats() {
     // (which runs the server backfill scan) keeps the set whole.
     // A stats-only delta records silently — banners come only from
     // the stat-window path (achEvaluateAndBanner).
-    try { achNoteEarned(achBackfillFromStats()); } catch {}
+    // v346: the backfill can award an achievement (e.g. Break 200
+    // off a 250 high) AFTER renderStatsList painted the count — and
+    // the sync below only repaints when the SERVER adds an id, so a
+    // locally-backfilled award sat unpainted until the next render.
+    // Repaint when the backfill awards anything.
+    try { if (achNoteEarned(achBackfillFromStats()).length) renderStatsList(); } catch {}
     try { achSyncFromServer(); } catch {}
     try { drawEloChart(); } catch {}
   })();
@@ -14829,19 +14943,25 @@ async function achSyncFromServer() {
     // accessor; calling one throws and the sync silently never
     // runs (the launch call swallows the rejection).
     if (!token) return;
-    const res = await fetch(API_BASE + '/api/me/achievements', { headers: { Authorization: 'Bearer ' + token } });
-    if (!res.ok) return;
-    const d = await res.json().catch(() => null);
+    // v346 (Jeff, Dec 23, 2026 — all stats update without quitting):
+    // this sync used a DIRECT fetch — no cache: 'no-store', no
+    // timeout — so a hung GET wedged achSyncing true for the
+    // session (the v345 profile-warm failure, same shape) and the
+    // profile Achievements count froze. Route it through api()
+    // (no-store + ETag) with a 20s timeout, and swallow failures
+    // so a hung sync keeps the local set and the next warm retries.
+    const achTimeout = () => new Promise((_, reject) => setTimeout(() => reject(new Error('achievements timeout')), 20000));
+    const d = await Promise.race([api('/api/me/achievements'), achTimeout()]);
     const serverIds = Array.isArray(d && d.earned) ? d.earned : [];
     const before = new Set(achEarned);
     for (const id of serverIds) if (typeof id === 'string') achEarned.add(id);
     achSave();
     const delta = [...achEarned].filter((id) => !serverIds.includes(id));
     if (delta.length) {
-      await fetch(API_BASE + '/api/me/achievements', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ earned: delta }) }).catch(() => {});
+      await Promise.race([api('/api/me/achievements', { method: 'POST', body: JSON.stringify({ earned: delta }) }), achTimeout()]).catch(() => {});
     }
     if ([...achEarned].some((id) => !before.has(id))) renderStatsList();
-  } finally { achSyncing = false; }
+  } catch { /* a hung or failed sync keeps the local set; the next warm retries */ } finally { achSyncing = false; }
 }
 // Launch backfill (Jeff, Dec 21, 2026): "Ensure any achievements
 // a player already qualifies for are checked on launch." Runs the
@@ -15650,11 +15770,24 @@ window.addEventListener('orientationchange', () => { if (perfChartModalDef && !$
 // blanking while /api/me runs. No cache at all falls back to the
 // plain fetch path. The in-flight guard in refreshProfileStats
 // means a tap racing a warm never fetches twice.
+// v346 (Jeff, Dec 23, 2026 — all stats update without quitting):
+// the Puzzle Quest label reads the local quest state, but the
+// server sync behind it ran once per session (renderHomeHeader)
+// — a solve on another device never moved the label until a
+// restart. Re-sync on profile open, at most once a minute
+// (shared stamp with the home-show re-sync); a landed sync
+// re-renders the stats list so the label picks the new frontier
+// up at once. A failed sync leaves the stamp alone and retries
+// on the next open.
+function warmQuestForProfile() {
+  if (Date.now() - questLastSyncAt <= 60000) return;
+  try { questSyncFromServer().then((ok) => { if (ok) { try { renderStatsList(); } catch {} } }).catch(() => {}); } catch {}
+}
 function openProfileTab() {
   hapticLight(); show('profileScreen');
   if (!profileData) {
     const cached = loadCachedProfileData();
-    if (cached) { renderProfileUI(cached).catch(() => {}); refreshProfileStats().catch(() => {}); return; }
+    if (cached) { renderProfileUI(cached).catch(() => {}); refreshProfileStats().catch(() => {}); warmQuestForProfile(); return; }
     renderProfileUI();
   } else {
     drawEloChart();
@@ -15669,6 +15802,7 @@ function openProfileTab() {
     // fetch ~0 bytes.
     try { refreshProfileStats().catch(() => {}); } catch {}
   }
+  warmQuestForProfile();
 }
 $('tabProfile').onclick = openProfileTab;
 // Tapping your own pfp on the home screen opens the profile tab

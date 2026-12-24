@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 348;
+const APP_VERSION = 349;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -14306,25 +14306,28 @@ function enablePlacedDrag(el, pend) {
   meReq.catch(() => {});
   try {
     const d = await Promise.race([meReq, new Promise(res => setTimeout(() => res(null), 10000))]);
-    if (d) { me = d.user; persistMe(); }
+    // v349: same guard as the late-adopt below — a toggle cannot
+    // precede this line in practice (the UI is not up yet), but the
+    // rule is the same: a boot payload never overwrites a toggle.
+    if (d) { me = d.user; if (lastProToggleAt > 0) me.pro = lastProTogglePro; persistMe(); }
   }
   catch (err) {
     // Only a rejected session bounces to auth; a transient network
     // failure still shows Home and lets the next call surface the error.
     if (err && err.message === 'Not signed in.') { token = ''; storeDel('duello_token'); me = null; setAuthMode('signin'); show('authScreen'); return; }
   }
-  // v348 (Jeff, Dec 24, 2026 — v347 IS executing, build 288,
-  // Settings line 347, yet the profile sat on the Dec 20 snapshot):
-  // the 10s race above DISCARDS a slow-but-working /api/me — its
-  // result arrives after the race resolved null and nothing ever
-  // consumes it, so the boot paid for a fetch it threw away and
-  // the preload had to fetch again. Adopt a late result when
-  // nothing fresher has landed yet (profileData still null): the
-  // payload is the full /api/me body, so it fills the profile
-  // exactly like a warm. A late failure is already swallowed by
-  // the dummy catch above; a fresher payload elsewhere wins by
-  // the profileData guard.
-  meReq.then((d) => { try { if (d && d.user && !profileData) { profileData = d; me = d.user; lastProfileWarmSuccessAt = Date.now(); persistMe(); cacheProfileData(d); try { repaintProfileHeader(); } catch {} try { renderStatsList(); } catch {} } } catch {} }).catch(() => {});
+  // v349 (Jeff, Dec 24, 2026 — Go Pro flicker on 289): the boot
+  // payload was fetched at boot, so it ALWAYS predates any toggle —
+  // but this adopt had no lastProToggleAt guard at all. When the
+  // boot /api/me is slow and still pending at tap time, the adopt
+  // fired after setPro nulled profileData and clobbered me.pro
+  // back to the pre-toggle value for ~1s (repro S3), flipping the
+  // home gem/pill and the profile header gem mid-toggle — the
+  // subscription button itself only survived because nothing
+  // re-renders it mid-sequence. The POST result is authoritative:
+  // re-assert the toggled value, and repaint the subscription
+  // buttons in case a stale render happened during the window.
+  meReq.then((d) => { try { if (d && d.user && !profileData) { profileData = d; me = d.user; if (lastProToggleAt > 0) me.pro = lastProTogglePro; lastProfileWarmSuccessAt = Date.now(); persistMe(); cacheProfileData(d); try { repaintProfileHeader(); } catch {} try { repaintProButtons(); } catch {} try { renderStatsList(); } catch {} } } catch {} }).catch(() => {});
   // Offline (v106): no network, no problem — the persisted user stands
   // in until the next successful /api/me overwrites it.
   if (!me) { const stored = loadPersistedMe(); if (stored) me = stored; }
@@ -14498,6 +14501,9 @@ async function renderProfileUI(prefetched) {
     api('/api/users/rank?username=' + encodeURIComponent(u.username)).then(d => { setRank(u.username, d.rank); if (profileData && profileData.user && profileData.user.username === u.username) $('profileGlobalRank').textContent = d.rank; }).catch(() => {});
   }
   renderStatsList(); drawEloChart();
+  // v349: same repaint as the warm path — a button rendered from
+  // a clobbered me.pro is corrected here.
+  try { repaintProButtons(); } catch {}
   // v335 (Jeff, Dec 21, 2026 — Pair-Fectionist): the stats-based
   // achievement backfill runs whenever fresh profile stats land,
   // not only at boot. The boot call (achLaunchBackfill) runs before
@@ -14584,6 +14590,23 @@ function repaintProfileHeader() {
     const ph = $('profileEloHigh'); if (ph) ph.textContent = Math.max(typeof me.eloHigh === 'number' ? me.eloHigh : 0, localElo());
   } catch {}
 }
+// v349 (Jeff, Dec 24, 2026 — Go Pro flicker on 289): the
+// subscription buttons' text/class, repainted WITHOUT
+// renderProScreen's side effects (it clears proError and resets
+// the carousel transform/dots — a warm landing must not do that).
+// Warm landings call this so a button rendered from a clobbered
+// me.pro (e.g. the screen re-opened during the late-adopt window)
+// is corrected the moment fresh data lands, instead of sitting
+// wrong until the next open. Idempotent; safe to call on every
+// warm landing, guarded or not.
+function repaintProButtons() {
+  try {
+    const on = !!(me && me.pro);
+    const proBtn = $('proCardBtn'), freeBtn = $('freeCardBtn');
+    if (proBtn) { if (on) { proBtn.className = 'sub-btn sub-btn-active'; proBtn.textContent = 'Active'; } else { proBtn.className = 'sub-btn sub-btn-gopro'; proBtn.innerHTML = subGemSVG() + 'Go Pro' + subGemSVG(); } }
+    if (freeBtn) { if (on) { freeBtn.className = 'sub-btn sub-btn-downgrade'; freeBtn.textContent = 'Downgrade'; } else { freeBtn.className = 'sub-btn sub-btn-active'; freeBtn.textContent = 'Active'; } }
+  } catch {}
+}
 async function refreshProfileStats(timeoutMs) {
   if (!token) return;
   const warmMs = (typeof timeoutMs === 'number' && timeoutMs > 0) ? timeoutMs : 20000;
@@ -14627,6 +14650,11 @@ async function refreshProfileStats(timeoutMs) {
     if (lastProToggleAt > 0 && startedAt < lastProToggleAt) me.pro = lastProTogglePro;
     persistMe(); cacheProfileData(d);
     try { repaintProfileHeader(); } catch {}
+    // v349: repaint the subscription buttons too — a button
+    // rendered from a clobbered me.pro (screen re-opened during
+    // the late-adopt window) is corrected here, not left wrong
+    // until the next open.
+    try { repaintProButtons(); } catch {}
     try { renderStatsList(); } catch {}
     // v334: stats-based achievement backfill (Break, word feats)
     // runs whenever fresh profile stats land, and the server sync
@@ -18388,6 +18416,16 @@ async function setPro(on, opts) {
     // result is authoritative. Record the toggle so any refresh
     // that started before it can never overwrite me.pro (see the
     // guards in renderProfileUI and refreshProfileStats).
+    // v349: the stamp stays at POST resolution on purpose — do NOT
+    // move it to tap time. A warm whose fetch STARTED during the
+    // POST (after the tap, before the commit) reads the pre-toggle
+    // value server-side; stamping at resolution keeps it guarded
+    // (startedAt < stamp). A tap-time stamp would unguard exactly
+    // those warms. The during-POST landing hole (stamp still 0
+    // while the POST is in flight) is harmless: me.pro still holds
+    // the pre-toggle value then, so a landing warm only re-applies
+    // it — the clobber that mattered was the UNGUARDED boot
+    // late-adopt, fixed at the adopt site.
     lastProToggleAt = Date.now(); lastProTogglePro = on;
     // v345 (Jeff, Dec 23, 2026 — leaderboard gem missing): the
     // Global rows are held in memory until the personas roster

@@ -1849,7 +1849,7 @@ async function profileStatsFor(userId) {
 // Populations mirror the profile stats (v335, Jeff Dec 21, 2026):
 // Break 200/300/400, Pair-Fectionist, Halfway Hero, Trifecta,
 // Perfect 10 and Centurion count Fishstick, like the counted
-// stats; Say My Name, Vowel Movement, Alpha and Optimus Prime
+// stats; Say My Name, Vowel Movement and Optimus Prime
 // stay Fishstick-free. The result/end-state feats (Photo Finish,
 // Artist, Game Breaker, Comeback Kid, Buzzer Beater, Angler)
 // count every game type; Giant Slayer is the exception — gated
@@ -1861,7 +1861,7 @@ async function profileStatsFor(userId) {
 // (pre-v126) cannot prove the moveLog feats, and games without
 // eloBefore snapshots (pre-v207) cannot prove Giant Slayer —
 // those stay unearned until a newer game proves them.
-const ACHIEVEMENT_IDS = ['break200', 'break300', 'break400', 'pair-fectionist', 'halfway-hero', 'trifecta', 'say-my-name', 'game-breaker', 'comeback-kid', 'perfect-10', 'centurion', 'vowel-movement', 'buzzer-beater', 'photo-finish', 'artist', 'giant-slayer', 'angler', 'optimus-prime', 'puzzle-pro', 'seven-straight', 'dirty-30', '100-piece', 'alpha'];
+const ACHIEVEMENT_IDS = ['break200', 'break300', 'break400', 'pair-fectionist', 'halfway-hero', 'trifecta', 'say-my-name', 'game-breaker', 'comeback-kid', 'perfect-10', 'centurion', 'vowel-movement', 'buzzer-beater', 'photo-finish', 'artist', 'giant-slayer', 'angler', 'optimus-prime', 'puzzle-pro', 'seven-straight', 'dirty-30', '100-piece'];
 async function achievementsBackfillFor(userId) {
   const earned = new Set();
   const rows = (await q("SELECT id, state, bot_type, updated_at FROM games WHERE (user_id=$1 OR opponent_id=$1) AND state->>'status'='finished' ORDER BY updated_at DESC", [userId])).rows || [];
@@ -1886,7 +1886,7 @@ async function achievementsBackfillFor(userId) {
     // 200/300/400), and the uniq set takes Fishstick words (the
     // 2/3-letter counts). Say My Name / Vowel Movement stay
     // Fishstick-free — DUELLO and 4-vowel words only count from
-    // non-Fishstick games. Alpha and Optimus Prime stay
+    // non-Fishstick games. Optimus Prime stays
     // Fishstick-free too.
     if (myScore > highestGameScore) highestGameScore = myScore;
     for (const m of moves) for (const w of (m.words || [])) {
@@ -1899,12 +1899,6 @@ async function achievementsBackfillFor(userId) {
       }
     }
     if (!isFish) {
-      // Alpha: every letter placed by me in one game (placements,
-      // not words formed — a word built off the opponent's tiles
-      // does not count their letters as mine).
-      const letters = new Set();
-      for (const e of log) if (e.side === mySide) for (const p of (e.placements || [])) letters.add(p.letter);
-      if (letters.size >= 26) earned.add('alpha');
       let opt = 0; for (const m of moves) if (m.isOptimal) opt++;
       if (opt >= 10) earned.add('optimus-prime');
     }
@@ -4275,7 +4269,11 @@ const server = http.createServer(async (req, res) => {
       if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
       const stored = (await q('SELECT achievement_id FROM user_achievements WHERE user_id=$1', [user.id])).rows.map((x) => x.achievement_id);
       const backfilled = await achievementsBackfillFor(user.id);
-      const earned = [...new Set([...stored, ...backfilled])].sort();
+      // v350 (Jeff, Dec 25, 2026 — Alpha removed): only ids in the
+      // current list count — a removed achievement left in the
+      // table must not keep counting (the rows themselves are
+      // deleted separately; this is the belt to that suspenders).
+      const earned = [...new Set([...stored.filter((id) => ACHIEVEMENT_IDS.includes(id)), ...backfilled])].sort();
       return sendJsonEtag(res, req, 200, { earned, backfilled });
     }
     if (pathname === '/api/me/achievements' && req.method === 'POST') {
@@ -4285,7 +4283,7 @@ const server = http.createServer(async (req, res) => {
       const ids = Array.isArray(b && b.earned) ? b.earned.filter((x) => typeof x === 'string' && ACHIEVEMENT_IDS.includes(x)) : [];
       for (const id of [...new Set(ids)]) await q('INSERT INTO user_achievements (user_id, achievement_id) VALUES ($1,$2) ON CONFLICT (user_id, achievement_id) DO NOTHING', [user.id, id]);
       const stored = (await q('SELECT achievement_id FROM user_achievements WHERE user_id=$1', [user.id])).rows.map((x) => x.achievement_id);
-      return sendJson(res, 200, { earned: stored.sort() });
+      return sendJson(res, 200, { earned: stored.filter((id) => ACHIEVEMENT_IDS.includes(id)).sort() });
     }
     // ---------- Push notifications (v120) ----------
     // The Settings toggle writes the preference; the device token is

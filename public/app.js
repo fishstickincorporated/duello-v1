@@ -214,7 +214,7 @@ const IS_CAPACITOR = (typeof window !== 'undefined' && !!window.Capacitor);
 // App version (v115): the ?v=N cache-buster in index.html. The local
 // definitions bundle is versioned with the same number so a rebuilt
 // bundle is fetched fresh instead of served stale from the cache.
-const APP_VERSION = 349;
+const APP_VERSION = 350;
 // v192: transient failures are retried, not surfaced. On iOS a
 // dead connection throws TypeError('Load failed') (WebKit) —
 // Jeff saw that literal text on sign-in and on the challenge
@@ -14938,7 +14938,7 @@ function renderStatsList() {
   prefetchStatWordGame(st.longestWordGameId);
 }
 
-// v334 (Jeff, Dec 21, 2026 — Achievements): 23 achievements, in
+// v334 (Jeff, Dec 21, 2026 — Achievements): 22 achievements, in
 // the exact order and copy Jeff approved. The client is the
 // evaluator: it has the profile stats (aggregate scope), the
 // puzzle store, and every finished game's object at the moment
@@ -14970,8 +14970,8 @@ const ACHIEVEMENTS = [
   { id: 'seven-straight', name: 'Seven Straight', desc: 'Solve the daily puzzle 7 days in a row.' },
   { id: 'dirty-30', name: 'Dirty 30', desc: 'Solve the daily puzzle 30 days in a row.' },
   { id: '100-piece', name: '100-Piece', desc: 'Solve the daily puzzle 100 days in a row.' },
-  { id: 'alpha', name: 'Alpha', desc: 'Play every letter in a single game.' },
 ];
+// v350 (Jeff, Dec 25, 2026): Alpha removed — 23 → 22 achievements.
 const ACH_CHECK_SVG = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 12.5 L9.5 18 L20 6.5" fill="none" stroke="#1a1d24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ACH_CHECK_SVG_BIG = '<svg viewBox="0 0 24 24" width="28" height="28"><path d="M4 12.5 L9.5 18 L20 6.5" fill="none" stroke="#1a1d24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 // Per-account store, like the puzzle store (same tag, so a second
@@ -14987,7 +14987,15 @@ function achLoad() {
   achEarned = new Set();
   try {
     const raw = localStorage.getItem(achStoreKey());
-    if (raw) for (const id of JSON.parse(raw)) if (typeof id === 'string') achEarned.add(id);
+    if (raw) {
+      const ids = JSON.parse(raw);
+      // v350 (Jeff, Dec 25, 2026 — Alpha removed): only ids in the
+      // current list load — a removed achievement left in local
+      // storage must not keep counting.
+      const known = ids.filter((id) => typeof id === 'string' && ACHIEVEMENTS.some((a) => a.id === id));
+      for (const id of known) achEarned.add(id);
+      if (known.length !== ids.length) achSave();
+    }
   } catch { achEarned = new Set(); }
 }
 function achSave() {
@@ -15074,8 +15082,8 @@ function achBackfillFromPuzzles() {
 // Slayer, which is gated against Fishstick (v336, Jeff Dec 21,
 // 2026 — a Fishstick win never earns it). The score feats
 // (Break 200/300/400) and Centurion / Perfect 10 count Fishstick
-// (v335, Jeff Dec 21, 2026); Say My Name, Vowel Movement, Alpha
-// and Optimus Prime stay Fishstick-free.
+// (v335, Jeff Dec 21, 2026); Say My Name, Vowel Movement and
+// Optimus Prime stay Fishstick-free.
 function achEvaluateGame(g) {
   if (!g || g.status !== 'finished') return [];
   const out = [];
@@ -15101,12 +15109,6 @@ function achEvaluateGame(g) {
     }
     if (hasDuello) add('say-my-name');
     if (hasVowel4) add('vowel-movement');
-    // Alpha: every letter placed by me in one game (placements,
-    // not words formed — a word built off the opponent's tiles
-    // does not count their letters as mine).
-    const letters = new Set();
-    for (const e of log) if (e.side === 'human') for (const p of (e.placements || [])) letters.add(p.letter);
-    if (letters.size >= 26) add('alpha');
     // Optimus Prime: 10 optimal moves in one game. The live prime
     // tags moves as they happen; the deferred scan backfills them
     // on the server. The patch re-evaluation (after the stats
@@ -15237,7 +15239,9 @@ async function achSyncFromServer() {
     const d = await Promise.race([api('/api/me/achievements'), achTimeout()]);
     const serverIds = Array.isArray(d && d.earned) ? d.earned : [];
     const before = new Set(achEarned);
-    for (const id of serverIds) if (typeof id === 'string') achEarned.add(id);
+    // v350: only ids in the current list merge in — a removed
+    // achievement stored on the server must not keep counting.
+    for (const id of serverIds) if (typeof id === 'string' && ACHIEVEMENTS.some((a) => a.id === id)) achEarned.add(id);
     achSave();
     const delta = [...achEarned].filter((id) => !serverIds.includes(id));
     if (delta.length) {
@@ -15268,7 +15272,7 @@ function openAchievementsModal() {
   const titleEl = $('tenLetterTitle'), subEl = $('tenLetterSub'), listEl = $('tenLetterList');
   if (!titleEl || !subEl || !listEl) return;
   titleEl.textContent = 'Achievements';
-  subEl.textContent = achEarned.size + ' of 23 earned';
+  subEl.textContent = achEarned.size + ' of ' + ACHIEVEMENTS.length + ' earned';
   listEl.innerHTML = ACHIEVEMENTS.map((a) => {
     const earned = achEarned.has(a.id);
     return `<div class="ach-row${earned ? '' : ' ach-locked'}"><div class="ach-text"><div class="ach-name">${a.name}</div><div class="ach-desc">${a.desc}</div></div><div class="ach-badge">${earned ? ACH_CHECK_SVG : ''}</div></div>`;
